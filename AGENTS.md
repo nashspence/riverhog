@@ -2,7 +2,7 @@
 
 Read [README.md](README.md) for Riverhog’s introduction.
 
-The README explains Riverhog’s durable system boundaries. This guide explains how to work inside them, for human contributors and automated agents alike. It states repository-wide work rules and points to the sources that own detailed behavior.
+This guide states contributor work rules; detailed behavior belongs with its owning sources.
 
 ## Start from the source that owns the answer
 
