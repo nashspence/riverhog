@@ -230,6 +230,9 @@ def main():
             "cpu_count": os.cpu_count(),
             "cpu_affinity_count": len(os.sched_getaffinity(0)),
             "storage": "local POSIX filesystem; durability calls exercised, no power-cut test",
+            "temporary_filesystem_observed": subprocess.check_output(
+                ["df", "-T", tempfile.gettempdir()], text=True
+            ).strip(),
             "cache": "uncontrolled OS filesystem cache; no eviction claim",
             "parallelism": (
                 "serial cases; one synchronous application worker; fresh child per operation"
@@ -245,8 +248,13 @@ def main():
                 "sync, publication and owned-resource receiving/process exit"
             ),
             "recovery": (
-                "separate fresh command, ciphertext+key only, full EOF authentication, exact "
+                "separate fresh command, ciphertext+key plus optional selected ciphertext and "
+                "artifact-set digests, full EOF authentication, exact "
                 "semantic verification and durable output publication/receiving/process exit"
+            ),
+            "combined": (
+                "sum of the two complete command durations; excludes between-command source-copy "
+                "removal, parent output oracle and harness cleanup, which are reported separately"
             ),
             "excluded_and_reported": (
                 "canonical source-history construction; fixture copying; parent output oracle; "
