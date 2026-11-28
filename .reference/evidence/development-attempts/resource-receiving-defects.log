@@ -1,0 +1,25 @@
+test_dataset_constructor_receives_resources_on_database_failure (test_core.CoreTests.test_dataset_constructor_receives_resources_on_database_failure) ... FAIL
+test_dataset_close_receives_remaining_resources_after_database_close_error (test_core.CoreTests.test_dataset_close_receives_remaining_resources_after_database_close_error) ... FAIL
+
+======================================================================
+FAIL: test_dataset_constructor_receives_resources_on_database_failure (test_core.CoreTests.test_dataset_constructor_receives_resources_on_database_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<workspace>/riverhog/.reference/minimal_core/test_core.py", line 303, in test_dataset_constructor_receives_resources_on_database_failure
+    with self.assertRaises(OSError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: OSError not raised
+
+======================================================================
+FAIL: test_dataset_close_receives_remaining_resources_after_database_close_error (test_core.CoreTests.test_dataset_close_receives_remaining_resources_after_database_close_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<workspace>/riverhog/.reference/minimal_core/test_core.py", line 325, in test_dataset_close_receives_remaining_resources_after_database_close_error
+    with self.assertRaises(OSError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: OSError not raised
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.448s
+
+FAILED (failures=2)

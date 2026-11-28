@@ -1,0 +1,21 @@
+{
+  "finding": "The first series used tempfile.gettempdir()=/tmp on tmpfs. Inspecting only the repository filesystem had led to an incorrect draft ext4 characterization. This was corrected before publication and the complete small series rerun with TMPDIR on verified ext4.",
+  "filesystem_audit": "Filesystem     Type  1K-blocks    Used Available Use% Mounted on\ntmpfs          tmpfs   5115136       0   5115136   0% /tmp\n/dev/vdb       ext4   20466256 6169184  13232112  32% /workspace",
+  "default_temp_directory": "/tmp",
+  "initial_series": {
+    "file": "tmpfs-results.json",
+    "sha256": "7437a8cc0a74ae82df23348a4c85f2721ceb14fbd6acf1944dae668c7893c4bf",
+    "source_commit": "84bdcf9affa00a0c611fe2bd9c8f187aae886413",
+    "scope": "Retained unchanged; no persistent-storage latency or durability evidence."
+  },
+  "persistent_series": {
+    "file": "local-results.json",
+    "sha256": "ec53bd7501bf0d1c15cc340efe49880540031c51ea636a47965450b4ec03f701",
+    "source_commit": "6a5441a67d197511c33a6f84507033cd6b3fe86f",
+    "TMPDIR": "/workspace/scratch/f496214196e9/ext4-runspace",
+    "scope": "Local ext4 syscalls and complete command observations, not a power-cut or remote-provider qualification."
+  },
+  "source_relationship": "Only experiments.py observer/boundary metadata changed between commits; core and frozen inputs did not. Both the operation workspace and disposable semantic indexes moved to ext4.",
+  "interpretation": "These two series do not isolate a causal filesystem penalty: host load, scheduler and cache conditions were uncontrolled.",
+  "boundary_clarification": "Timed readers received optional ciphertext and artifact-set digests. Archive+key-only capability has a separate fresh-process regression. Combined is the sum of complete command durations. Source-copy removal and parent oracle are recorded as status/results, not separately timed; harness cleanup has elapsed time. Fixture copying is excluded and untimed."
+}

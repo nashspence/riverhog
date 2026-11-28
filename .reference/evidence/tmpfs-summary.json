@@ -1,0 +1,229 @@
+{
+  "measured_commit": "84bdcf9affa00a0c611fe2bd9c8f187aae886413",
+  "observations": 18,
+  "all_correct_and_received": true,
+  "cases": [
+    {
+      "case": "f1",
+      "workload": {
+        "C": 0,
+        "E": 103,
+        "K": 1,
+        "M": 36680,
+        "N": 1,
+        "P": 65536,
+        "V": 35
+      },
+      "target_fresh_seconds": 3.065749615478515,
+      "target_warm_seconds": 2.065749615478515,
+      "inventory_sha256": "3649ae02bfbfcd598064a620d2f5f9f9a19b3e6116724d2c05f6d845679c124c",
+      "publication_seconds": [
+        4.263526234999517,
+        2.511965517000135,
+        2.3934676130002117
+      ],
+      "recovery_seconds": [
+        2.4918181139992157,
+        2.7310318239997287,
+        2.377872826999919
+      ],
+      "combined_seconds": [
+        6.755344348998733,
+        5.242997340999864,
+        4.771340440000131
+      ],
+      "publication_max_seconds": 4.263526234999517,
+      "publication_median_seconds": 2.511965517000135,
+      "recovery_max_seconds": 2.7310318239997287,
+      "recovery_median_seconds": 2.4918181139992157,
+      "combined_max_seconds": 6.755344348998733,
+      "publication_target_misses": 1,
+      "max_rss_kib": 322484
+    },
+    {
+      "case": "f2",
+      "workload": {
+        "C": 0,
+        "E": 150,
+        "K": 1,
+        "M": 50844,
+        "N": 2,
+        "P": 131072,
+        "V": 50
+      },
+      "target_fresh_seconds": 3.123469772338867,
+      "target_warm_seconds": 2.123469772338867,
+      "inventory_sha256": "3b736eaedb6efeb4257fc5314ed1a1fb1bb4815e2a8ec989c03dc49a7340a402",
+      "publication_seconds": [
+        2.98977602100058,
+        2.735634989000573,
+        2.8773974680007086
+      ],
+      "recovery_seconds": [
+        2.7243658309998864,
+        2.5887635729995964,
+        2.560630537000179
+      ],
+      "combined_seconds": [
+        5.714141852000466,
+        5.3243985620001695,
+        5.438028005000888
+      ],
+      "publication_max_seconds": 2.98977602100058,
+      "publication_median_seconds": 2.8773974680007086,
+      "recovery_max_seconds": 2.7243658309998864,
+      "recovery_median_seconds": 2.5887635729995964,
+      "combined_max_seconds": 5.714141852000466,
+      "publication_target_misses": 0,
+      "max_rss_kib": 322880
+    },
+    {
+      "case": "f4",
+      "workload": {
+        "C": 0,
+        "E": 244,
+        "K": 1,
+        "M": 79172,
+        "N": 4,
+        "P": 262144,
+        "V": 80
+      },
+      "target_fresh_seconds": 3.2389100860595703,
+      "target_warm_seconds": 2.2389100860595703,
+      "inventory_sha256": "b3a39fe0e948980ea7d4ceb6b390e672e1b66190e44daaddc946d704be0c2654",
+      "publication_seconds": [
+        2.620588329000384,
+        2.414410882000084,
+        2.457160963000206
+      ],
+      "recovery_seconds": [
+        2.4663100670004496,
+        2.422437180999623,
+        2.6187919049998527
+      ],
+      "combined_seconds": [
+        5.086898396000834,
+        4.836848062999707,
+        5.0759528680000585
+      ],
+      "publication_max_seconds": 2.620588329000384,
+      "publication_median_seconds": 2.457160963000206,
+      "recovery_max_seconds": 2.6187919049998527,
+      "recovery_median_seconds": 2.4663100670004496,
+      "combined_max_seconds": 5.086898396000834,
+      "publication_target_misses": 0,
+      "max_rss_kib": 323536
+    },
+    {
+      "case": "f16",
+      "workload": {
+        "C": 0,
+        "E": 808,
+        "K": 1,
+        "M": 249141,
+        "N": 16,
+        "P": 1048576,
+        "V": 260
+      },
+      "target_fresh_seconds": 3.931551987457275,
+      "target_warm_seconds": 2.931551987457275,
+      "inventory_sha256": "af7efc0ddeaa9e2008f7352c459f6899e5e35980ca36f27974b8d3a10b8b6967",
+      "publication_seconds": [
+        3.1744732770002884,
+        2.9529553639995356,
+        3.131904801000019
+      ],
+      "recovery_seconds": [
+        2.774900882000111,
+        2.856994282999949,
+        2.9363408340004753
+      ],
+      "combined_seconds": [
+        5.949374159000399,
+        5.809949646999485,
+        6.068245635000494
+      ],
+      "publication_max_seconds": 3.1744732770002884,
+      "publication_median_seconds": 3.131904801000019,
+      "recovery_max_seconds": 2.9363408340004753,
+      "recovery_median_seconds": 2.856994282999949,
+      "combined_max_seconds": 6.068245635000494,
+      "publication_target_misses": 0,
+      "max_rss_kib": 327252
+    },
+    {
+      "case": "byte4m",
+      "workload": {
+        "C": 0,
+        "E": 103,
+        "K": 1,
+        "M": 36696,
+        "N": 1,
+        "P": 4194304,
+        "V": 35
+      },
+      "target_fresh_seconds": 3.1444999206542965,
+      "target_warm_seconds": 2.1444999206542965,
+      "inventory_sha256": "0e11539e1c1ff39886dc7ed735279611a328b797fde0d2cce6c28130affa694c",
+      "publication_seconds": [
+        2.6972396330002084,
+        2.637514465000095,
+        3.1542695620000814
+      ],
+      "recovery_seconds": [
+        3.0227711139996245,
+        2.7673392329998023,
+        2.484558748999916
+      ],
+      "combined_seconds": [
+        5.720010746999833,
+        5.404853697999897,
+        5.6388283109999975
+      ],
+      "publication_max_seconds": 3.1542695620000814,
+      "publication_median_seconds": 2.6972396330002084,
+      "recovery_max_seconds": 3.0227711139996245,
+      "recovery_median_seconds": 2.7673392329998023,
+      "combined_max_seconds": 5.720010746999833,
+      "publication_target_misses": 1,
+      "max_rss_kib": 322436
+    },
+    {
+      "case": "plain-f1",
+      "workload": {
+        "C": 0,
+        "E": 46,
+        "K": 1,
+        "M": 14481,
+        "N": 1,
+        "P": 65536,
+        "V": 15
+      },
+      "target_fresh_seconds": 3.0576262031555173,
+      "target_warm_seconds": 2.0576262031555173,
+      "inventory_sha256": "bf042dd0ad0480ce726f9114d4e2fca402c157bf31bee46de51a558a397c12b5",
+      "publication_seconds": [
+        2.2947505180000007,
+        2.305704190999677,
+        2.3846877559999484
+      ],
+      "recovery_seconds": [
+        2.3933024590005516,
+        2.462236498000493,
+        2.0751897199997984
+      ],
+      "combined_seconds": [
+        4.688052977000552,
+        4.76794068900017,
+        4.459877475999747
+      ],
+      "publication_max_seconds": 2.3846877559999484,
+      "publication_median_seconds": 2.305704190999677,
+      "recovery_max_seconds": 2.462236498000493,
+      "recovery_median_seconds": 2.3933024590005516,
+      "combined_max_seconds": 4.76794068900017,
+      "publication_target_misses": 0,
+      "max_rss_kib": 321184
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+Code HEAD: 6a5441a67d197511c33a6f84507033cd6b3fe86f
+Working directory: /workspace/scratch/f496214196e9/riverhog/.reference/minimal_core
+Command: env TMPDIR=/workspace/scratch/f496214196e9/ext4-runspace MINIMAL_CORE_FIXTURE=/workspace/scratch/f496214196e9/research-inputs/f1 PYTHONPATH=/workspace/scratch/f496214196e9/riverhog/.reference/minimal_core /workspace/scratch/f496214196e9/riverhog/.venv/bin/python -m unittest -v test_core test_stream_io
+Fixture inventory SHA256: 3649ae02bfbfcd598064a620d2f5f9f9a19b3e6116724d2c05f6d845679c124c
+Fixture objects: 17
+Filesystem:
+Filesystem     Type 1K-blocks    Used Available Use% Mounted on
+/dev/vdb       ext4  20466256 6168948  13232348  32% /workspace
+
+test_all_off_never_starts_optional_producers_and_kdf_is_observed (test_core.CoreTests.test_all_off_never_starts_optional_producers_and_kdf_is_observed) ... ok
+test_archive_and_key_only_recovery_requires_no_external_receipt (test_core.CoreTests.test_archive_and_key_only_recovery_requires_no_external_receipt) ... ok
+test_archive_stage_is_ciphertext_and_independent_child_survives_source_removal (test_core.CoreTests.test_archive_stage_is_ciphertext_and_independent_child_survives_source_removal) ... ok
+test_authenticated_missing_terminal_rejected (test_core.CoreTests.test_authenticated_missing_terminal_rejected) ... ok
+test_authenticated_path_escape_rejected (test_core.CoreTests.test_authenticated_path_escape_rejected) ... ok
+test_authenticated_trailing_plaintext_rejected (test_core.CoreTests.test_authenticated_trailing_plaintext_rejected) ... ok
+test_authenticated_wrong_payload_fixity_rejected (test_core.CoreTests.test_authenticated_wrong_payload_fixity_rejected) ... ok
+test_authenticated_wrong_terminal_count_rejected (test_core.CoreTests.test_authenticated_wrong_terminal_count_rejected) ... ok
+test_dataset_close_receives_remaining_resources_after_database_close_error (test_core.CoreTests.test_dataset_close_receives_remaining_resources_after_database_close_error) ... ok
+test_dataset_constructor_receives_resources_on_database_failure (test_core.CoreTests.test_dataset_constructor_receives_resources_on_database_failure) ... ok
+test_duplicate_header_rejected_with_valid_crypto_and_terminal (test_core.CoreTests.test_duplicate_header_rejected_with_valid_crypto_and_terminal) ... ok
+test_inventory_order_and_collection_name_cannot_publish_unreadable_archive (test_core.CoreTests.test_inventory_order_and_collection_name_cannot_publish_unreadable_archive) ... ok
+test_missing_imported_source_proof_rejected_with_valid_crypto_and_terminal (test_core.CoreTests.test_missing_imported_source_proof_rejected_with_valid_crypto_and_terminal) ... ok
+test_missing_required_shared_journal_rejected_with_valid_crypto_and_terminal (test_core.CoreTests.test_missing_required_shared_journal_rejected_with_valid_crypto_and_terminal) ... ok
+test_on_and_nonboolean_controls_reject_before_input_work (test_core.CoreTests.test_on_and_nonboolean_controls_reject_before_input_work) ... ok
+test_publication_never_replaces_prior_success (test_core.CoreTests.test_publication_never_replaces_prior_success) ... ok
+test_recovery_never_replaces_prior_output (test_core.CoreTests.test_recovery_never_replaces_prior_output) ... ok
+test_selected_source_symlink_rejected (test_core.CoreTests.test_selected_source_symlink_rejected) ... ok
+test_source_mutation_after_semantic_validation_rejected (test_core.CoreTests.test_source_mutation_after_semantic_validation_rejected) ... ok
+test_source_mutation_during_stream_rejected (test_core.CoreTests.test_source_mutation_during_stream_rejected) ... ok
+test_tampered_ciphertext_rejected (test_core.CoreTests.test_tampered_ciphertext_rejected) ... ok
+test_truncated_ciphertext_rejected (test_core.CoreTests.test_truncated_ciphertext_rejected) ... ok
+test_wrong_key_rejected (test_core.CoreTests.test_wrong_key_rejected) ... ok
+test_wrong_selected_ciphertext_identity_rejected (test_core.CoreTests.test_wrong_selected_ciphertext_identity_rejected) ... ok
+test_ambiguous_link_error_is_not_reported_as_absent (test_stream_io.StreamTests.test_ambiguous_link_error_is_not_reported_as_absent) ... ok
+test_boundaries_and_partial_writes (test_stream_io.StreamTests.test_boundaries_and_partial_writes) ... ok
+test_final_tag_is_required_even_after_early_plaintext (test_stream_io.StreamTests.test_final_tag_is_required_even_after_early_plaintext) ... ok
+test_header_is_bounded_and_kdf_setting_is_admitted (test_stream_io.StreamTests.test_header_is_bounded_and_kdf_setting_is_admitted) ... ok
+test_no_replace_publication_and_exact_receiving (test_stream_io.StreamTests.test_no_replace_publication_and_exact_receiving) ... ok
+test_post_link_failure_is_uncertain_and_preserves_final (test_stream_io.StreamTests.test_post_link_failure_is_uncertain_and_preserves_final) ... ok
+test_sink_failure_cannot_be_retried_as_continuation (test_stream_io.StreamTests.test_sink_failure_cannot_be_retried_as_continuation) ... ok
+test_tamper_and_wrong_passphrase_fail (test_stream_io.StreamTests.test_tamper_and_wrong_passphrase_fail) ... ok
+
+----------------------------------------------------------------------
+Ran 32 tests in 8.763s
+
+OK
+
+{"elapsed_seconds": 10.45284518399967, "new_workspace_entries_remaining": [], "original_process_received": true, "returncode": 0}

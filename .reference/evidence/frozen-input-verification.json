@@ -1,0 +1,38 @@
+[
+  {
+    "case": "f1",
+    "objects": 17,
+    "inventory_sha256": "3649ae02bfbfcd598064a620d2f5f9f9a19b3e6116724d2c05f6d845679c124c",
+    "all_exact": true
+  },
+  {
+    "case": "f2",
+    "objects": 23,
+    "inventory_sha256": "3b736eaedb6efeb4257fc5314ed1a1fb1bb4815e2a8ec989c03dc49a7340a402",
+    "all_exact": true
+  },
+  {
+    "case": "f4",
+    "objects": 35,
+    "inventory_sha256": "b3a39fe0e948980ea7d4ceb6b390e672e1b66190e44daaddc946d704be0c2654",
+    "all_exact": true
+  },
+  {
+    "case": "f16",
+    "objects": 107,
+    "inventory_sha256": "af7efc0ddeaa9e2008f7352c459f6899e5e35980ca36f27974b8d3a10b8b6967",
+    "all_exact": true
+  },
+  {
+    "case": "byte4m",
+    "objects": 17,
+    "inventory_sha256": "0e11539e1c1ff39886dc7ed735279611a328b797fde0d2cce6c28130affa694c",
+    "all_exact": true
+  },
+  {
+    "case": "plain-f1",
+    "objects": 8,
+    "inventory_sha256": "bf042dd0ad0480ce726f9114d4e2fca402c157bf31bee46de51a558a397c12b5",
+    "all_exact": true
+  }
+]

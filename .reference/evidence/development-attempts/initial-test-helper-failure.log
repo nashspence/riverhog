@@ -1,0 +1,51 @@
+test_all_off_never_starts_optional_producers_and_kdf_is_observed (test_core.CoreTests.test_all_off_never_starts_optional_producers_and_kdf_is_observed) ... ok
+test_archive_stage_is_ciphertext_and_independent_child_survives_source_removal (test_core.CoreTests.test_archive_stage_is_ciphertext_and_independent_child_survives_source_removal) ... FAIL
+test_authenticated_missing_terminal_rejected (test_core.CoreTests.test_authenticated_missing_terminal_rejected) ... ok
+test_authenticated_path_escape_rejected (test_core.CoreTests.test_authenticated_path_escape_rejected) ... ok
+test_authenticated_trailing_plaintext_rejected (test_core.CoreTests.test_authenticated_trailing_plaintext_rejected) ... ok
+test_authenticated_wrong_payload_fixity_rejected (test_core.CoreTests.test_authenticated_wrong_payload_fixity_rejected) ... ok
+test_authenticated_wrong_terminal_count_rejected (test_core.CoreTests.test_authenticated_wrong_terminal_count_rejected) ... ok
+test_duplicate_header_rejected_with_valid_crypto_and_terminal (test_core.CoreTests.test_duplicate_header_rejected_with_valid_crypto_and_terminal) ... ok
+test_missing_imported_source_proof_rejected_with_valid_crypto_and_terminal (test_core.CoreTests.test_missing_imported_source_proof_rejected_with_valid_crypto_and_terminal) ... ok
+test_missing_required_shared_journal_rejected_with_valid_crypto_and_terminal (test_core.CoreTests.test_missing_required_shared_journal_rejected_with_valid_crypto_and_terminal) ... ok
+test_on_and_nonboolean_controls_reject_before_input_work (test_core.CoreTests.test_on_and_nonboolean_controls_reject_before_input_work) ... ok
+test_publication_never_replaces_prior_success (test_core.CoreTests.test_publication_never_replaces_prior_success) ... ok
+test_recovery_never_replaces_prior_output (test_core.CoreTests.test_recovery_never_replaces_prior_output) ... ok
+test_selected_source_symlink_rejected (test_core.CoreTests.test_selected_source_symlink_rejected) ... ok
+test_source_mutation_after_semantic_validation_rejected (test_core.CoreTests.test_source_mutation_after_semantic_validation_rejected) ... ok
+test_source_mutation_during_stream_rejected (test_core.CoreTests.test_source_mutation_during_stream_rejected) ... ok
+test_tampered_ciphertext_rejected (test_core.CoreTests.test_tampered_ciphertext_rejected) ... ok
+test_truncated_ciphertext_rejected (test_core.CoreTests.test_truncated_ciphertext_rejected) ... ok
+test_wrong_key_rejected (test_core.CoreTests.test_wrong_key_rejected) ... ok
+test_wrong_selected_ciphertext_identity_rejected (test_core.CoreTests.test_wrong_selected_ciphertext_identity_rejected) ... ok
+
+======================================================================
+FAIL: test_archive_stage_is_ciphertext_and_independent_child_survives_source_removal (test_core.CoreTests.test_archive_stage_is_ciphertext_and_independent_child_survives_source_removal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<workspace>/riverhog/.reference/minimal_core/test_core.py", line 319, in test_archive_stage_is_ciphertext_and_independent_child_survives_source_removal
+    result = self.publish(source)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "<workspace>/riverhog/.reference/minimal_core/test_core.py", line 94, in publish
+    return writer.publish(
+           ^^^^^^^^^^^^^^^
+  File "<workspace>/riverhog/.reference/minimal_core/writer.py", line 98, in publish
+    sync = durable_publish(staged, store / final_name)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/unittest/mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/unittest/mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/unittest/mock.py", line 1204, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<workspace>/riverhog/.reference/minimal_core/test_core.py", line 314, in inspect_stage
+    self.assertEqual(stream.read(21), b"age-encryption.org/v1\n")
+AssertionError: b'age-encryption.org/v1' != b'age-encryption.org/v1\n'
+
+----------------------------------------------------------------------
+Ran 20 tests in 1.449s
+
+FAILED (failures=1)

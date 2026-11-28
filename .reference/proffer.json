@@ -1,0 +1,132 @@
+{
+  "kind": "handoff",
+  "issue": "https://github.com/nashspence/riverhog/issues/991",
+  "purpose": "Evaluate a coherent direct archive publisher and independent reader with all optional layers OFF; supply exact canonical-history evidence, real-security ext4 observations with unresolved target misses, and a demonstrated growth defect. This is not production integration or complete intended-core acceptance.",
+  "producer": [
+    "OpenAI ChatGPT — GPT-6 Astra Pro; unexposed backend/configuration details not asserted"
+  ],
+  "requester": "Maintainer nashspence, requesting a response to the Riverhog integration-agent assignment at issuecomment-7239944680.",
+  "first_step": "Run the frozen-F1 verification in .reference/VALIDATION.md, then assess the ext4 target misses and 136-versus-16 original-history counterexample in .reference/EVIDENCE.md against the whole-core representation and validation boundary in .reference/DESIGN.md.",
+  "source": {
+    "repository": "nashspence/riverhog",
+    "base": {
+      "ref": "refs/heads/main",
+      "commit": "60612eded1e0e4e5188c28a84697435eb969fad0"
+    },
+    "work_state": "unchanged"
+  },
+  "artifacts": [
+    ".reference/HANDOFF.md",
+    ".reference/DESIGN.md",
+    ".reference/EVIDENCE.md",
+    ".reference/VALIDATION.md",
+    ".reference/SOURCE-AUDIT.md",
+    ".reference/minimal_core/",
+    ".reference/fixtures/",
+    ".reference/evidence/"
+  ],
+  "checks": [
+    {
+      "command": "MINIMAL_CORE_FIXTURE=<restored-f1> PYTHONPATH=.reference/minimal_core .venv/bin/python -m unittest discover -s .reference/minimal_core -p 'test_*.py' -v",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "84bdcf9affa00a0c611fe2bd9c8f187aae886413"
+      },
+      "environment": "CPython 3.12.14, Linux x86_64; locked Riverhog uv.lock; complete-retained-history F1 fixture; explicit KDF1 correctness tests. Default temporary work on /tmp tmpfs; later ext4 repetition recorded separately.",
+      "notes": "32 tests passed in 3.471 s; ciphertext/container failures, source custody, no-overwrite/uncertain effects, original receiving, archive+key-only fresh reader, observed KDF calls and absent optional producers."
+    },
+    {
+      "command": "TMPDIR=<verified-ext4-temp> MINIMAL_CORE_FIXTURE=<restored-f1> PYTHONPATH=.reference/minimal_core .venv/bin/python -m unittest discover -s .reference/minimal_core -p 'test_*.py' -v",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "6a5441a67d197511c33a6f84507033cd6b3fe86f"
+      },
+      "environment": "CPython 3.12.14/Linux x86_64 with locked dependencies; /dev/vdb ext4 verified for operation and index temporary work; same final F1; KDF1 correctness tests.",
+      "notes": "32 tests passed in 8.763 s; complete child wall 10.452845184 s, original process received, no remaining test workspace entries. No code changes."
+    },
+    {
+      "command": "PYTHONPATH=.reference .venv/bin/python -m minimal_core.check_validation --fixture <restored-f1>",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "84bdcf9affa00a0c611fe2bd9c8f187aae886413"
+      },
+      "environment": "Same locked Linux environment; final frozen F1 has four actual canonical journals.",
+      "notes": "54 upstream journal/corpus tests passed in 3.68 s; every journal materialization and prefix matched; seven continuation constructors forbidden in actual full fixture validation."
+    },
+    {
+      "command": "PYTHONPATH=.reference .venv/bin/python -m minimal_core.growth_probe --output <new-directory> --reuse-inputs .reference/evidence/growth",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "84bdcf9affa00a0c611fe2bd9c8f187aae886413"
+      },
+      "environment": "Five serial local child diagnostics with 45-second caps; exact frozen original journal bytes.",
+      "notes": "Harness reproduced 1/3/10/36/136 scattered-frame visits versus 1/2/4/8/16 batched visits and exact current/direct semantic equality. Candidate general linear-growth requirement is NOT satisfied."
+    },
+    {
+      "command": ".venv/bin/python .reference/minimal_core/experiments.py <six-restored-fixtures> <results.json> --repeats 3",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "84bdcf9affa00a0c611fe2bd9c8f187aae886413"
+      },
+      "environment": "Serial fresh processes, Python 3.12.14/Linux, default /tmp tmpfs, nine visible CPUs, uncontrolled OS cache, real age scrypt18.",
+      "notes": "18 correct pairs and 36 received processes. Two publication target misses. Preserved unchanged as evidence/tmpfs-results.json; this first series is NOT persistent-storage evidence. The erroneous draft ext4 characterization was corrected and the full small series rerun."
+    },
+    {
+      "command": "TMPDIR=<verified-ext4-temp> .venv/bin/python .reference/minimal_core/experiments.py <six-restored-fixtures> <results.json> --repeats 3",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "6a5441a67d197511c33a6f84507033cd6b3fe86f"
+      },
+      "environment": "Serial fresh processes, Python 3.12.14/Linux, verified /dev/vdb ext4 for operation and disposable-index scratch, nine visible CPUs, uncontrolled OS cache, real default age scrypt18; no competing research test/benchmark arms.",
+      "notes": "Diagnostic completed: 18 exact publication/recovery pairs, 36 processes received and full workspace cleanup. Performance comparisons FAILED in 11/18 publication and 12/18 reader observations; all 18 command sums miss one target. F16 maxima 5.440690 s publication / 4.772474 s reader / 9.907904 s paired sum vs 3.931552 s. Harness success is not a target/profile pass. Readers received optional selection digests."
+    },
+    {
+      "command": ".venv/bin/ruff check .reference/minimal_core && .venv/bin/ruff format --check .reference/minimal_core",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "6a5441a67d197511c33a6f84507033cd6b3fe86f"
+      },
+      "environment": "Locked Riverhog Ruff, exact ext4 measured source.",
+      "notes": "Lint and formatting checks passed; Ruff reported 14 files already formatted. Raw source inventory hashes all 13 top-level Python files; final publication changes no measured Python bytes."
+    },
+    {
+      "command": "Frozen-input restore verification for f1/f2/f4/f16/byte4m/plain-f1",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "84bdcf9affa00a0c611fe2bd9c8f187aae886413"
+      },
+      "environment": "Same local Linux environment; exact metadata bytes and deterministic payload recipes.",
+      "notes": "All original inventory/object length and SHA-256 identities reconstructed."
+    },
+    {
+      "command": "Canonical all-off production GitHub Actions performance under nashspence/all",
+      "result": "not-run",
+      "reason": "No integrated canonical operation or reviewed current shared profile/limit binding was established; this is a non-authoritative direct-core experiment."
+    },
+    {
+      "command": "Full Riverhog product CI/installed-platform/provider/optional-ON qualification",
+      "result": "not-run",
+      "reason": "Product paths are unchanged; proposed format, metadata and authorization/producer boundaries need review before normal integration qualification."
+    }
+  ],
+  "limitations": [
+    "work_state=unchanged refers to Riverhog product paths at audited base 60612eded; new executable reference code, fixtures and evidence are confined to .reference. The experimental candidate is not the production executor.",
+    "Demonstrated sum-of-prefix journal revalidation violates the intended general linear-growth objective. Repeated import closure/read costs and independently varied page/relationship bounds remain unqualified.",
+    "Proposed collection metadata omits the absent-description distinction, unbounded total tag extent and independent metadata-update integration. The single bounded metadata atom is not full intended collection-information parity.",
+    "Direct-core timings begin with prepared canonical source history and a local authorized caller; real native observation/authoring, live application grants, key revocation/expiry/generation and ingress/HTTP/provider integration are outside this boundary.",
+    "Packing changes canonical archive representation, selective-read and repair granularity, metadata update layout and old-reader interoperability. Security/contract adoption requires explicit review. Disposable local SQLite indexes contain plaintext provenance/derived semantic state; no secure-erasure claim.",
+    "Corrected ext4 evidence has 11/18 publication target misses and 12/18 reader misses; F16 misses on all three publication observations. Initial tmpfs data remain separate. No controlled attribution of the campaign difference, warm-request, admitted Actions, approved-budget, production baseline speedup or complete intended-core convergence is claimed.",
+    "The paired sum adds complete publication and reader command durations, excluding fixture copying, between-command source removal, parent oracle and harness cleanup. Removal/oracle outcomes are recorded; only cleanup is separately timed. Timed readers received optional ciphertext/artifact-set digests; archive+key-only capability is separately tested.",
+    "Only all-off behavior is implemented; the three exact boolean controls reject enabled values. No optional-layer, RC or 1000+ campaign was undertaken.",
+    "Ext4 peak RSS 326596 KiB (about 318.94 MiB) and local synchronization calls do not establish arbitrary-input memory, power-loss, remote-provider or all-platform qualification. Application object-read counts are not physical I/O, and cumulative child CPU is sampled before exit.",
+    "Reference validation and publication confer no authority to integrate, accept a security/intent change, or close the owning issue."
+  ]
+}

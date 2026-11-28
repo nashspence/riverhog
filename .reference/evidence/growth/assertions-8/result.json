@@ -1,0 +1,45 @@
+{
+  "assertions": 8,
+  "audited_source": "60612eded1e0e4e5188c28a84697435eb969fad0",
+  "case_seconds": 1.1265942589998303,
+  "input_preparation_seconds": 0.0007387659998130403,
+  "records": [
+    {
+      "counts": {
+        "assertion_rows_added": 8,
+        "effective_graph_passes": 8,
+        "effective_rows_checked": 36,
+        "journal_bytes": 7957,
+        "journal_frames": 8,
+        "journal_validations": 1
+      },
+      "current_seconds": 0.8800496459998612,
+      "direct_seconds": 0.015389434999633522,
+      "exact_results_and_prefixes_match": true,
+      "frames": 8,
+      "input_bytes": 7957,
+      "input_file": "scattered.jsonseq",
+      "input_sha256": "b591182707fa85a09a7846e959a6fdd2fc5a699cc691a773b119959b3ac099de",
+      "shape": "scattered"
+    },
+    {
+      "counts": {
+        "assertion_rows_added": 8,
+        "effective_graph_passes": 1,
+        "effective_rows_checked": 8,
+        "journal_bytes": 3085,
+        "journal_frames": 1,
+        "journal_validations": 1
+      },
+      "current_seconds": 0.21165682600076252,
+      "direct_seconds": 0.012861664999945788,
+      "exact_results_and_prefixes_match": true,
+      "frames": 1,
+      "input_bytes": 3085,
+      "input_file": "batched.jsonseq",
+      "input_sha256": "6d0ffd39aa2225eeafa1421118e6e72af453bbe010b437ad7cdea6a3417f2cc7",
+      "shape": "batched"
+    }
+  ],
+  "reused_exact_inputs": true
+}
