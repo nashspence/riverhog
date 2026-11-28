@@ -7,7 +7,12 @@ from pathlib import Path
 import yaml
 
 
-def write_test_runtime_config(tmp_path: Path) -> Path:
+def write_test_runtime_config(
+    tmp_path: Path,
+    *,
+    logging_enabled: bool = True,
+    progress_reporting_enabled: bool = True,
+) -> Path:
     """Write dummy fixture credentials; never reuse deployed application settings."""
     secrets = {
         "database-url": "postgresql+psycopg://riverhog:riverhog@127.0.0.1:5432/riverhog",
@@ -19,6 +24,8 @@ def write_test_runtime_config(tmp_path: Path) -> Path:
     for name, value in secrets.items():
         (tmp_path / name).write_text(value + "\n", encoding="utf-8")
     config = {
+        "logging_enabled": logging_enabled,
+        "progress_reporting_enabled": progress_reporting_enabled,
         "database_url_file": str(tmp_path / "database-url"),
         "bootstrap_token_file": str(tmp_path / "bootstrap-token"),
         "browse_token_signing_key_file": str(tmp_path / "browse-key"),

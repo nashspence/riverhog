@@ -101,6 +101,8 @@ def publish_shared_history(
     geometry: PublicationGeometry | None = None,
     progress: Callable[[dict[str, object]], None] | None = None,
     finalization_timeout_seconds: int = PUBLICATION_TIMEOUT_SECONDS,
+    logging_enabled: bool = True,
+    progress_reporting_enabled: bool = True,
 ) -> SharedHistoryFixture:
     """Publish exact payloads, selected shared roots and retained/required history.
 
@@ -128,7 +130,12 @@ def publish_shared_history(
     if type(finalization_timeout_seconds) is not int or finalization_timeout_seconds <= 0:
         raise ValueError("publication finalization deadline requires positive seconds")
     directory.mkdir(parents=True, exist_ok=True)
-    container = _container(directory, database_url=database_url)
+    container = _container(
+        directory,
+        database_url=database_url,
+        logging_enabled=logging_enabled,
+        progress_reporting_enabled=progress_reporting_enabled,
+    )
     container.bootstrap_token = "shared-history-qualification"
     transport = TestClient(create_app(container=container))
     bootstrap = _api(transport, container.bootstrap_token, workers=container, join_workers=False)
@@ -188,6 +195,7 @@ def publish_shared_history(
         ingest_source="qualification",
         source_event_id=event_id,
         use_cache=False,
+        progress_reporting_enabled=progress_reporting_enabled,
     )
     try:
         # This witness measures history extent, independently of the PostgreSQL
