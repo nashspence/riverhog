@@ -294,6 +294,7 @@ class UnitRecorder:
         self.children = None
         self.interrupt = False
         self.native_calls = 0
+        self.preparation_calls = defaultdict(int)
         lifecycle, implementation = native.opening.native_helpers()
         self.lifecycle, self.implementation = lifecycle, implementation
         import importlib
@@ -437,6 +438,7 @@ class UnitRecorder:
         self.parts = []
         self.children = {tag: [] for tag in CHILDREN}
         self.interrupt = interrupt
+        self.preparation_calls = defaultdict(int)
         error = None
         try:
             with pytest.MonkeyPatch.context() as patch:
@@ -450,6 +452,20 @@ class UnitRecorder:
                     "advance",
                     lambda selected, work, **kwargs: self.advanced(selected, work, **kwargs),
                 )
+                for module, name in (
+                    (epochs, "advance_upload_journal_epoch_scan"),
+                    (topology, "advance_upload_journal_topology_capture"),
+                    (union, "advance_upload_journal_epoch_union"),
+                    (rank, "advance_upload_journal_epoch_rank"),
+                    (replay, "prepare_upload_journal_replay"),
+                ):
+                    operation = getattr(module, name)
+
+                    def preparation(*args, selected=operation, label=name, **kwargs):
+                        self.preparation_calls[label] += 1
+                        return selected(*args, **kwargs)
+
+                    patch.setattr(module, name, preparation)
                 patch.setattr(owner, "advance_journal_framing", self.framed)
                 patch.setattr(
                     epochs,
@@ -585,9 +601,14 @@ def test_real_validation_service_units(tmp_path, record_property):
             recorder = UnitRecorder(case, current)
             first = len(samples)
             prepared = 0
+            admitted = False
             for _ in range(100):
                 observed = recorder.measure()
                 samples.append(observed)
+                if admitted:
+                    assert not recorder.preparation_calls
+                if recorder.native_calls:
+                    admitted = True
                 if terminal(case.factory)["state"] != "validating":
                     break
                 if recorder.native_calls in {1, 2} and prepared != recorder.native_calls:

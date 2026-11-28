@@ -2173,31 +2173,36 @@ class SqlAlchemyCollectionUploadService:
         )
         if validation is None:
             return
-        from .upload_journal_epochs import advance_upload_journal_epoch_scan
-
-        if not advance_upload_journal_epoch_scan(self._session_factory, validation):
-            return
-        from .upload_journal_topology import advance_upload_journal_topology_capture
-
-        if not advance_upload_journal_topology_capture(self._session_factory, validation):
-            return
-        from .upload_journal_union import advance_upload_journal_epoch_union
-
-        if not advance_upload_journal_epoch_union(self._session_factory, validation):
-            return
-        from .upload_journal_rank import advance_upload_journal_epoch_rank
-
-        if not advance_upload_journal_epoch_rank(self._session_factory, validation):
-            return
-        from .upload_journal_replay import prepare_upload_journal_replay
-
-        if not prepare_upload_journal_replay(
-            self._session_factory, validation, catalog=admission_provenance_catalog()
-        ):
-            return
-        step = self._journal_validation_owner.advance(
-            validation, catalog=admission_provenance_catalog()
+        from .upload_journal_replay import (
+            is_upload_journal_replay_prepared,
+            prepare_upload_journal_replay,
         )
+
+        catalog = admission_provenance_catalog()
+        if not is_upload_journal_replay_prepared(
+            self._session_factory, validation, catalog=catalog
+        ):
+            from .upload_journal_epochs import advance_upload_journal_epoch_scan
+
+            if not advance_upload_journal_epoch_scan(self._session_factory, validation):
+                return
+            from .upload_journal_topology import advance_upload_journal_topology_capture
+
+            if not advance_upload_journal_topology_capture(self._session_factory, validation):
+                return
+            from .upload_journal_union import advance_upload_journal_epoch_union
+
+            if not advance_upload_journal_epoch_union(self._session_factory, validation):
+                return
+            from .upload_journal_rank import advance_upload_journal_epoch_rank
+
+            if not advance_upload_journal_epoch_rank(self._session_factory, validation):
+                return
+            if not prepare_upload_journal_replay(
+                self._session_factory, validation, catalog=catalog
+            ):
+                return
+        step = self._journal_validation_owner.advance(validation, catalog=catalog)
         if step.outcome is not None:
             _commit_upload_journal_validation(self._session_factory, validation, step.outcome)
 
@@ -9515,7 +9520,9 @@ def _service_validation_unit_declaration() -> Declaration:
             statements,
             (
                 "At most 64 frame publications, 64 fact insertions, four union transitions and "
-                "sixteen rank transitions sharing 64 row items, plus indexed source-page probes."
+                "sixteen rank transitions sharing 64 row items, plus indexed source-page probes. "
+                "Completed preparation uses point binding probes and one restoration of each "
+                "independently required checkpoint."
             ),
         ),
         "driver_statements": (
@@ -9794,6 +9801,11 @@ def _service_validation_unit_declaration() -> Declaration:
             ),
         ),
         invariants=(
+            (
+                "Only a positive exact replay binding admits completed preparation; missing or "
+                "deferred bindings retain bounded preparation. Consolidation preserves fresh "
+                "checkpoint and last-record checks without repeating preparation advancement."
+            ),
             (
                 "Source bytes, algorithm, attempt, version and cursor fences remain exact at "
                 "publication; stale or invalid findings cannot become semantic authority."
