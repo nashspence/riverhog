@@ -531,6 +531,7 @@ def _service_with_archive_objects(
     policy: CollectionVolumePolicy | None = None,
     throughput_tuning: ArchiveThroughputTuning | None = None,
     database_url: str | None = None,
+    progress_reporting_enabled: bool = True,
 ) -> tuple[
     SqlAlchemyCollectionUploadService,
     RuntimeConfig,
@@ -541,6 +542,7 @@ def _service_with_archive_objects(
     config = RuntimeConfig.for_testing(
         database_url=database_url,
         archive_scrypt_work_factor=1,
+        progress_reporting_enabled=progress_reporting_enabled,
         journal_validation_workspace=tmp_path / "journal-validation",
     )
     initialize_db(database_url)
@@ -1064,12 +1066,16 @@ def test_mandatory_primary_and_member_history_survive_encrypted_archive_publicat
         ("custody-transfer", "Camera seven — morning reference"),
     ),
 )
+@pytest.mark.parametrize("progress_reporting_enabled", [False, True])
 def test_small_collection_moves_directly_from_source_unit_to_final_custody(
     tmp_path: Path,
     custody_mode: str,
     description: str | None,
+    progress_reporting_enabled: bool,
 ) -> None:
-    service, config, _resumable, immutable = _service_with_archive_objects(tmp_path)
+    service, config, _resumable, immutable = _service_with_archive_objects(
+        tmp_path, progress_reporting_enabled=progress_reporting_enabled
+    )
     content = b"direct final archive\n"
     sha256 = hashlib.sha256(content).hexdigest()
 
@@ -1083,6 +1089,9 @@ def test_small_collection_moves_directly_from_source_unit_to_final_custody(
         custody_mode=custody_mode,
     )
     assert opened["custody_mode"] == custody_mode
+    assert ("archive_uploaded_bytes" in opened) is progress_reporting_enabled
+    assert ("archive_uploaded_units" in opened) is progress_reporting_enabled
+    assert ("archive_total_units" in opened) is progress_reporting_enabled
     assert (opened["upload_state_expires_at"] is not None) == (custody_mode == "custody-transfer")
     collection_id = int(opened["collection_id"])
     with pytest.raises(Conflict, match="idempotency identity changed"):
@@ -1320,7 +1329,7 @@ def test_small_collection_finalization_retries_same_original_after_database_cont
 
     monkeypatch.setattr(ArchiveFinalizationPipeline, "advance", transient_contention)
     test_small_collection_moves_directly_from_source_unit_to_final_custody(
-        tmp_path, "producer-retained", None
+        tmp_path, "producer-retained", None, True
     )
     assert len(attempts) == 3
     assert attempts[0] is attempts[1] is attempts[2]
@@ -2025,3 +2034,37 @@ def test_payload_seal_progress_survives_stale_sessions_and_repeated_receipts(tmp
                 )
             )
         )
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_upload_progress_selection_controls_archive_aggregate_query(tmp_path, enabled) -> None:
+    from sqlalchemy import event
+
+    service, _config, _resumable, _root = _service_with_archive_objects(
+        tmp_path, progress_reporting_enabled=enabled
+    )
+    statements = []
+    engine = service._session_factory.kw["bind"]
+
+    def observe(_connection, _cursor, statement, _parameters, _context, _many):
+        if "sum(" in statement.lower() and "archive_object_uploads" in statement.lower():
+            statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        opened = service.create_or_resume(
+            idempotency_key="reporting",
+            ingest_source="fixture",
+            description=None,
+            archive_store=None,
+            initiator=_CREATOR,
+            event_context=None,
+        )
+        selected = service.get(int(opened["collection_id"]))
+        assert selected["state"] == "open"
+        assert "custody" in selected
+        assert ("archive_uploaded_bytes" in selected) is enabled
+        assert bool(statements) is enabled
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+        service.close()

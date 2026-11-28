@@ -17,9 +17,9 @@ def upload_session_payload(
     tag_count: int,
     custodied_files: int,
     custodied_bytes: int,
-    uploaded_bytes: int,
-    uploaded_units: int,
-    total_units: int,
+    uploaded_bytes: int | None,
+    uploaded_units: int | None,
+    total_units: int | None,
     copy_intents: list[dict[str, object]],
     policy: CollectionVolumePolicy,
     state: str | None = None,
@@ -84,12 +84,15 @@ def upload_session_payload(
         "archive_phase_updated_at": upload.archive_phase_updated_at,
         "archive_next_attempt_at": upload.archive_next_attempt_at,
         "archive_storage_prefix": upload.archive_storage_prefix,
-        "archive_uploaded_bytes": uploaded_bytes,
-        "archive_total_bytes": None,
-        "archive_uploaded_units": uploaded_units,
-        "archive_total_units": total_units,
         "collection": None,
     }
+    if uploaded_bytes is not None:
+        payload.update(
+            archive_uploaded_bytes=uploaded_bytes,
+            archive_total_bytes=None,
+            archive_uploaded_units=uploaded_units,
+            archive_total_units=total_units,
+        )
     if resumed is not None:
         payload["resumed"] = resumed
     return payload

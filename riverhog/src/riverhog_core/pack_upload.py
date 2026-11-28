@@ -326,31 +326,34 @@ class PackVolumeUploader:
 
         The construction owner retains it with the exact volume identity before dispatch.
         """
-        started = time.perf_counter()
+        timing = self._timing_observer is not None
+        started = time.perf_counter() if timing else 0.0
         _, state, waited, crypto_seconds = self._prepare_age_state(plan.plaintext_bytes)
-        self._observe_timing(
-            TransferTiming(
-                operation="pack_upload_prepare",
-                identity=plan.volume_id,
-                plaintext_bytes=0,
-                stored_bytes=0,
-                queue_wait_seconds=waited,
-                source_seconds=0.0,
-                crypto_seconds=crypto_seconds,
-                remote_seconds=0.0,
-                checkpoint_seconds=0.0,
-                elapsed_seconds=time.perf_counter() - started,
+        if timing:
+            self._observe_timing(
+                TransferTiming(
+                    operation="pack_upload_prepare",
+                    identity=plan.volume_id,
+                    plaintext_bytes=0,
+                    stored_bytes=0,
+                    queue_wait_seconds=waited,
+                    source_seconds=0.0,
+                    crypto_seconds=crypto_seconds,
+                    remote_seconds=0.0,
+                    checkpoint_seconds=0.0,
+                    elapsed_seconds=time.perf_counter() - started,
+                )
             )
-        )
         return state
 
     def _prepare_age_state(
         self, plaintext_bytes: int
     ) -> tuple[ResumableAgeScryptSession, UploadState, float, float]:
-        with self._derivation_gate.reserve() as waited:
-            started = time.perf_counter()
+        timing = self._timing_observer is not None
+        with self._derivation_gate.reserve(measure_timing=timing) as waited:
+            started = time.perf_counter() if timing else 0.0
             session = ResumableAgeScryptSession.create(self._passphrase, log_n=self._scrypt_log_n)
-            crypto_seconds = time.perf_counter() - started
+            crypto_seconds = (time.perf_counter() if timing else 0.0) - started
         state = session.export_state(plaintext_size=plaintext_bytes)
         self._session_cache.remember(state, session)
         return session, state, waited, crypto_seconds
@@ -402,7 +405,8 @@ class PackVolumeUploader:
         relative_path: str,
         prepared_state: UploadState | None = None,
     ) -> UploadSteps[PackUploadCheckpoint]:
-        opened_started = time.perf_counter()
+        timing = self._timing_observer is not None
+        opened_started = time.perf_counter() if timing else 0.0
         if prepared_state is not None:
             prepared_state = UploadState.from_json_bytes(prepared_state.to_json_bytes())
             if prepared_state.plaintext_size != plan.plaintext_bytes:
@@ -445,9 +449,9 @@ class PackVolumeUploader:
                 self._prepare_age_state(plan.plaintext_bytes)
             )
         else:
-            crypto_started = time.perf_counter()
+            crypto_started = time.perf_counter() if timing else 0.0
             session = self._session_cache.get(prepared_state)
-            crypto_seconds = time.perf_counter() - crypto_started
+            crypto_seconds = (time.perf_counter() if timing else 0.0) - crypto_started
             derivation_wait_seconds = 0.0
         age_state_json = prepared_state.to_json_bytes().decode("utf-8")
         self._session_cache.remember(age_state_json, session)
@@ -468,7 +472,7 @@ class PackVolumeUploader:
                 "completed pack object exists without a checkpoint; retain the upload receipt "
                 "transaction before discarding checkpoint state"
             )
-        remote_started = time.perf_counter()
+        remote_started = time.perf_counter() if timing else 0.0
         write_session = yield from upload_step(
             lambda: self._object_store.begin_write(
                 object_path=object_path,
@@ -477,7 +481,7 @@ class PackVolumeUploader:
                 metadata=_object_metadata(plan, age_state_json),
             )
         )
-        remote_seconds = time.perf_counter() - remote_started
+        remote_seconds = (time.perf_counter() if timing else 0.0) - remote_started
         checkpoint = PackUploadCheckpoint(
             collection_id=collection_id,
             volume_id=plan.volume_id,
@@ -490,23 +494,24 @@ class PackVolumeUploader:
             next_unit=0,
             archive_parts=(),
         )
-        checkpoint_started = time.perf_counter()
+        checkpoint_started = time.perf_counter() if timing else 0.0
         checkpoint = yield from upload_step(lambda: self._save(checkpoint), checkpoint=True)
-        checkpoint_seconds = time.perf_counter() - checkpoint_started
-        self._observe_timing(
-            TransferTiming(
-                operation="pack_upload_open",
-                identity=plan.volume_id,
-                plaintext_bytes=0,
-                stored_bytes=0,
-                queue_wait_seconds=derivation_wait_seconds,
-                source_seconds=0.0,
-                crypto_seconds=crypto_seconds,
-                remote_seconds=remote_seconds,
-                checkpoint_seconds=checkpoint_seconds,
-                elapsed_seconds=time.perf_counter() - opened_started,
+        checkpoint_seconds = (time.perf_counter() if timing else 0.0) - checkpoint_started
+        if timing:
+            self._observe_timing(
+                TransferTiming(
+                    operation="pack_upload_open",
+                    identity=plan.volume_id,
+                    plaintext_bytes=0,
+                    stored_bytes=0,
+                    queue_wait_seconds=derivation_wait_seconds,
+                    source_seconds=0.0,
+                    crypto_seconds=crypto_seconds,
+                    remote_seconds=remote_seconds,
+                    checkpoint_seconds=checkpoint_seconds,
+                    elapsed_seconds=time.perf_counter() - opened_started,
+                )
             )
-        )
         return checkpoint
 
     def upload_next_unit(
@@ -652,7 +657,8 @@ class PackVolumeUploader:
         unit_number: int,
         payload_chunks: Iterable[bytes],
     ) -> UploadSteps[_UploadedPackPart]:
-        started = time.perf_counter()
+        timing = self._timing_observer is not None
+        started = time.perf_counter() if timing else 0.0
         unit = plan.units[unit_number]
         session = self._session_cache.get(checkpoint.age_state_json)
         age_plan = _age_part_plan(
@@ -666,11 +672,12 @@ class PackVolumeUploader:
             + CHUNK_SIZE
         )
         byte_reserved = False
-        with self._prepare_gate.reserve() as prepare_wait_seconds:
-            byte_wait_seconds = self._byte_budget.acquire(working_bytes)
+        with self._prepare_gate.reserve(measure_timing=timing) as prepare_wait_seconds:
+            byte_wait_seconds = self._byte_budget.acquire(working_bytes, measure_timing=timing)
             byte_reserved = True
             try:
                 prepared = prepare_age_part(
+                    measure_timing=timing,
                     session=session,
                     plan=age_plan,
                     total_plaintext_bytes=plan.plaintext_bytes,
@@ -705,9 +712,9 @@ class PackVolumeUploader:
                     current: WriteSegmentPlan = segment_plan, body: bytes = content
                 ) -> WriteSegmentReceipt:
                     nonlocal request_wait_seconds, remote_seconds
-                    with self._request_gate.reserve() as current_wait_seconds:
+                    with self._request_gate.reserve(measure_timing=timing) as current_wait_seconds:
                         request_wait_seconds += current_wait_seconds
-                        remote_started = time.perf_counter()
+                        remote_started = time.perf_counter() if timing else 0.0
                         written = self._object_store.write_segment(
                             session=WriteSession(
                                 object_path=checkpoint.object_path,
@@ -717,7 +724,7 @@ class PackVolumeUploader:
                             number=current.number,
                             content=body,
                         )
-                        remote_seconds += time.perf_counter() - remote_started
+                        remote_seconds += (time.perf_counter() if timing else 0.0) - remote_started
                         return written
 
                 remote_segment = yield from upload_step(write_segment)
@@ -738,7 +745,7 @@ class PackVolumeUploader:
             source_seconds=prepared.source_seconds,
             crypto_seconds=prepared.crypto_seconds,
             remote_seconds=remote_seconds,
-            elapsed_seconds=time.perf_counter() - started,
+            elapsed_seconds=(time.perf_counter() if timing else 0.0) - started,
         )
 
     def _record_part(
@@ -746,6 +753,7 @@ class PackVolumeUploader:
         checkpoint: PackUploadCheckpoint,
         part: StoredArchivePart,
     ) -> UploadSteps[tuple[PackUploadCheckpoint, float]]:
+        timing = self._timing_observer is not None
         existing = _part_by_number(checkpoint.archive_parts, part.number)
         if existing is not None and existing != part:
             raise RuntimeError("pack upload part receipt changed for an immutable part number")
@@ -766,9 +774,9 @@ class PackVolumeUploader:
             archive_parts=ordered,
             completed=checkpoint.completed,
         )
-        started = time.perf_counter()
+        started = time.perf_counter() if timing else 0.0
         persisted = yield from upload_step(lambda: self._save(updated), checkpoint=True)
-        return persisted, time.perf_counter() - started
+        return persisted, (time.perf_counter() if timing else 0.0) - started
 
     def _complete(
         self,

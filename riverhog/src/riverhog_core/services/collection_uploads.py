@@ -847,7 +847,12 @@ class SqlAlchemyCollectionUploadService:
                     upload.archive_next_attempt_at = None
                 elif upload.state == "discarding":
                     raise Conflict("collection upload discard is in progress")
-                return _upload_payload(session, upload, resumed=True)
+                return _upload_payload(
+                    session,
+                    upload,
+                    resumed=True,
+                    report_progress=self._config.progress_reporting_enabled,
+                )
 
             for destination in destinations:
                 resolve_use_cache(
@@ -966,7 +971,12 @@ class SqlAlchemyCollectionUploadService:
                 for tag in canonical_tags
             )
             session.flush()
-            return _upload_payload(session, upload, resumed=False)
+            return _upload_payload(
+                session,
+                upload,
+                resumed=False,
+                report_progress=self._config.progress_reporting_enabled,
+            )
 
     def require_access(self, collection_id: int, principal: Principal) -> None:
         normalized = _collection_id(collection_id)
@@ -2959,7 +2969,9 @@ class SqlAlchemyCollectionUploadService:
         with session_scope(self._session_factory) as session:
             upload = session.get(CollectionUploadRecord, normalized_id)
             if upload is not None:
-                return _upload_payload(session, upload)
+                return _upload_payload(
+                    session, upload, report_progress=self._config.progress_reporting_enabled
+                )
             collection = session.scalar(
                 select(CollectionRecord)
                 .options(selectinload(CollectionRecord.archive_copies))
@@ -2995,7 +3007,9 @@ class SqlAlchemyCollectionUploadService:
             if upload.state not in {"open", "closing"}:
                 raise Conflict(f"collection upload session is {upload.state}: {normalized_id}")
             _touch_upload(upload, config=self._config)
-            return _upload_payload(session, upload)
+            return _upload_payload(
+                session, upload, report_progress=self._config.progress_reporting_enabled
+            )
 
     def reap_expired_custody_transfers(self, *, limit: int = 100) -> int:
         """Retain expired transferred custody as visible, resumable orphan state."""
@@ -3116,7 +3130,12 @@ class SqlAlchemyCollectionUploadService:
                 raise NotFound(f"collection upload session not found: {normalized_id}")
             if any(current.state == "sealed" for current in upload.archive_objects):
                 raise Conflict("collection upload with sealed archive volumes cannot be canceled")
-            payload = _upload_payload(session, upload, state="canceled")
+            payload = _upload_payload(
+                session,
+                upload,
+                state="canceled",
+                report_progress=self._config.progress_reporting_enabled,
+            )
             payload.update(
                 {
                     "latest_failure": None,
@@ -3323,7 +3342,7 @@ class SqlAlchemyCollectionUploadService:
             scrypt_log_n=self._config.archive_scrypt_work_factor,
             source_read_chunk_bytes=self._throughput.source_read_chunk_bytes,
             resources=self._resources,
-            timing_observer=log_transfer_timing,
+            timing_observer=log_transfer_timing if self._config.logging_enabled else None,
             session_cache=self._age_sessions[passphrase_id],
         )
 
@@ -3373,7 +3392,7 @@ class SqlAlchemyCollectionUploadService:
             scrypt_log_n=self._config.archive_scrypt_work_factor,
             source_read_chunk_bytes=self._throughput.source_read_chunk_bytes,
             resources=self._resources,
-            timing_observer=log_transfer_timing,
+            timing_observer=log_transfer_timing if self._config.logging_enabled else None,
             session_cache=self._age_sessions[passphrase_id],
         )
 
@@ -8891,24 +8910,27 @@ def _upload_payload(
     *,
     state: str | None = None,
     resumed: bool | None = None,
+    report_progress: bool = True,
 ) -> dict[str, object]:
     custodied_files, custodied_bytes = _custody_stats(session, upload.collection_id)
     tag_count = _upload_tag_count(session, upload.collection_id)
-    archive_progress = session.execute(
-        select(
-            func.coalesce(func.sum(CollectionArchiveObjectUploadRecord.uploaded_bytes), 0),
-            func.coalesce(func.sum(CollectionArchiveObjectUploadRecord.uploaded_units), 0),
-            func.coalesce(func.sum(CollectionArchiveObjectUploadRecord.total_units), 0),
-        ).where(CollectionArchiveObjectUploadRecord.collection_id == upload.collection_id)
-    ).one()
+    archive_progress = None
+    if report_progress:
+        archive_progress = session.execute(
+            select(
+                func.coalesce(func.sum(CollectionArchiveObjectUploadRecord.uploaded_bytes), 0),
+                func.coalesce(func.sum(CollectionArchiveObjectUploadRecord.uploaded_units), 0),
+                func.coalesce(func.sum(CollectionArchiveObjectUploadRecord.total_units), 0),
+            ).where(CollectionArchiveObjectUploadRecord.collection_id == upload.collection_id)
+        ).one()
     return upload_session_payload(
         upload,
         tag_count=tag_count,
         custodied_files=custodied_files,
         custodied_bytes=custodied_bytes,
-        uploaded_bytes=int(archive_progress[0]),
-        uploaded_units=int(archive_progress[1]),
-        total_units=int(archive_progress[2]),
+        uploaded_bytes=None if archive_progress is None else int(archive_progress[0]),
+        uploaded_units=None if archive_progress is None else int(archive_progress[1]),
+        total_units=None if archive_progress is None else int(archive_progress[2]),
         copy_intents=_copy_intent_payloads(
             session, upload.collection_id, canceled=state == "canceled"
         ),
