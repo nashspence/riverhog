@@ -1,0 +1,240 @@
+{
+  "repository": "nashspence/riverhog",
+  "base_commit": "6ad23dfc45831d6d4a412a46faa5c786f6d86e92",
+  "base_tree": "5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43",
+  "candidate_commit": "52d10ef9bc62f51500fdf4cf43a5828667e1e824",
+  "candidate_tree": "eeb62670c872d6a94762a1e4cbc5b220344d9a91",
+  "candidate_parent": "a051c6872022092a0efef3cfa667e8962a7fc267",
+  "candidate_clean": true,
+  "current_main_inspected": "3df618a29aa85fdee07a7825dca88e7ca126429e",
+  "current_main_tree": "c26eb97a280f91b93a2713ba23262c4ecc5cb998",
+  "proffer_commit": "2ce5e15c3191fcdc2be70213c0170f57c852a883",
+  "proffer_tree": "2a0c37a9a45e5f9fc37957ad056a9c8fc1a2e8f8",
+  "python": "CPython 3.12.3",
+  "uv": "0.11.24",
+  "uv_lock_sha256": "16b64145aa11bfbd6d2076a7a5adc783ed7d2e000237f9c31e9977ef48815f24",
+  "patch": {
+    "path": "proposed/coordinated-native-history.patch",
+    "bytes": 406077,
+    "sha256": "97364ffdc7105c381b5fb324fade95d07047fa1976899ba6174914afd36d5bf6"
+  },
+  "files": [
+    {
+      "path": "packages/riverhog-archive-contracts/src/riverhog_archive_contracts/__init__.py",
+      "bytes": 6876,
+      "sha256": "32177e6c99303baae9311d468ed54e732d8cbe78ca557698c8cf870c752972e5",
+      "git_blob": "8f0768375654dd1de6f43079733c9c4a8dd1034f"
+    },
+    {
+      "path": "packages/riverhog-archive-contracts/src/riverhog_archive_contracts/history_store.py",
+      "bytes": 5619,
+      "sha256": "0facf0ffd21974c8c4467d5096011944e42bbe9a5389b6150f9d25f931ebc570",
+      "git_blob": "edbd29500bd69b1179d66c51bc120df7bd2d9ae8"
+    },
+    {
+      "path": "packages/riverhog-archive-contracts/src/riverhog_archive_contracts/member_history.py",
+      "bytes": 25198,
+      "sha256": "9e1da22d3d6fc60017d62dcef726e165db6a32dee515493fc9818447ba4097b9",
+      "git_blob": "f1e9b01168339cbea4be9ca070ac447932cfe23a"
+    },
+    {
+      "path": "packages/riverhog-provenance/src/riverhog_provenance/__init__.py",
+      "bytes": 7150,
+      "sha256": "5f3c18d3c849a305f0f6436fd54326e5167eb795c717a8977c49f6087c049787",
+      "git_blob": "9dd38142b8828515b01d65aea1b483a5dc5da7f1"
+    },
+    {
+      "path": "packages/riverhog-provenance/src/riverhog_provenance/_corpus_order.py",
+      "bytes": 18305,
+      "sha256": "76e756c33730afc402fd94416c420bc82cb479f1f6068dcb2bd2de125f772eb8",
+      "git_blob": "54a0f25a8c4c058048256b99ccb758ba7ddabdf6"
+    },
+    {
+      "path": "packages/riverhog-provenance/src/riverhog_provenance/corpus.py",
+      "bytes": 101622,
+      "sha256": "5d1d0efa4d3d7a98cfdcec58d84f5df1c271fa35a12a314c843e3ffbd7d3a850",
+      "git_blob": "f2b6765d4736691b463663c0b02b32faa41adfe5"
+    },
+    {
+      "path": "packages/riverhog-provenance/src/riverhog_provenance/corpus_source.py",
+      "bytes": 23130,
+      "sha256": "2881d3ae1f7c619aad6113d760029254b41bb8b4c865a1e3d12b14c9bb3d1314",
+      "git_blob": "06ac3f61a40f15b9a3eb781d6a05d1a48bd45d2b"
+    },
+    {
+      "path": "packages/riverhog-provenance/src/riverhog_provenance/delivery.py",
+      "bytes": 6912,
+      "sha256": "c105319e0c5778a8cfed99a149ae3233e9c10c4f43b68bdde5ca7f99281518bf",
+      "git_blob": "1d340ec6532550f53909a51b4ab49cf17f4d6e85"
+    },
+    {
+      "path": "packages/riverhog-provenance/src/riverhog_provenance/history.py",
+      "bytes": 52165,
+      "sha256": "af1312aca56f06b32d18fbe9d954564c2dcd8688d8397c1ac712802642186673",
+      "git_blob": "6fe89ea3fa7d7c77dee9b97af8d9a8e7a9f70962"
+    },
+    {
+      "path": "packages/riverhog-provenance/src/riverhog_provenance/history_views.py",
+      "bytes": 44478,
+      "sha256": "3921db5f87959f1de06558598972111d1294f31cac9e16b379cb1ffe96ba1025",
+      "git_blob": "2be6c4f7ab2f5b02d8584d8e425da4a5db40bef7"
+    },
+    {
+      "path": "packages/riverhog-provenance/tests/test_corpus_completed_source.py",
+      "bytes": 19993,
+      "sha256": "bcb39512dac281c4d1fa8da00a1c33e6459cbab7ca93f716c0696480aaca071a",
+      "git_blob": "89ae68ad927dd25156896bbf72b04c73459f3f59"
+    },
+    {
+      "path": "packages/riverhog-provenance/tests/test_corpus_shared_order.py",
+      "bytes": 8422,
+      "sha256": "68c25cde1556699d8af888028b1eb52eefb2140883dc008556a537ad6b55a83d",
+      "git_blob": "3762d62949b6b02f9b852427b065b3573f9e666d"
+    },
+    {
+      "path": "packages/riverhog-provenance/tests/test_delivery_facts.py",
+      "bytes": 1826,
+      "sha256": "eb60676602e59a74684bc80bf8c144e79a21bac6650830167a597ec28b22bd1d",
+      "git_blob": "da9d93cb7e049936d95c40bc8d24b8f6f40d8c0c"
+    },
+    {
+      "path": "packages/riverhog-provenance/tests/test_history_snapshot_dependencies.py",
+      "bytes": 9398,
+      "sha256": "661df27b3f768a22d8a5aa1a05ef5b5f15c5b9ad230c51de7423a4ff2dbf5c8c",
+      "git_blob": "5052d7fa93bb8fa336d76827d6989e7c3396a0c6"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/canonical_discovery_build.py",
+      "bytes": 3317,
+      "sha256": "05de50f9ff1e942c15e2d2bfa20de90adfc6e88ab935ecb8e803ad9bee732e78",
+      "git_blob": "9b9051546d41e30ba9ecf7b8b547c8d822e7457d"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/canonical_discovery_catalog_facts.py",
+      "bytes": 11583,
+      "sha256": "32fa5e8801d1088ae55027aa3743ca2bb47c3cd7ce15d02a26b68cb1e6f457c7",
+      "git_blob": "18e0ad83575fe66847aa64166d98fbdceb4ef8a2"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/canonical_discovery_index.py",
+      "bytes": 23945,
+      "sha256": "44f3ec454ab2b94ccb85b574981d5cac6739b18313d6c4b56eaa7eac686d3d3a",
+      "git_blob": "0203b5b6e2452a2025c6b2fa2de0df9fc0e533f1"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/canonical_discovery_relevance.py",
+      "bytes": 33038,
+      "sha256": "f9d05d913c0a5ad556d17241cbe26e393928d8d03cc22ea6e112db7c1c979b29",
+      "git_blob": "7cb7c3ac466ac82c28d5987592566c2cb7020212"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/canonical_discovery_relevance_facts.py",
+      "bytes": 13057,
+      "sha256": "81294a172cdf9680310d88817fb37ed4514ac4a407ff8f28efe19ce16de3e3f3",
+      "git_blob": "89fb5510a4e97538d19226c4637638e06e994636"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/canonical_discovery_rows.py",
+      "bytes": 6485,
+      "sha256": "33b82e755aac0a3f6d81d7ae955e6068f15bc64d469d4f8fcee7098951ff740f",
+      "git_blob": "c97c41643c372baa36d1603c62e6a63a8b9a57a5"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/catalog_db.py",
+      "bytes": 12512,
+      "sha256": "d2be6af5e2e7b872b38c09091e584fd411fb137b062672cc58bc690ae1f7ecfa",
+      "git_blob": "15183b2b6b2144e190c9603663eceaf06be41c20"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/catalog_provenance_support_models.py",
+      "bytes": 3873,
+      "sha256": "cb9237ba30c5a4a827f8a77330dc7807e8c5b9a1ef0bbd7bd5b13e324237a90b",
+      "git_blob": "bc5615f86076b045004d50ff4714f049daf94003"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/services/archive_upload_projection_cleanup.py",
+      "bytes": 20837,
+      "sha256": "3401e759db877deacbe87a6eec861ba1c45f12ed2a3eaca854ad1e2295c6a092",
+      "git_blob": "7cd972c8e5337d14549dc33b2a64d8ac3ef42203"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/services/collection_uploads.py",
+      "bytes": 450568,
+      "sha256": "864d7661ca593d895ce4dc7b229d3e5a774ab8c82557a2f137ea3cdeb21bd1d0",
+      "git_blob": "ac4f85e7c9fbdf7917240eb7cf7be9fb9444d50a"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/services/upload_catalog_facts.py",
+      "bytes": 4177,
+      "sha256": "8287c8dd092817cd48a3e57446c9a6c700d6c7f8f1ce207263d3e90521311a63",
+      "git_blob": "782f7541a26945e21f9c34c9fb4589bcac28a8bc"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/services/upload_journal_result.py",
+      "bytes": 22056,
+      "sha256": "a7fa8cd28b6034e5f50e6b3bab96ea8fea303c6ab09634983aa26ca82a52c3d1",
+      "git_blob": "ae9ae27edc8b9e967b70fb5f7f34540eccfafa9b"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/services/upload_primary_facts.py",
+      "bytes": 53385,
+      "sha256": "01bfc6480652e4b75838da828f98dd83256ff7d1be20be2bd835a9ac7478a7ee",
+      "git_blob": "f0baa4d82969d8a344b1c4ae6b5816fc7498d8db"
+    },
+    {
+      "path": "riverhog/src/riverhog_core/state_migrations/v1_ddl.py",
+      "bytes": 661784,
+      "sha256": "0c03837e0d37bf7e59a15397098e358de4a9008720ceb9f5be66ee4a786846d4",
+      "git_blob": "cc6c7e525a5ca3aafa1a2dc0f9ec407ff1bbee73"
+    },
+    {
+      "path": "tests/fixtures/state/v1_0001/riverhog.postgresql.sql",
+      "bytes": 323341,
+      "sha256": "98ed8a8455c97a0b638c6f7d99c6fa16dc21283cc9e606c8cf1a97b1ad1bd20c",
+      "git_blob": "adc4b61c3c9580d6cdf3a5c83b4b56d7458c979a"
+    },
+    {
+      "path": "tests/unit/test_archive_catalog_publication_receiving.py",
+      "bytes": 16300,
+      "sha256": "b6486a167f69b1ae4b98a8cf0dcd6af735f4579ce9dcb34b6cb1c9dfafa5417d",
+      "git_blob": "9cb851948b1ddd0b99f3daf43fe933a0a199a676"
+    },
+    {
+      "path": "tests/unit/test_canonical_discovery_index.py",
+      "bytes": 10403,
+      "sha256": "cf63db3bd5187e09fedded99816d3313eeb44c88711c1e16da3d5ef2b49da9d1",
+      "git_blob": "9239ef10f8904932fdcd8799bbef652a42c05089"
+    },
+    {
+      "path": "tests/unit/test_imported_history_receiving.py",
+      "bytes": 6499,
+      "sha256": "8aa64601cac30a40060d955a07f96fddb2998c717488e95b49fca26567530a96",
+      "git_blob": "e94aae6423b8b669c8cd0c82990486492692ed8e"
+    },
+    {
+      "path": "tests/unit/test_journal_summary_consumers.py",
+      "bytes": 6484,
+      "sha256": "63db58439a75faa87c86553e6e64ed2bad9699ceda21de2f616389b2e80789e4",
+      "git_blob": "d940964bd3d6c5debb54f672d9672b593d82e895"
+    },
+    {
+      "path": "tests/unit/test_native_shared_history_views.py",
+      "bytes": 36669,
+      "sha256": "dae2cbc6028227c3ef7577874cf4a7c89aaff52dc89fb9e92faa6629a2b32434",
+      "git_blob": "0b65982f0c34a87fd589d2ac3dfbc294ec182d9f"
+    },
+    {
+      "path": "tests/unit/test_primary_facts_lifecycle.py",
+      "bytes": 32934,
+      "sha256": "c8905f56327efa462a77882b398bf284097c56e085036f065554374e57f2a751",
+      "git_blob": "237bdfd74fd8df64fcb6ade790b494e36e42f77f"
+    },
+    {
+      "path": "tests/unit/test_upload_catalog_facts.py",
+      "bytes": 13343,
+      "sha256": "34883abba65f6e0171f64aebd1e69ec26f29be2cd15372169d969d3e2b3bbc87",
+      "git_blob": "eb72ce55013118f66ac7e569d5ca8d75f0fb7f21"
+    }
+  ],
+  "scope": "Reference-only publication on requested base; the patch reconstructs the candidate tree. No product integration or merge checkout qualification."
+}

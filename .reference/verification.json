@@ -1,0 +1,13 @@
+{
+  "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python .reference/verify_reference.py --proffer /workspace/scratch/814554a51f49/proffer",
+  "exit_code": 0,
+  "candidate_files": 36,
+  "candidate_tree": "eeb62670c872d6a94762a1e4cbc5b220344d9a91",
+  "evidence_bytes": 69482765,
+  "evidence_files": 945,
+  "schema_checked": true,
+  "success": true,
+  "archive_sha256": "1c4b3bf230009a724854d540f586ce5be6af849b097d3c4350ef50d8ddf958df",
+  "proffer_schema_pin": "2ce5e15c3191fcdc2be70213c0170f57c852a883",
+  "scope": "Private Git-index reconstruction and streaming archive/Proffer integrity check. No product test execution, integration authority or publication claim."
+}

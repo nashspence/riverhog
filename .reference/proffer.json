@@ -1,0 +1,164 @@
+{
+  "kind": "handoff",
+  "issue": "https://github.com/nashspence/riverhog/issues/991",
+  "purpose": "One coordinated existing-owner Native history/source and upload/catalog design reference with exact finite publication/receiving evidence and an explicit failed composed-growth verdict. General output-linear acceptance remains held.",
+  "producer": [
+    "User-directed ChatGPT/Codex research agent with Native history, source authority, publication/receiving and catalog-control reviewers"
+  ],
+  "requester": "nashspence; response to integration comment 7254010799",
+  "first_step": "Read HANDOFF.md, OWNER-CONTRACT.md and WORK-DECISION.md; verify the patch and evidence. Review the existing-owner boundary and narrow incidence-first/shared-join Q decision plus the Native U obligation before any product integration or broader qualification.",
+  "source": {
+    "repository": "nashspence/riverhog",
+    "base": {
+      "ref": "requested research baseline",
+      "commit": "6ad23dfc45831d6d4a412a46faa5c786f6d86e92"
+    },
+    "work_state": "patches",
+    "later_inspected": {
+      "ref": "main",
+      "commit": "3df618a29aa85fdee07a7825dca88e7ca126429e"
+    }
+  },
+  "artifacts": [
+    ".reference/HANDOFF.md",
+    ".reference/OWNER-CONTRACT.md",
+    ".reference/WORK-DECISION.md",
+    ".reference/SOURCE-OWNER.md",
+    ".reference/HISTORY-GRAPH.md",
+    ".reference/Q-COUNTEREXAMPLE.md",
+    ".reference/CATALOG-CONTROLS.md",
+    ".reference/CAUSAL-CATALOG.md",
+    ".reference/FULL-PUBLICATION.md",
+    ".reference/OWNER-LIFETIME.md",
+    ".reference/VALIDATION.md",
+    ".reference/EVIDENCE.md",
+    ".reference/SOURCES.json",
+    ".reference/proposed/coordinated-native-history.patch",
+    ".reference/evidence-manifest.json",
+    ".reference/evidence.tar.xz",
+    ".reference/verify_reference.py",
+    ".reference/verification.json"
+  ],
+  "checks": [
+    {
+      "command": ".reference/verify_reference.py --proffer <exact Proffer 2ce5e15c checkout>",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Private Git index, streaming tar.xz integrity verification, CPython 3.12.3 and pinned Proffer validator. No product worktree changes or product execution.",
+      "notes": "Patch reconstructs all 36 candidate files; 945 evidence files / 69482765 bytes match the complete manifest. Schema validity is not acceptance."
+    },
+    {
+      "command": "Frozen Native shared-history pytest suite; exact command in research-coordinated-history/frozen-run.json",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen repository dependencies; exact frozen source/observer/input receipts retained. SQLite where applicable.",
+      "notes": "70 cases; generic Native policy equality, shared/wide/overlapping sets, density, retired references, invalidation and original receiving. These graph controls do not by themselves execute application relevance."
+    },
+    {
+      "command": "Frozen focused pytest suite; exact command in research-coordinated-checks/focused/result.json",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen repository dependencies; exact frozen source/observer/input receipts retained. SQLite where applicable.",
+      "notes": "43 cases covering completed sources, shared order, mutable-provider freshness, late historical cycle, application catalog, schema/fixture parity and original grant receiving."
+    },
+    {
+      "command": "Frozen owner/publication fault pytest suite; research-coordinated-publication/FINAL-OWNER-COMMAND.txt",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen repository dependencies; exact frozen source/observer/input receipts retained. SQLite where applicable.",
+      "notes": "12 cases including source/binding mutation, rollback, lost acknowledgements, actual cursor/connection receiving and maintained reconstruction; existing deadlines retained."
+    },
+    {
+      "command": "catalog_matrix_probe.py: eight named final member/ancestry/density/prefix/non-output-width controls",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen repository dependencies; exact frozen source/observer/input receipts retained. SQLite where applicable.",
+      "notes": "Every exact source/observer/input receipt stable. Real catalog owner with synthetic unpublished header; separate full baseline 6ad process checks all nine tables and 129 pins. Original owners/processes received. This is not archive publication."
+    },
+    {
+      "command": "causal_catalog_probe.py: one n=2 real application catalog-owner control",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen repository dependencies; exact frozen source/observer/input receipts retained. SQLite where applicable.",
+      "notes": "Positive exact input-history/member scope; all nine tables match separate full baseline 6ad process; all original receipts. Collection remains unpublished, source proofs synthetic."
+    },
+    {
+      "command": "Complete maintained F2 destination publication; candidate-final-01-f2.json",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen repository dependencies; exact frozen source/observer/input receipts retained. SQLite where applicable.",
+      "notes": "Two members, 131072 payload bytes, 32 encrypted objects, 4 physical journals / 37341 bytes; fresh maintained destination verification and all-nine-table baseline equality; original receiving. SQLite/in-process HTTP/test KDF 1. Baseline child consumes recovered plaintext and does not decrypt."
+    },
+    {
+      "command": "Repository-wide ruff check, ruff format --check, scripts/run_mypy.py and reuse lint; research-coordinated-checks/lint/result.json",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen repository dependencies; exact frozen source/observer/input receipts retained. SQLite where applicable.",
+      "notes": "All four exact-source checks exit 0. This is not full CI or tested-merge qualification."
+    },
+    {
+      "command": "Composed output-linear growth review with frozen q_probe.py n=2,n=4 and source-derived Native U account",
+      "result": "failed",
+      "source": {
+        "kind": "tree",
+        "id": "eeb62670c872d6a94762a1e4cbc5b220344d9a91"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen repository dependencies; exact frozen source/observer/input receipts retained. SQLite where applicable.",
+      "notes": "Accepted family: negative empty-K subject queries 12 to 48=3n^2 while source assertions 37 to 57 and required memberships 62 to 94; actual current generic policy equality. U, Q, exact metadata fields, indexed seeks and currentness remain charged. This is not an impossibility proof or intent exception."
+    },
+    {
+      "command": "Full CI/Actions, tested merge/current-main application, distribution/image/Linux qualification, live PostgreSQL and installed independent recovery",
+      "result": "not-run",
+      "reason": "This is a non-authoritative reference with a failed general growth gate; no product integration qualification is claimed."
+    },
+    {
+      "command": "Large trials, normal-KDF complete-operation production budgets and next latency/grant work",
+      "result": "not-run",
+      "reason": "Remain held by the controlling integration disposition. Finite count/correctness evidence and test-KDF publication do not pass production performance acceptance."
+    }
+  ],
+  "limitations": [
+    "The reference commit contains the requested base plus .reference only; the 36-file patch reconstructs candidate tree eeb62670c872d6a94762a1e4cbc5b220344d9a91. It is not an applied product change or permission to integrate.",
+    "General composed output-linear growth fails on the accepted Q family; Native U is a separate unproved output-linear obligation. No impossibility or product-intent exception is established.",
+    "Native input, frame, detached-page, fact-preparation and SQL metadata layers overlap and must not be added. Point fields and aliases have explicit variable widths.",
+    "Fixed shared banks are identical across paired controls; private destination identities/timestamps are fresh per run. Exact baseline equality is within each run, not whole cross-run byte identity.",
+    "Documentary-only F2 and the eight matrix controls do not supply causal input-history coverage; the separately recorded actual causal catalog control does.",
+    "Complete F2 uses SQLite/in-process HTTP/encrypted memory store/test scrypt work factor 1 and maintained synthetic originating source proofs. Destination publication and fresh reader verification are real; installed independent recovery and normal-security latency are unqualified.",
+    "Original evidence contains separately labeled development failures and runs across evolving source. They are not transferred to final-tree qualification.",
+    "Runtime configuration, credentials, custody stores, databases and transient workspaces are excluded from the evidence archive; exact journal/structure/binding banks and public row exports are retained."
+  ],
+  "companions": [
+    {
+      "url": "https://github.com/nashspence/riverhog/raw/7248a86f97429c45d2870ea5eaecbcd57dda7fa1/.reference/evidence.tar.xz",
+      "sha256": "8ba6507f99b2bbeb7160c517e8ab7f1d1fa620a6773fcd7f8483b04b3012d64b"
+    }
+  ],
+  "supersedes": {
+    "url": "https://github.com/nashspence/riverhog/blob/7248a86f97429c45d2870ea5eaecbcd57dda7fa1/.reference/proffer.json",
+    "commit": "7248a86f97429c45d2870ea5eaecbcd57dda7fa1"
+  }
+}
