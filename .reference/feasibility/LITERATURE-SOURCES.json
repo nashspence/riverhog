@@ -1,0 +1,67 @@
+{
+  "format": "riverhog-991-algorithm-feasibility-sources/v1",
+  "researched_on": "2026-11-29",
+  "target_comment": "https://github.com/nashspence/riverhog/issues/991#issuecomment-7255623750",
+  "scope": "Primary-source research only; no product changes or experiments. Source paper PDFs are linked, not republished. No claim of a current-best algorithm exponent.",
+  "sources": [
+    {
+      "id": "P1",
+      "authors": ["Shaleen Deep", "Xiao Hu", "Paraschos Koutris"],
+      "title": "Enumeration Algorithms for Conjunctive Queries with Projection",
+      "publication": "Logical Methods in Computer Science 21(3), paper 27, 2025",
+      "doi": "10.46298/lmcs-21(3:27)2025",
+      "urls": ["https://lmcs.episciences.org/16502/pdf", "https://arxiv.org/abs/2101.03712", "https://arxiv.org/html/2101.03712v6"],
+      "locations": ["Section 2, pp. 27:5–27:7", "Theorem 4.1, pp. 27:9–27:10", "Theorem 6.1, p. 27:24"],
+      "edition_inspected": "Official 2025 journal PDF and arXiv v6; theorem numbering follows journal PDF."
+    },
+    {
+      "id": "P2",
+      "authors": ["Amir Abboud", "Karl Bringmann", "Nick Fischer", "Marvin Künnemann"],
+      "title": "The Time Complexity of Fully Sparse Matrix Multiplication",
+      "publication": "Proceedings of SODA 2024, pp. 4670–4703",
+      "doi": "10.1137/1.9781611977912.167",
+      "urls": ["https://doi.org/10.1137/1.9781611977912.167", "https://publikationen.bibliothek.kit.edu/1000170471/152808984", "https://arxiv.org/abs/2309.06317"],
+      "locations": ["Theorem 1.1, printed p. 4", "Theorem 1.3, printed pp. 5 and 33", "Theorem 1.6, printed p. 6", "Theorem 1.11, printed p. 11", "Computational model, printed p. 13"],
+      "edition_inspected": "47-page primary full manuscript in official KIT repository, arXiv 2309.06317v1; locations use manuscript pagination, not SODA proceedings pagination."
+    },
+    {
+      "id": "P3",
+      "authors": ["Rasmus Resen Amossen", "Rasmus Pagh"],
+      "title": "Faster Join-Projects and Sparse Matrix Multiplications",
+      "publication": "Proceedings of ICDT 2009, pp. 121–126",
+      "urls": ["https://www.openproceedings.org/2009/conf/icdt/AmossenP09.pdf"],
+      "locations": ["Theorem 2.1 and Lemma 3.1, p. 123", "Algorithm 1, p. 124", "Section 3.3, pp. 125–126"],
+      "edition_inspected": "Official six-page proceedings PDF."
+    },
+    {
+      "id": "P4",
+      "authors": ["Guillaume Bagan", "Arnaud Durand", "Etienne Grandjean"],
+      "title": "On acyclic conjunctive queries and constant delay enumeration",
+      "publication": "CSL 2007",
+      "doi": "10.1007/978-3-540-74915-8_18",
+      "urls": ["https://webusers.imj-prg.fr/~arnaud.durand/papers/BDGlongversion.pdf", "https://doi.org/10.1007/978-3-540-74915-8_18"],
+      "locations": ["Definition 20, simple queries", "Theorem 27, Section 6.3, PDF page 32"],
+      "edition_inspected": "38-page full version hosted by coauthor Arnaud Durand; theorem numbering follows this version."
+    },
+    {
+      "id": "P5",
+      "authors": ["Ahmet Kara", "Milos Nikolic", "Dan Olteanu", "Haozhe Zhang"],
+      "title": "Trade-offs in Static and Dynamic Evaluation of Hierarchical Queries",
+      "publication": "Logical Methods in Computer Science 19(3), paper 11, 2023",
+      "doi": "10.46298/lmcs-19(3:11)2023",
+      "urls": ["https://lmcs.episciences.org/11711/pdf", "https://arxiv.org/abs/1907.01988"],
+      "locations": ["Theorem 2.1, p. 11:3", "Two-path examples, pp. 11:4–11:5", "Theorem 3.1, dynamic task"],
+      "edition_inspected": "Official 2023 journal PDF."
+    },
+    {
+      "id": "P6",
+      "authors": ["Robert Tarjan"],
+      "title": "Depth-First Search and Linear Graph Algorithms",
+      "publication": "SIAM Journal on Computing 1(2), pp. 146–160, 1972",
+      "doi": "10.1137/0201010",
+      "urls": ["https://epubs.siam.org/doi/abs/10.1137/0201010", "https://www.cs.cmu.edu/~cdm/resources/Tarjan1972-sccs.pdf"],
+      "locations": ["Abstract, p. 146"],
+      "edition_inspected": "Primary publisher abstract and academic-hosted scan of the original paper."
+    }
+  ]
+}

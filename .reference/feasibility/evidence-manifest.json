@@ -1,0 +1,429 @@
+{
+  "archive": {
+    "bytes": 230900,
+    "path": "evidence.tar.xz",
+    "sha256": "fabcfbeca5397e3c516273d3b40fbeb09b74201bbec429a79e60c57886156989"
+  },
+  "exclusions": [
+    "Runtime configuration and credentials",
+    "Databases, custody stores and transient workspaces",
+    "Third-party paper PDFs",
+    "The prior 945-file evidence archive, retained unchanged in the parent reference"
+  ],
+  "file_count": 82,
+  "files": [
+    {
+      "bytes": 14072,
+      "path": "research-feasibility-literature/LITERATURE.md",
+      "sha256": "2f8dc3fbaf2394dc34c13f4f715ad7be35e947eb1b2e35326ceb9ee36e49a63a"
+    },
+    {
+      "bytes": 4072,
+      "path": "research-feasibility-literature/SOURCES.json",
+      "sha256": "3a8c12d8f7b57f97cdac0cdfbf384b51a1ea1e137c7946916055c4e0a4a2ac90"
+    },
+    {
+      "bytes": 664,
+      "path": "research-feasibility-literature/curated-artifacts.json",
+      "sha256": "9eb4a31864fa968ba9e87dddbf644816400e14c0d57b4cdd8fb1e6c6d06274e7"
+    },
+    {
+      "bytes": 25490,
+      "path": "research-feasibility-q/Q-FEASIBILITY.md",
+      "sha256": "3f42b77a393b95937f3684a267e0695aab9ed5364e2896b94d55a132f670f02b"
+    },
+    {
+      "bytes": 1252,
+      "path": "research-feasibility-q/attempt-01-receipt.json",
+      "sha256": "2fbf150401083d6e4ef87607f22d57db7dc6a8bf9483b42a26a01d6a0352af13"
+    },
+    {
+      "bytes": 54,
+      "path": "research-feasibility-q/attempt-01.log",
+      "sha256": "dd6b0931b57613ade87c869a17b6e162a4dcafa3e127a633cedcbe5be4a0fa25"
+    },
+    {
+      "bytes": 1834,
+      "path": "research-feasibility-q/attempt-01/native-inputs/foreign-early.jsonseq",
+      "sha256": "2b3c8cc20d21f0af20de262c57c34a1914e6aa52ed32e6dc2a6ab8faa4b42de4"
+    },
+    {
+      "bytes": 2805,
+      "path": "research-feasibility-q/attempt-01/native-inputs/foreign-retired.jsonseq",
+      "sha256": "74d7a966803b233440b1b7d2f0555f86f106e216127358d59fd158c4abb5d3b8"
+    },
+    {
+      "bytes": 5370,
+      "path": "research-feasibility-q/attempt-01/native-inputs/local-early.jsonseq",
+      "sha256": "218835dc4693627570a346b551f9e5c399d9214244463d1b19d239a019cb610c"
+    },
+    {
+      "bytes": 6720,
+      "path": "research-feasibility-q/attempt-01/native-inputs/local-replaced.jsonseq",
+      "sha256": "3ab5f0d2524fec74c2157367558a281a7cc8d7242b3ef0d4fd20cac1f82ad6e4"
+    },
+    {
+      "bytes": 2699,
+      "path": "research-feasibility-q/attempt-01/native-inputs/selections.json",
+      "sha256": "ddf245b9e593fed89cb63be2588721efb0d5ec10e1c8dfe2911132f7286429b0"
+    },
+    {
+      "bytes": 5832,
+      "path": "research-feasibility-q/attempt-01/native-projection-keys.json",
+      "sha256": "a7e241b6151f59637b0762c742c25017a8188721e940bb611ad7ece7d6cfef26"
+    },
+    {
+      "bytes": 771567,
+      "path": "research-feasibility-q/attempt-01/result.json",
+      "sha256": "9000803e55c3d7a31efd54eb70a8e454413f2a792ee78990c5deac3582cb25e7"
+    },
+    {
+      "bytes": 73964,
+      "path": "research-feasibility-q/attempt-01/retained-catalog-facts.json",
+      "sha256": "e10930122a03fe941c7fbab8d26743e90a06dcedc6e42db6e410179e12b25a0c"
+    },
+    {
+      "bytes": 26633,
+      "path": "research-feasibility-q/attempt-01/retained-policy-queries.json",
+      "sha256": "865df5ae6e363b324b4904024cb7061a13aca50f8b632b8244f0fb84bc0baca8"
+    },
+    {
+      "bytes": 8922,
+      "path": "research-feasibility-q/comment-7255623750.json",
+      "sha256": "a2b9c600a071e43ba8b258c4c3f5ea7f9ca2250cd6e1e0400784f0ea7212fd78"
+    },
+    {
+      "bytes": 4813,
+      "path": "research-feasibility-q/curated-artifacts.json",
+      "sha256": "5e7786e4ba3ad38a1350ade46672b9619df74365a44c977340a676f9ddb9c42b"
+    },
+    {
+      "bytes": 15662,
+      "path": "research-feasibility-q/q_plan_probe.py",
+      "sha256": "c52407f0104af718b856f2f772927bb44d96527353bcbfdec1be7d1043acee46"
+    },
+    {
+      "bytes": 9053,
+      "path": "research-feasibility-reduction/ACTUAL-ORIGIN-RESULT.md",
+      "sha256": "fe4c8f407abd4aa4b4e499d85ecc2cf2929ce2ee0d08f5af7690f83d9c5f5c35"
+    },
+    {
+      "bytes": 14157,
+      "path": "research-feasibility-reduction/ARTIFACTS.json",
+      "sha256": "a5bc020318c9a4f5f20735a70c639557b59411fec41b7d2ce39993758eb4d594"
+    },
+    {
+      "bytes": 15779,
+      "path": "research-feasibility-reduction/REDUCTION-AUDIT.md",
+      "sha256": "68fe33feb4685bbf7e5286fbda286d2800d7b425ab9bdd090007da71f8a71022"
+    },
+    {
+      "bytes": 35720,
+      "path": "research-feasibility-reduction/actual-origin-01/frozen-observer.py",
+      "sha256": "bb2ae1fd46df306431940586616a3139c3e3b2a4c4e63d1a980bc70e3249dda1"
+    },
+    {
+      "bytes": 881,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/leaf/archive-root.json",
+      "sha256": "841448f180672e06775d60451e0d5e2abb07c067ac443fde3b1abc528f6f01dc"
+    },
+    {
+      "bytes": 1118,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/leaf/import.json",
+      "sha256": "2258b3336b5d6ee4e0cde194cbcff058001c059489283541cf667261a7da9cc3"
+    },
+    {
+      "bytes": 11309,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/leaf/journals/67dfde89-3454-4b84-973a-b7ec8579d40f.jsonseq",
+      "sha256": "05c0296d311e5661480aba1e1d3cbeacb3e26ab7b4bd39cf74cc4e139d2cb7dd"
+    },
+    {
+      "bytes": 1049,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/leaf/structures/provenance-history-c3abdb0f44736bfcd6674fa8dd451a36f7842265fde25025d8eefdb6fb421a47.json",
+      "sha256": "c3abdb0f44736bfcd6674fa8dd451a36f7842265fde25025d8eefdb6fb421a47"
+    },
+    {
+      "bytes": 295,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/leaf/structures/provenance-record-page-cf0a9bc593ce411974f90bb3f15a03bfb6c03916e2b710745d754c9463c8d882-0000000000000000000000000000000000000000000000000000000000000000.json",
+      "sha256": "0c81fd788ea56c46100945d9d262b324f6d19096403a020a8f5012745a40f74c"
+    },
+    {
+      "bytes": 744,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/leaf/structures/provenance-record-page-f77018ac429a4ebad204bc209da54e8bac9a673dd13ae619dd492ce1a2e99a41-0000000000000000000000000000000000000000000000000000000000000000.json",
+      "sha256": "bd62d7692fe661c35ef6aac9de8ab1319a371b7cbcd88d89a231043926787846"
+    },
+    {
+      "bytes": 293,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/leaf/structures/provenance-record-page-f77018ac429a4ebad204bc209da54e8bac9a673dd13ae619dd492ce1a2e99a41-0000000000000000000000000000000000000000000000000000000000000001.json",
+      "sha256": "3ea88698566e0c405a0316a96aaf682781d211ed7072513d3ee5ce548bfeb476"
+    },
+    {
+      "bytes": 2397,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/leaf/structures/provenance-source-proof-db3dcf92d96aa988413cc5b9b70da010bef5956f718f9d86241cf778287eddcf.json",
+      "sha256": "db3dcf92d96aa988413cc5b9b70da010bef5956f718f9d86241cf778287eddcf"
+    },
+    {
+      "bytes": 21,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/payloads/leaf-0.bin",
+      "sha256": "6380b16ec5f4525b133737df6c1f554061956ed32ecb0c06335f821350353131"
+    },
+    {
+      "bytes": 23,
+      "path": "research-feasibility-reduction/actual-origin-01/inputs/payloads/middle-0.bin",
+      "sha256": "98e69103587b2aceb481c9f1b1cd13247a6b1d3c737d46cebcd62a12d5b5ee6c"
+    },
+    {
+      "bytes": 499222,
+      "path": "research-feasibility-reduction/actual-origin-01/launch.json",
+      "sha256": "3bfe70f3e5a5ae9d220f27b2c0068bcc4510e084b0ab5a4136883024df1f5c6d"
+    },
+    {
+      "bytes": 15521,
+      "path": "research-feasibility-reduction/actual-origin-01/leaf.json",
+      "sha256": "20fd44431adb19fa64fc1bcf2698c48eeed8b84886631773f0f8dd892216fe37"
+    },
+    {
+      "bytes": 141,
+      "path": "research-feasibility-reduction/actual-origin-01/process-receipt.json",
+      "sha256": "b4716bfae9a2db4983625d07ef61576a38701956c3ac6183f1d3cfaedd219dcc"
+    },
+    {
+      "bytes": 32211,
+      "path": "research-feasibility-reduction/actual-origin-01/result.json",
+      "sha256": "fb548318c27156ed4bf0f9e454d6b379f0ac57fd2260f156ca5eda0a262a8a37"
+    },
+    {
+      "bytes": 961,
+      "path": "research-feasibility-reduction/actual-origin-01/run.log",
+      "sha256": "6dd2ccff1cded0bd02263c6583819c8ed4c36f1b56caa41f73d38ebd193f1394"
+    },
+    {
+      "bytes": 477839,
+      "path": "research-feasibility-reduction/actual-origin-01/source-after.json",
+      "sha256": "207351f15b2a105b71596de9a8305bb84334a010f84312f88dd79c04a4d97778"
+    },
+    {
+      "bytes": 477839,
+      "path": "research-feasibility-reduction/actual-origin-01/source-before.json",
+      "sha256": "207351f15b2a105b71596de9a8305bb84334a010f84312f88dd79c04a4d97778"
+    },
+    {
+      "bytes": 56552,
+      "path": "research-feasibility-reduction/actual-origin-02/final.json",
+      "sha256": "da38ae9e2e0a7277a9bf02740ec440951fadf72e181b7614e5625c8e3d1a71d5"
+    },
+    {
+      "bytes": 36151,
+      "path": "research-feasibility-reduction/actual-origin-02/frozen-observer.py",
+      "sha256": "dfbba5ae8446bdacee1ad66a4df73c3f36e72784ac65864ad4423dea1112f292"
+    },
+    {
+      "bytes": 881,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/final/archive-root.json",
+      "sha256": "370595ff1f8d9e02f953a5ba032fabda86ff2439f009d1d94dc741668c494e2b"
+    },
+    {
+      "bytes": 11309,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/final/journals/554821be-424e-4d91-b3d8-41a01ae1a237.jsonseq",
+      "sha256": "d726beea5c870780477eeda275b10673dfdd215c7a38bd8dd11631e2093365af"
+    },
+    {
+      "bytes": 11309,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/final/journals/5f3453ee-b86a-4dd0-be2c-c8a2c4c1203b.jsonseq",
+      "sha256": "eb9d219aa652eb6cac7887a72411ff57b2104dc664f54f984bb86f8398170755"
+    },
+    {
+      "bytes": 11309,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/final/journals/91ae0f9a-839b-4cdd-bc87-02eb608d05ee.jsonseq",
+      "sha256": "b6e5d7ed171499c3e371658231c5ea7fcf3ffdcbb3cd51568168619dded8d39e"
+    },
+    {
+      "bytes": 11309,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/final/journals/b6cb6d51-fbfd-4c48-ae76-3780674bfba8.jsonseq",
+      "sha256": "3b34d62ec7fe8e81b0357285ea0dd2e3409bf1d9766347fb256ac4f4098e86db"
+    },
+    {
+      "bytes": 881,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/leaf/archive-root.json",
+      "sha256": "46ca0e19e4058a967086b7c8f5faf70332723736fdb23fb01cc22f4fdcbf9f5f"
+    },
+    {
+      "bytes": 1118,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/leaf/import.json",
+      "sha256": "cd4e3cb853099194e53aaa9d19324f70fcf2780945dd13ddd1206b898d716efe"
+    },
+    {
+      "bytes": 11309,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/leaf/journals/91ae0f9a-839b-4cdd-bc87-02eb608d05ee.jsonseq",
+      "sha256": "b6e5d7ed171499c3e371658231c5ea7fcf3ffdcbb3cd51568168619dded8d39e"
+    },
+    {
+      "bytes": 1049,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/leaf/structures/provenance-history-6d2d0ee05e7491a9d6676cb4e2fa80b65a6abc8975b2aae8eca76dda49f7de61.json",
+      "sha256": "6d2d0ee05e7491a9d6676cb4e2fa80b65a6abc8975b2aae8eca76dda49f7de61"
+    },
+    {
+      "bytes": 744,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/leaf/structures/provenance-record-page-7fb702f2ce20a40fa923beeb112aaac66b1eb3c7492199ad84f3eedbe7c33023-0000000000000000000000000000000000000000000000000000000000000000.json",
+      "sha256": "79420667eaa33dce87bdbd83e9503e7b4362629e2da940e69740255f99031adf"
+    },
+    {
+      "bytes": 293,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/leaf/structures/provenance-record-page-7fb702f2ce20a40fa923beeb112aaac66b1eb3c7492199ad84f3eedbe7c33023-0000000000000000000000000000000000000000000000000000000000000001.json",
+      "sha256": "ef1211fb948edbd571bcf13953c484ac42e79a2404ccb69f3a89e4648aa3fdf7"
+    },
+    {
+      "bytes": 295,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/leaf/structures/provenance-record-page-cf0a9bc593ce411974f90bb3f15a03bfb6c03916e2b710745d754c9463c8d882-0000000000000000000000000000000000000000000000000000000000000000.json",
+      "sha256": "0c81fd788ea56c46100945d9d262b324f6d19096403a020a8f5012745a40f74c"
+    },
+    {
+      "bytes": 2397,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/leaf/structures/provenance-source-proof-0dc9dfea8c4ae6989d0eb817cd9d2a88124b0b37125503ee085d7af22170a605.json",
+      "sha256": "0dc9dfea8c4ae6989d0eb817cd9d2a88124b0b37125503ee085d7af22170a605"
+    },
+    {
+      "bytes": 881,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/archive-root.json",
+      "sha256": "1760b39a13e493bb7b29ba229739ded49cc49e7b05e14f4f1f50d84c6593e0c9"
+    },
+    {
+      "bytes": 1118,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/import.json",
+      "sha256": "e5532e712f51790291f1046f9a427aebaea384a71527bc76bbbb904a757aabb7"
+    },
+    {
+      "bytes": 11309,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/journals/554821be-424e-4d91-b3d8-41a01ae1a237.jsonseq",
+      "sha256": "d726beea5c870780477eeda275b10673dfdd215c7a38bd8dd11631e2093365af"
+    },
+    {
+      "bytes": 11309,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/journals/91ae0f9a-839b-4cdd-bc87-02eb608d05ee.jsonseq",
+      "sha256": "b6e5d7ed171499c3e371658231c5ea7fcf3ffdcbb3cd51568168619dded8d39e"
+    },
+    {
+      "bytes": 1049,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-history-6d2d0ee05e7491a9d6676cb4e2fa80b65a6abc8975b2aae8eca76dda49f7de61.json",
+      "sha256": "6d2d0ee05e7491a9d6676cb4e2fa80b65a6abc8975b2aae8eca76dda49f7de61"
+    },
+    {
+      "bytes": 1049,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-history-98b4a24bd4b02a6966b50493eebf10f24b78c58bab349d64364a46d58110b545.json",
+      "sha256": "98b4a24bd4b02a6966b50493eebf10f24b78c58bab349d64364a46d58110b545"
+    },
+    {
+      "bytes": 744,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-record-page-3f58166e3c7303f5d636b55781899aa7af1a047f749beec630aace073a60c4d0-0000000000000000000000000000000000000000000000000000000000000000.json",
+      "sha256": "dc8d1186e7dc10df681da1cd20a03c5d624e65f2e0fd575aaa490bd035a41861"
+    },
+    {
+      "bytes": 293,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-record-page-3f58166e3c7303f5d636b55781899aa7af1a047f749beec630aace073a60c4d0-0000000000000000000000000000000000000000000000000000000000000001.json",
+      "sha256": "aff4e110fceaae5b618ae591e845c40b4dff12bbd5c7a97816428462b27f6b9f"
+    },
+    {
+      "bytes": 744,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-record-page-7fb702f2ce20a40fa923beeb112aaac66b1eb3c7492199ad84f3eedbe7c33023-0000000000000000000000000000000000000000000000000000000000000000.json",
+      "sha256": "79420667eaa33dce87bdbd83e9503e7b4362629e2da940e69740255f99031adf"
+    },
+    {
+      "bytes": 293,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-record-page-7fb702f2ce20a40fa923beeb112aaac66b1eb3c7492199ad84f3eedbe7c33023-0000000000000000000000000000000000000000000000000000000000000001.json",
+      "sha256": "ef1211fb948edbd571bcf13953c484ac42e79a2404ccb69f3a89e4648aa3fdf7"
+    },
+    {
+      "bytes": 295,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-record-page-cf0a9bc593ce411974f90bb3f15a03bfb6c03916e2b710745d754c9463c8d882-0000000000000000000000000000000000000000000000000000000000000000.json",
+      "sha256": "0c81fd788ea56c46100945d9d262b324f6d19096403a020a8f5012745a40f74c"
+    },
+    {
+      "bytes": 1374,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-record-page-ebc21a0a3393fc97c0b0953318d4acf1b1772b7715828d94177f55425f17ea76-0000000000000000000000000000000000000000000000000000000000000000.json",
+      "sha256": "e24bb45e7b59d900c7c1596c8c6ecfaec09b327e84cb1fa17cdddb5f22d3f879"
+    },
+    {
+      "bytes": 295,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-record-page-ebc21a0a3393fc97c0b0953318d4acf1b1772b7715828d94177f55425f17ea76-0000000000000000000000000000000000000000000000000000000000000001.json",
+      "sha256": "93f258135ee8eec665824c55be3cdee9a959d2baff9fcc774e6a8b7280a4eda6"
+    },
+    {
+      "bytes": 2397,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-source-proof-0dc9dfea8c4ae6989d0eb817cd9d2a88124b0b37125503ee085d7af22170a605.json",
+      "sha256": "0dc9dfea8c4ae6989d0eb817cd9d2a88124b0b37125503ee085d7af22170a605"
+    },
+    {
+      "bytes": 2397,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/middle/structures/provenance-source-proof-67e79378dd3fd4b3cd29ea2519e9132b10b22676336e4eb1b3d3dfdadf3df231.json",
+      "sha256": "67e79378dd3fd4b3cd29ea2519e9132b10b22676336e4eb1b3d3dfdadf3df231"
+    },
+    {
+      "bytes": 22,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/payloads/final-0.bin",
+      "sha256": "513498b8fc2281225715e71239ea5bc3c9191fd6a967cd97f6b655cceeaee110"
+    },
+    {
+      "bytes": 22,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/payloads/final-1.bin",
+      "sha256": "b7669c5a6d8dab3ebd7eb4c5e35130f88961ef597000ccfde515f5d8196fa791"
+    },
+    {
+      "bytes": 21,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/payloads/leaf-0.bin",
+      "sha256": "6380b16ec5f4525b133737df6c1f554061956ed32ecb0c06335f821350353131"
+    },
+    {
+      "bytes": 23,
+      "path": "research-feasibility-reduction/actual-origin-02/inputs/payloads/middle-0.bin",
+      "sha256": "98e69103587b2aceb481c9f1b1cd13247a6b1d3c737d46cebcd62a12d5b5ee6c"
+    },
+    {
+      "bytes": 499222,
+      "path": "research-feasibility-reduction/actual-origin-02/launch.json",
+      "sha256": "a07c318569e141a8904ec01b417d648c62d9ccc7afd603c496d1efb083c57dd4"
+    },
+    {
+      "bytes": 15521,
+      "path": "research-feasibility-reduction/actual-origin-02/leaf.json",
+      "sha256": "b499ae258a32fd5b2ed31fac3919469d40f1ba4847a97ff1679649a3d55436f0"
+    },
+    {
+      "bytes": 25130,
+      "path": "research-feasibility-reduction/actual-origin-02/middle.json",
+      "sha256": "df995f3df8a813a9d00b99d36e11e8f146d33e6b578526ccd1c0423d9219ac53"
+    },
+    {
+      "bytes": 140,
+      "path": "research-feasibility-reduction/actual-origin-02/process-receipt.json",
+      "sha256": "b591eb1f076b2667313efa04cced799c8c78e329f46917fec3e3e5520f323b40"
+    },
+    {
+      "bytes": 65924,
+      "path": "research-feasibility-reduction/actual-origin-02/result.json",
+      "sha256": "b01445c140c889a5fab596a7025595fff99ee581302649a87d64ab73142a7b9a"
+    },
+    {
+      "bytes": 1586,
+      "path": "research-feasibility-reduction/actual-origin-02/run.log",
+      "sha256": "7344d38344ce207519385f8844b2de2a152a0780a33b0b56e5c15abb1f5c62a7"
+    },
+    {
+      "bytes": 477839,
+      "path": "research-feasibility-reduction/actual-origin-02/source-after.json",
+      "sha256": "207351f15b2a105b71596de9a8305bb84334a010f84312f88dd79c04a4d97778"
+    },
+    {
+      "bytes": 477839,
+      "path": "research-feasibility-reduction/actual-origin-02/source-before.json",
+      "sha256": "207351f15b2a105b71596de9a8305bb84334a010f84312f88dd79c04a4d97778"
+    },
+    {
+      "bytes": 36151,
+      "path": "research-feasibility-reduction/observer/origin_chain.py",
+      "sha256": "dfbba5ae8446bdacee1ad66a4df73c3f36e72784ac65864ad4423dea1112f292"
+    }
+  ],
+  "format": "riverhog-991-algorithm-feasibility-evidence/v1",
+  "scope": "Two bounded feasibility observations, the failed original test-store setup, source/observer/input identities and primary-research notes; no new product patch or general qualification.",
+  "total_bytes": 4360891
+}
