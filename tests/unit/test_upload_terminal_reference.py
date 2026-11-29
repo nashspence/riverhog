@@ -281,7 +281,6 @@ def _received(observed):
 @pytest.mark.growth_witness(
     "riverhog-terminal-reference-fanout-work/v1",
     gates=("unit", "unit-unit", "check-in", "linux-qualification"),
-    operation="riverhog_core.services.upload_terminal_reference.selected_upload_terminal_reference_anchor",
 )
 def test_terminal_reference_fanout_does_not_multiply_current_source_bytes(
     tmp_path, monkeypatch, record_property
@@ -312,7 +311,30 @@ def test_terminal_reference_fanout_does_not_multiply_current_source_bytes(
                     "reference_points": observed.references,
                 }
             )
-    record_property("growth_observations", samples)
+    record_property(
+        "growth_observations",
+        {
+            f"{label}_{metric}": value
+            for label, sample in zip(("small", "large"), samples, strict=True)
+            for metric, value in {
+                "roots": sample["roots"],
+                "shared_bytes": sample["shared_bytes"],
+                "shared_reads": sample["shared_reads"],
+                "shared_returned_bytes": sample["shared_returned_bytes"],
+                "reference_points": len(sample["reference_points"]),
+                "reference_catalog_statements": sum(
+                    point["sql_statements"] for point in sample["reference_points"]
+                ),
+                "reference_metadata_queries": sum(
+                    point["native_metadata_queries"] for point in sample["reference_points"]
+                ),
+                "reference_metadata_octets": sum(
+                    point["metadata_octets"] for point in sample["reference_points"]
+                ),
+            }.items()
+        },
+    )
+    record_property("terminal_reference_profile", samples)
 
 
 def test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources(
