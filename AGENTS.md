@@ -2,7 +2,7 @@
 
 Read [README.md](README.md) for Riverhog’s introduction.
 
-The README explains Riverhog’s durable system boundaries. This guide explains how to work inside them, for human contributors and automated agents alike. It states repository-wide work rules and points to the sources that own detailed behavior.
+This guide states contributor work rules; detailed behavior belongs with its owning sources.
 
 ## Start from the source that owns the answer
 
@@ -118,7 +118,7 @@ Account for significant work: its owner, purpose, input dimensions, invocation c
 
 Keep required authorization, encryption, history, custody, durable acknowledgements, synchronization and receiving inside the complete operation. Each operation owns its recovery promises; no universal replay target, checkpoint ratio or persistence-on-yield is required.
 
-Suppress disabled optional producers at their source through existing owned configuration. Explicitly declare applicability and allowances for progress, resumability and logging beside a positive core budget. Inapplicable and zero allowance are different declarations. The [shared budget contract](https://github.com/nashspence/all/blob/66b8897c212ce826ef6249ebca767ba0306842bc/docs/performance.md) derives complete-configuration envelopes: core plus enabled allowances. These do not prove separate overhead caps; unused core headroom can hide optional cost.
+Suppress disabled optional producers at their source through existing owned configuration. Count only additional optional maintenance as feature activity. Necessary core work remains core when it naturally supports resuming; do not duplicate or replace it to manufacture an off mode. Explicitly declare applicability and allowances for progress, resumability and logging beside a positive core budget. Inapplicable and zero allowance are different declarations. The [shared budget contract](https://github.com/nashspence/all/blob/dad330df42c49a4096f2ac0f3d0fa4a33ff3084c/docs/performance.md) derives complete-configuration envelopes: core plus enabled allowances. These do not prove separate overhead caps; unused core headroom can hide optional cost.
 
 Exercise core, each applicable option including zero allowance, and jointly supported options together. Verify real activity and absence per observation. Include optional preparation, output, checkpointing, synchronization and completion in the measured boundary.
 

@@ -365,7 +365,11 @@ class CollectionProducer:
         copy_to: Sequence[ArchiveStoreName] | None = None,
         description: CollectionDescription | None = None,
         tags: Sequence[CollectionTag] = (),
+        progress_reporting_enabled: bool = True,
     ) -> None:
+        if type(progress_reporting_enabled) is not bool:
+            raise ValueError("progress_reporting_enabled must be a boolean")
+        self.progress_reporting_enabled = progress_reporting_enabled
         self.api = api
         self.primary_store = primary_store
         self._storage_preparation = storage_preparation
@@ -454,6 +458,7 @@ class CollectionProducer:
             tags=self.tags,
             event_context=event_context,
             progress=progress,
+            progress_reporting_enabled=self.progress_reporting_enabled,
         )
         try:
             if producer._finalized is not None:
@@ -513,8 +518,11 @@ class IncrementalCollectionProducer:
         tags: Sequence[CollectionTag] = (),
         event_context: Mapping[str, object] | None = None,
         progress: ReadProgress | None = None,
+        progress_reporting_enabled: bool = True,
         completion_requirement: CollectionCompletionRequirementDocument | None = None,
     ) -> None:
+        if type(progress_reporting_enabled) is not bool:
+            raise ValueError("progress_reporting_enabled must be a boolean")
         self.api = api
         self.primary_store = primary_store
         self._member_inventory = member_inventory
@@ -526,7 +534,7 @@ class IncrementalCollectionProducer:
             on_provenance_storage_open=on_provenance_storage_open,
         )
         self._operation_lock = threading.RLock()
-        self.progress = progress
+        self.progress = progress if progress_reporting_enabled else None
         construction_identity = hashlib.sha256(
             (idempotency_key or source_event_id).encode("utf-8")
         ).hexdigest()

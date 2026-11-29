@@ -415,6 +415,8 @@ class RiverhogDocument(_Document):
     archive_read_order: list[str] = Field(default_factory=list)
     retrieval_cache_stores: dict[str, CacheStoreDocument] = Field(default_factory=dict)
     log_level: str = "INFO"
+    logging_enabled: bool = Field(default=True, strict=True)
+    progress_reporting_enabled: bool = Field(default=True, strict=True)
     public_base_url: str | None = None
     archive_scrypt_work_factor: int = Field(default=DEFAULT_ARCHIVE_SCRYPT_WORK_FACTOR, ge=1, le=22)
     journal_validation_workspace: Path = Field(
@@ -543,6 +545,8 @@ def load_runtime_document(path: Path) -> RuntimeConfig:
         archive_stores=archive_stores,
         retrieval_cache_stores=cache_stores,
         log_level=document.log_level,
+        logging_enabled=document.logging_enabled,
+        progress_reporting_enabled=document.progress_reporting_enabled,
         public_base_url=document.public_base_url,
         archive_scrypt_work_factor=document.archive_scrypt_work_factor,
         journal_validation_workspace=document.journal_validation_workspace,

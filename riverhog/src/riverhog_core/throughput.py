@@ -95,10 +95,10 @@ class TransferConcurrencyGate:
         return self._capacity
 
     @contextmanager
-    def reserve(self) -> Iterator[float]:
-        started = time.perf_counter()
+    def reserve(self, *, measure_timing: bool = True) -> Iterator[float]:
+        started = time.perf_counter() if measure_timing else 0.0
         self._semaphore.acquire()
-        waited = time.perf_counter() - started
+        waited = time.perf_counter() - started if measure_timing else 0.0
         try:
             yield waited
         finally:
@@ -129,7 +129,7 @@ class WeightedByteSemaphore:
         with self._condition:
             return self._available
 
-    def acquire(self, amount: int) -> float:
+    def acquire(self, amount: int, *, measure_timing: bool = True) -> float:
         if amount <= 0:
             raise ValueError("byte semaphore amount must be positive")
         if amount > self._capacity:
@@ -137,12 +137,12 @@ class WeightedByteSemaphore:
                 f"single transfer buffer ({amount} bytes) exceeds the configured "
                 f"in-flight budget ({self._capacity} bytes)"
             )
-        started = time.perf_counter()
+        started = time.perf_counter() if measure_timing else 0.0
         with self._condition:
             while self._available < amount:
                 self._condition.wait()
             self._available -= amount
-        return time.perf_counter() - started
+        return time.perf_counter() - started if measure_timing else 0.0
 
     def try_acquire(self, amount: int) -> bool:
         if amount <= 0:
@@ -248,6 +248,8 @@ class TransferTiming:
 def log_transfer_timing(timing: TransferTiming) -> None:
     """Emit phase-separated, identity-safe evidence after one payload operation."""
 
+    if not _TRANSFER_LOG.isEnabledFor(logging.INFO):
+        return
     identity_sha256 = hashlib.sha256(timing.identity.encode()).hexdigest()
     _TRANSFER_LOG.info(
         "transfer operation=%s identity_sha256=%s plaintext_bytes=%d stored_bytes=%d "

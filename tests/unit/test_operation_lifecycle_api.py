@@ -126,11 +126,19 @@ def _uploaded_archive_binding(config, name):
     )
 
 
-def _container(tmp_path: Path, *, database_url: str | None = None) -> ServiceContainer:
+def _container(
+    tmp_path: Path,
+    *,
+    database_url: str | None = None,
+    logging_enabled: bool = True,
+    progress_reporting_enabled: bool = True,
+) -> ServiceContainer:
     database_url = database_url or sqlite_url(tmp_path / "catalog.sqlite3")
     baseline = RuntimeConfig.for_testing(
         database_url=database_url,
         archive_scrypt_work_factor=1,
+        logging_enabled=logging_enabled,
+        progress_reporting_enabled=progress_reporting_enabled,
         journal_validation_workspace=tmp_path / "journal-validation",
     )
     primary_config = replace(

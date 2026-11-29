@@ -109,7 +109,7 @@ def test_onboarding_routes_directly_between_the_two_root_documents() -> None:
     ("relative", "expected_sha256"),
     [
         ("README.md", "8453410441ad4ad1bf7c9bd86f53105546fce8d91fe211cebefba8e783d5f1a2"),
-        ("AGENTS.md", "4a1ce07ab0faa4be42ed101790e4c0fd54476ad23c2fc9f55ed2839f9abe1e39"),
+        ("AGENTS.md", "9a8e79522987e2a7ebf23092038c09dbf3fa9841ba30c756476362b3662fc40f"),
     ],
 )
 def test_onboarding_document_requires_explicit_revision(

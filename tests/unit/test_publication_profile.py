@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 from riverhog_archive_contracts import BOUND_HISTORY_EXTENT, RETAINED_HISTORY_EXTENT
+from riverhog_core import pack_upload, raw_upload
+from riverhog_core.services import collection_uploads
 
 from scripts import performance_measurement as performance
 from scripts import transfer_profile, validation_identity, validation_process
@@ -189,6 +191,33 @@ def test_real_native_profile_verifies_one_collection_through_explicit_reader_cac
     monkeypatch.setenv("RIVERHOG_CONFIG", sentinel)
     phases = []
     received_deadlines = []
+    original_init = canonical_history_scale.IncrementalCollectionProducer.__init__
+    original_projection = collection_uploads._upload_payload
+    selected_producers = []
+    projected_status = []
+
+    def producer_init(producer, *args, **kwargs):
+        assert kwargs["progress_reporting_enabled"] is False
+        original_init(producer, *args, **kwargs)
+        assert producer.progress is None
+        selected_producers.append(producer)
+
+    def projection(*args, **kwargs):
+        assert kwargs["report_progress"] is False
+        result = original_projection(*args, **kwargs)
+        assert "archive_uploaded_bytes" not in result
+        projected_status.append(result["state"])
+        return result
+
+    def forbidden_timing(*_args, **_kwargs):
+        raise AssertionError("publication reporting is off but payload timing was constructed")
+
+    monkeypatch.setattr(
+        canonical_history_scale.IncrementalCollectionProducer, "__init__", producer_init
+    )
+    monkeypatch.setattr(collection_uploads, "_upload_payload", projection)
+    monkeypatch.setattr(pack_upload, "TransferTiming", forbidden_timing)
+    monkeypatch.setattr(raw_upload, "TransferTiming", forbidden_timing)
     original_finish = canonical_history_scale.IncrementalCollectionProducer.finish
     original_api = canonical_history_scale._api
 
@@ -216,6 +245,9 @@ def test_real_native_profile_verifies_one_collection_through_explicit_reader_cac
         record_phase=phases.append,
         finalization_timeout_seconds=3600,
     )
+    assert selected_producers and projected_status
+    assert result["conditions"]["logging_enabled"] is False
+    assert result["conditions"]["progress_reporting_enabled"] is False
     assert received_deadlines == [3600]
     assert result["conditions"]["finalization_timeout_seconds"] == 3600
     assert result["conditions"]["archive_worker_progress"] == "bounded-coordinator-polls"

@@ -50,6 +50,8 @@ def run_publication_profile(
     *,
     record_phase: Callable[[dict[str, object]], None],
     finalization_timeout_seconds: int | None = None,
+    logging_enabled: bool = False,
+    progress_reporting_enabled: bool = False,
 ) -> dict[str, object]:
     """Publish once, then verify complete output/history under named reader states.
 
@@ -67,9 +69,15 @@ def run_publication_profile(
     )
     if type(timeout) is not int or timeout <= 0:
         raise ValueError("publication finalization deadline requires positive seconds")
+    if any(type(value) is not bool for value in (logging_enabled, progress_reporting_enabled)):
+        raise ValueError("publication reporting selections require booleans")
     directory = workspace
     directory.mkdir(parents=True, exist_ok=True)
-    config = write_test_runtime_config(directory)
+    config = write_test_runtime_config(
+        directory,
+        logging_enabled=logging_enabled,
+        progress_reporting_enabled=progress_reporting_enabled,
+    )
     with patch.dict("os.environ", {"RIVERHOG_CONFIG": str(config)}):
         record_phase({"phase": "publication", "members": len(geometry.payload_sizes)})
         started = time.perf_counter()
@@ -79,6 +87,8 @@ def run_publication_profile(
             geometry=geometry,
             progress=record_phase,
             finalization_timeout_seconds=timeout,
+            logging_enabled=logging_enabled,
+            progress_reporting_enabled=progress_reporting_enabled,
         )
         publication_seconds = time.perf_counter() - started
         try:
@@ -144,6 +154,8 @@ def run_publication_profile(
                     "ciphertext_store": "in-memory-test-store",
                     "archive_scrypt_work_factor": 1,
                     "producer_cache": False,
+                    "logging_enabled": logging_enabled,
+                    "progress_reporting_enabled": progress_reporting_enabled,
                     "append_mode": "one-member-at-a-time",
                     "archive_worker_progress": "bounded-coordinator-polls",
                     "finalization_poll_seconds": PUBLICATION_POLL_SECONDS,

@@ -102,6 +102,8 @@ class RetrievalCacheStoreRegistration:
 class RuntimeConfig:
     database_url: str = ""
     log_level: str = DEFAULT_LOG_LEVEL
+    logging_enabled: bool = True
+    progress_reporting_enabled: bool = True
     archive_write_store: str = "archive"
     archive_read_order: tuple[str, ...] = ("archive",)
     archive_stores: Mapping[str, StorageAdapterRegistration] = field(
@@ -217,6 +219,9 @@ class RuntimeConfig:
             raise ValueError("collection_upload_custody_lease must be > 0")
         if not self.database_url:
             object.__setattr__(self, "database_url", DEFAULT_DATABASE_URL)
+        for name in ("logging_enabled", "progress_reporting_enabled"):
+            if type(getattr(self, name)) is not bool:
+                raise ValueError(f"{name} must be a boolean")
         log_level = self.log_level.strip().upper()
         if log_level not in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}:
             raise ValueError("log_level must be one of CRITICAL, ERROR, WARNING, INFO, or DEBUG")

@@ -93,7 +93,7 @@ class ResumableAgeSessionCache:
             return pending.session
 
         try:
-            with self._derivation_gate.reserve():
+            with self._derivation_gate.reserve(measure_timing=False):
                 session = ResumableAgeScryptSession.from_state(
                     self._passphrase,
                     upload_state,
@@ -144,6 +144,7 @@ def prepare_age_part(
     plan: AgeAlignedUnitPlan,
     total_plaintext_bytes: int,
     plaintext_chunks: Iterable[bytes],
+    measure_timing: bool = True,
 ) -> PreparedAgePart:
     """Encrypt one age-aligned archive unit without materializing its complete plaintext.
 
@@ -181,13 +182,13 @@ def prepare_age_part(
             else:
                 del buffer[:buffer_offset]
             buffer_offset = 0
-        started = time.perf_counter()
+        started = time.perf_counter() if measure_timing else 0.0
         try:
             incoming = bytes(next(source))
         except StopIteration as exc:
             raise ValueError("plaintext stream ended before the age part was complete") from exc
         finally:
-            source_seconds += time.perf_counter() - started
+            source_seconds += time.perf_counter() - started if measure_timing else 0.0
         if incoming:
             buffer.extend(incoming)
 
@@ -207,7 +208,7 @@ def prepare_age_part(
             buffer_offset = 0
         plaintext_hasher.update(plaintext)
         consumed += len(plaintext)
-        started = time.perf_counter()
+        started = time.perf_counter() if measure_timing else 0.0
         encrypted = session.encrypt_chunk(
             chunk_index,
             plaintext,
@@ -215,19 +216,19 @@ def prepare_age_part(
         )
         ciphertext.extend(encrypted)
         stored_hasher.update(encrypted)
-        crypto_seconds += time.perf_counter() - started
+        crypto_seconds += time.perf_counter() - started if measure_timing else 0.0
 
     if buffered_bytes():
         raise ValueError("plaintext stream is longer than the planned age part")
     source_iterator = iter(source)
     while True:
-        started = time.perf_counter()
+        started = time.perf_counter() if measure_timing else 0.0
         try:
             data = bytes(next(source_iterator))
         except StopIteration:
-            source_seconds += time.perf_counter() - started
+            source_seconds += time.perf_counter() - started if measure_timing else 0.0
             break
-        source_seconds += time.perf_counter() - started
+        source_seconds += time.perf_counter() - started if measure_timing else 0.0
         if data:
             raise ValueError("plaintext stream is longer than the planned age part")
     if consumed != expected_plaintext_bytes:

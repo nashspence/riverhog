@@ -87,18 +87,22 @@ class _RiverhogAccessLogFilter(logging.Filter):
         return True
 
 
-def _configure_logging(level_name: str) -> None:
-    level = getattr(logging, level_name.upper(), logging.INFO)
-    logging.basicConfig(
-        level=level,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-    for logger_name in ("riverhog.transfer", "riverhog_api", "riverhog_core"):
+def _configure_logging(level_name: str, *, enabled: bool = True) -> None:
+    level = getattr(logging, level_name.upper(), logging.INFO) if enabled else logging.CRITICAL + 1
+    if enabled:
+        logging.basicConfig(
+            level=level,
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        )
+    for logger_name in ("riverhog.transfer", "riverhog_api", "riverhog_core", "uvicorn"):
         logging.getLogger(logger_name).setLevel(level)
     for logger_name in ("httpx", "httpcore"):
-        logging.getLogger(logger_name).setLevel(logging.WARNING)
+        logging.getLogger(logger_name).setLevel(logging.WARNING if enabled else level)
     access_logger = logging.getLogger("uvicorn.access")
-    if not any(isinstance(current, _RiverhogAccessLogFilter) for current in access_logger.filters):
+    access_logger.setLevel(level)
+    if enabled and not any(
+        isinstance(current, _RiverhogAccessLogFilter) for current in access_logger.filters
+    ):
         access_logger.addFilter(_RiverhogAccessLogFilter())
 
 
@@ -376,7 +380,7 @@ def create_app(
         raise ValueError("create_app accepts either container or container_provider, not both")
 
     config = load_runtime_config()
-    _configure_logging(config.log_level)
+    _configure_logging(config.log_level, enabled=config.logging_enabled)
     app_container: ServiceContainer | None = container
     owns_app_container = container is None and container_provider is None
     app_container_lock = threading.Lock()

@@ -20,13 +20,15 @@ from tests.support.prepared_primary_producer import PreparedProducerApi
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX producer allocation fixture")
+@pytest.mark.parametrize("progress_reporting_enabled", [False, True])
 def test_producer_registers_pathless_member_and_exact_canonical_history(
-    primary_store, monkeypatch: Any
+    primary_store, monkeypatch: Any, progress_reporting_enabled: bool
 ) -> None:
     monkeypatch.setattr(producer_module, "upload_collection_units", lambda *a, **k: None)
     content = b"exact original bytes"
     artifact_id = ArtifactId("a" * 64)
     api = PreparedProducerApi()
+    progress = []
     producer = IncrementalCollectionProducer(
         api,  # type: ignore[arg-type]
         primary_store=primary_store,
@@ -37,6 +39,8 @@ def test_producer_registers_pathless_member_and_exact_canonical_history(
         ingest_source="test",
         source_event_id="event-1",
         source_context={"source": "fixture"},
+        progress=lambda *values: progress.append(values),
+        progress_reporting_enabled=progress_reporting_enabled,
     )
     try:
         receipts = producer.append_inputs(
@@ -51,6 +55,7 @@ def test_producer_registers_pathless_member_and_exact_canonical_history(
             )
         )
         assert receipts == ()
+        assert bool(progress) is progress_reporting_enabled
         assert api.registered[0]["artifact_id"] == artifact_id
         assert "path" not in api.registered[0]
         assert len(api.journals) == 1

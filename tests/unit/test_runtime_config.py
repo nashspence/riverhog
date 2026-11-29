@@ -208,6 +208,8 @@ def test_yaml_connects_security_storage_and_runtime_policy(
         retrieval_cache_sweep_interval="7m",
         retrieval_restore_poll_interval="11m",
         log_level="debug",
+        logging_enabled=False,
+        progress_reporting_enabled=False,
         volume_policy={"pack_artifacts": 23},
         throughput={"write_concurrency": 7},
         range_policy={"billing_mode": "whole_object"},
@@ -241,6 +243,8 @@ def test_yaml_connects_security_storage_and_runtime_policy(
     assert config.retrieval_cache_sweep_interval == timedelta(minutes=7)
     assert config.retrieval_restore_poll_interval == timedelta(minutes=11)
     assert config.log_level == "DEBUG"
+    assert config.logging_enabled is False
+    assert config.progress_reporting_enabled is False
     assert config.volume_policy.pack_artifacts == 23
     assert config.throughput_tuning.write_concurrency == 7
     assert config.range_policy.billing_mode == "whole_object"
