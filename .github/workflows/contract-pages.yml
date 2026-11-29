@@ -110,7 +110,7 @@ jobs:
       - name: Bootstrap browser host libraries
         env:
           MISE_EXPERIMENTAL: "1"
-        run: mise bootstrap --yes
+        run: mise --locked bootstrap --only packages --yes
       - name: Generate and independently check exact-source contract
         env:
           SOURCE_SHA: ${{ needs.readiness.outputs.source_sha }}

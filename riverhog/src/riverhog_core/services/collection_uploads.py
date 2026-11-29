@@ -6612,6 +6612,7 @@ def _staged_history_closure(
     *,
     catalog: ContractCatalog | None = None,
     imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
+    reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
 ) -> MemberHistoryClosure:
     def read_structure(path: str) -> Iterator[bytes]:
         row = session.get(
@@ -6634,6 +6635,7 @@ def _staged_history_closure(
         member_role=COLLECTION_MEMBER_ROLE,
         catalog=admission_provenance_catalog() if catalog is None else catalog,
         imported_primary_state=imported_primary_state,
+        reference_anchor=reference_anchor,
     )
 
 
@@ -6642,12 +6644,13 @@ def _validate_staged_canonical_journal_set(
 ) -> None:
     """Resolve complete current history in one existing terminal transaction.
 
-    Raw source admission and indexing precede imported-primary point selection.
+    Raw source admission and indexing precede primary and documentary point selection.
     This disposable corpus belongs only to this synchronous terminal attempt;
     interruption restarts its current-byte checks, never a cached success.
     """
     from .upload_journal_result import prepare_upload_journal_result
     from .upload_terminal_primary import selected_upload_terminal_primary_state
+    from .upload_terminal_reference import selected_upload_terminal_reference_anchor
 
     collection_id = upload.collection_id
     catalog = admission_provenance_catalog()
@@ -6659,6 +6662,13 @@ def _validate_staged_canonical_journal_set(
             catalog=catalog,
             imported_primary_state=partial(
                 selected_upload_terminal_primary_state,
+                session,
+                collection_id,
+                catalog=catalog,
+                corpus=corpus,
+            ),
+            reference_anchor=partial(
+                selected_upload_terminal_reference_anchor,
                 session,
                 collection_id,
                 catalog=catalog,

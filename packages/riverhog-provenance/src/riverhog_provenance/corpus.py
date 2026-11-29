@@ -25,7 +25,11 @@ from riverhog_growth_contracts import (
     Unit,
     declare_growth,
 )
-from riverhog_provenance_contracts import canonical_document, require_canonical_uuid_urn
+from riverhog_provenance_contracts import (
+    ExternalReference,
+    canonical_document,
+    require_canonical_uuid_urn,
+)
 
 from ._corpus_order import CorpusOrderProgress, _CorpusOrder
 from .common import fingerprint
@@ -601,6 +605,115 @@ def _source_endpoint_declaration() -> Declaration:
         limitations=(
             "Current custody, source population and historical graph semantics belong to callers.",
             "SQLite VM constants are maintained evidence; I/O and timing are observations.",
+        ),
+    )
+
+
+def _reference_anchor_declaration() -> Declaration:
+    def count(value: int) -> Expression:
+        return Expression("constant", value=value, unit=COUNT)
+
+    def dimension(name: str) -> Expression:
+        return Expression("dimension", name=name)
+
+    return Declaration(
+        id="riverhog-provenance.corpus-reference-anchor.growth/v1",
+        authority="riverhog-provenance",
+        subjects=("riverhog_provenance.corpus.CanonicalCorpusValidator.reference_anchor",),
+        scope="admitted-documentary-reference-original-prefix-point-selection",
+        starts_at="receive one exact external assertion address in the admitted source index",
+        ends_at="return its original prefix anchor after receiving the point-read cursor",
+        dimensions=(
+            Dimension("assertions", COUNT, "All original indexed corpus assertions."),
+            Dimension("frames", COUNT, "All original indexed corpus entry headers."),
+            Dimension("reference_octets", OCTETS, "Complete canonical external reference bytes."),
+            Dimension("anchor_octets", OCTETS, "Complete returned exact prefix anchor bytes."),
+        ),
+        bounds=(
+            Bound("sql_statements", COUNT, "equal", count(1), "One joined primary-key lookup."),
+            Bound("returned_rows", COUNT, "upper", count(1), "One original source entry or none."),
+            Bound(
+                "closed_cursors",
+                COUNT,
+                "equal",
+                count(1),
+                "Receive the point cursor before return.",
+            ),
+            Bound(
+                "returned_metadata_octets",
+                OCTETS,
+                "upper",
+                dimension("anchor_octets"),
+                "Only equality, prefix digest and byte count are returned.",
+            ),
+            Bound(
+                "parameter_octets",
+                OCTETS,
+                "upper",
+                dimension("reference_octets"),
+                "Full original entry, object/type, journal and assertion keys.",
+            ),
+            Bound("source_frame_reads", COUNT, "equal", count(0), "No original frame loads."),
+            Bound(
+                "source_payload_octets",
+                OCTETS,
+                "equal",
+                Expression("constant", value=0, unit=OCTETS),
+                "No journal or assertion payload is read or rehashed.",
+            ),
+            Bound(
+                "sqlite_vm_instructions",
+                COUNT,
+                "upper",
+                Expression(
+                    "sum",
+                    terms=(
+                        count(512),
+                        Expression(
+                            "product",
+                            terms=(
+                                count(128),
+                                Expression(
+                                    "sum",
+                                    terms=(
+                                        Expression(
+                                            "log2_ceil",
+                                            terms=(
+                                                Expression(
+                                                    "sum", terms=(count(2), dimension("assertions"))
+                                                ),
+                                            ),
+                                        ),
+                                        Expression(
+                                            "log2_ceil",
+                                            terms=(
+                                                Expression(
+                                                    "sum", terms=(count(2), dimension("frames"))
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                "Two exact indexed seeks; no journal or assertion population scan.",
+            ),
+        ),
+        conditions=(
+            "Independent Native validation precedes source indexing.",
+            "The caller separately admits the exact current complete source endpoint.",
+        ),
+        invariants=(
+            "Journal, original entry, sequence, hash, assertion, object and type all agree.",
+            "A retired documentary assertion remains addressable at its original entry.",
+            "Reference lookup does not accept the corpus or a historical effective graph.",
+        ),
+        limitations=(
+            "Source population, current authority and global corpus completion remain separate.",
+            "Snapshot validation, structural traversal and import reachability remain separate.",
+            "Physical I/O, lock waits and elapsed time are observations.",
         ),
     )
 
@@ -1490,6 +1603,42 @@ class CanonicalCorpusValidator:
         )
         if found != (1,):
             raise ProvenanceValidationError("current source differs from the indexed endpoint")
+
+    @declare_growth(_reference_anchor_declaration())
+    def reference_anchor(self, reference: Mapping[str, Any]) -> HistoryJournalAnchor:
+        """Select an original documentary prefix from independently admitted source facts.
+
+        Current source ownership belongs to the caller. This lookup preserves
+        retired assertions and exact addresses, without reading journal payload
+        or substituting whole-corpus acceptance for the caller's remaining work.
+        """
+        self._require_open()
+        selected = ExternalReference.model_validate(reference).model_dump(mode="json")
+        found = self._source_read(
+            "SELECT a.entry=? AND a.object=? AND a.type=? AND e.reference=a.entry, "
+            "e.prefix,e.bytes FROM assertions a JOIN entries e "
+            "ON e.journal=a.journal AND e.sequence=a.sequence "
+            "WHERE a.journal=? AND a.assertion=?",
+            (
+                canonical_document(selected["entry"]),
+                selected["object_id"],
+                selected["object_type"],
+                selected["journal_id"],
+                selected["assertion_id"],
+            ),
+        )
+        if found is None:
+            raise ProvenanceValidationError("unresolved required external journal assertion")
+        if found[0] != 1:
+            raise ProvenanceValidationError("foreign reference does not match its exact assertion")
+        return HistoryJournalAnchor.from_mapping(
+            {
+                "journal_id": selected["journal_id"],
+                "through": selected["entry"],
+                "prefix_sha256": found[1],
+                "prefix_bytes": found[2],
+            }
+        )
 
     @declare_growth(_historical_assertion_declaration())
     def historical_assertion(
