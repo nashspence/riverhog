@@ -1,0 +1,206 @@
+{
+  "artifacts": [
+    ".reference/README.md",
+    ".reference/compact-batch/CATALOG.md",
+    ".reference/compact-batch/CONTROLS.md",
+    ".reference/compact-batch/DECISION.md",
+    ".reference/compact-batch/LIFECYCLE.md",
+    ".reference/compact-batch/PUBLICATION.md",
+    ".reference/compact-batch/RESEARCH.md",
+    ".reference/compact-batch/REVIEW.md",
+    ".reference/compact-batch/compact_reference.py",
+    ".reference/compact-batch/evidence-manifest.json",
+    ".reference/compact-batch/evidence.tar.xz",
+    ".reference/compact-batch/verify.py"
+  ],
+  "checks": [
+    {
+      "command": "Frozen catalog compare-01 and correction author-03; exact argv in archived catalog/<attempt>/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Both research failures retained: postseal tuple serialization and omitted profile catalog while authoring a local alias. Corrected observer copies and rejected partial bank remain; no product changes.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e / tree c26eb97a280f91b93a2713ba23262c4ecc5cb998 plus retained external frozen research observers. Final compact compiler SHA256 7a87f32f066a69da9ab68a39954997fb5daf4f5099cc13bf1c761dfd5e73f54d.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen catalog compare-03, compare-04; exact argv in archived catalog/<attempt>/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Final one/two-group semantic banks: 389/1174 exact all-scope cells; 689/1176 complete compact records. 18/18 shared single-scope comparisons match actual artifact and support responses. Four further union/conjunction comparisons use postseal diagnostic cells. Placeholder completion preimages: not real processing-publication evidence. The narrow before-close failure in compare-03 retains the same original Native owner, blocks all four scopes, and receives the original on retry.",
+      "result": "passed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e / tree c26eb97a280f91b93a2713ba23262c4ecc5cb998 plus retained external frozen research observers. Final compact compiler SHA256 7a87f32f066a69da9ab68a39954997fb5daf4f5099cc13bf1c761dfd5e73f54d.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen catalog compare-05 and controls-01; exact argv in archived catalog/<attempt>/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Correction/prefix/retraction/alias/overlap: 471 exact all-scope cells, 15 shared queries (12 strict observed support matches; 3 tied valid-prefix differences). Cold source-bank rebuild identical; late input isolation. Not integrated permissions, durable loader or archive recovery.",
+      "result": "passed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e / tree c26eb97a280f91b93a2713ba23262c4ecc5cb998 plus retained external frozen research observers. Final compact compiler SHA256 7a87f32f066a69da9ab68a39954997fb5daf4f5099cc13bf1c761dfd5e73f54d.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen catalog compare-06-staged-only; exact argv in archived catalog/compare-06-staged-only/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Actual failed-publication staging only: 1354 logical cells equal, 1292 records sealed; 11 shared queries (10 strict support matches, 1 tied valid-prefix difference). Exact original staged bytes/proofs, no completed destination archive or original publication receiving claim.",
+      "result": "passed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e / tree c26eb97a280f91b93a2713ba23262c4ecc5cb998 plus retained external frozen research observers. Final compact compiler SHA256 7a87f32f066a69da9ab68a39954997fb5daf4f5099cc13bf1c761dfd5e73f54d.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Five maintained owner controls in archived lifecycle/controls-main-3df618a2/command.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Initial run 4 passed / 1 fixture-setup failure; exit 1. The changed-primary case lacked the numeric qualification environment, and its wrapper incorrectly expected an unopened namespace. Full failure retained.",
+      "result": "failed",
+      "source": {
+        "id": "3df618a29aa85fdee07a7825dca88e7ca126429e",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "Sole changed-primary retry in archived lifecycle/control-retry-main-3df618a2/command.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "One case passed after binding unchanged maintained qualification_numeric policy/environment. Together with original 4 passes, five existing controls pass. This is not one clean five-case run and does not qualify compact integration.",
+      "result": "passed",
+      "source": {
+        "id": "3df618a29aa85fdee07a7825dca88e7ca126429e",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "Frozen real processing attempt-01; exact argv in archived publication/attempt-01/launch.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Observer binary-column JSON export failure after actual source publication. All prior source publications are distinct; no qualification transfer. SQLite/ASGI/encrypted memory fixture, test KDF 1.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e plus the exact attempt-01 frozen observer retained in the archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen real processing attempt-02; exact argv in archived publication/attempt-02/launch.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Observer omitted typed operation aliases in hash preimage after actual source publication. All prior source publications are distinct; no qualification transfer. SQLite/ASGI/encrypted memory fixture, test KDF 1.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e plus the exact attempt-02 frozen observer retained in the archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen real processing attempt-03; exact argv in archived publication/attempt-03/launch.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Observer strict-canonical JSON rejected ArtifactId subclass after actual source publication. All prior source publications are distinct; no qualification transfer. SQLite/ASGI/encrypted memory fixture, test KDF 1.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e plus the exact attempt-03 frozen observer retained in the archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen real processing attempt-04; exact argv in archived publication/attempt-04/launch.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Real retrieval correctly enforced fresh fixture key zero quota; stopped without bypass/reset. All prior source publications are distinct; no qualification transfer. SQLite/ASGI/encrypted memory fixture, test KDF 1.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e plus the exact attempt-04 frozen observer retained in the archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen real processing attempt-05; exact argv in archived publication/attempt-05/launch.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Fresh fixture normal 1 MiB quota; real claim/retrieval/transform/dispositions,6 early receipts and 78,655-byte completion accepted. Destination finalization timed out; no CollectionRecord/catalog/root/fresh archive verification. Final sampled 1 slot / 0 live workers, key/result unobserved, cleanup false. Nominal 240 s timeout ownership was broader than maintained argument; 331.827 s child exit below 360 s cap is not a whole-operation latency verdict. All prior source publications are distinct; no qualification transfer. SQLite/ASGI/encrypted memory fixture, test KDF 1.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e plus the exact attempt-05 frozen observer retained in the archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "python .reference/compact-batch/verify.py --proffer <checkout pinned to 2ce5e15c>",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24, frozen lock; GCC for the local native dependency build. Exact observers/inputs/argv/process receipts retained. Research fixture, not product qualification.",
+      "notes": "Offline all-file archive length/SHA256, exact product inventory, exposed compiler and pinned Proffer schema validation. Integrity/schema only; no product execution.",
+      "result": "passed",
+      "source": {
+        "details": "Reference-only additions under .reference on exact main 3df618a29aa85fdee07a7825dca88e7ca126429e; published tree identity verified separately in owning issue.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Fresh archive-only verification of the real destination",
+      "reason": "Finalization timed out before this phase. The failed original publication and receiving result is recorded above. Staged semantic comparison does not replace fresh archive verification; no further publication retry or larger allowance.",
+      "result": "not-run"
+    },
+    {
+      "command": "Integrated compact SQL/Native owner ports, live currentness and full paging/conjunction execution, archive rebuild, proof/transfer reuse, protected receipt or history changes",
+      "reason": "Design/reference before implementation; explicit owner/schema/support-order and protected contract decisions remain. No new format, semantic or growth allowance is authorized.",
+      "result": "not-run"
+    },
+    {
+      "command": "Broad qualification/CI, large counts, production KDF, installed recovery, PostgreSQL execution and canonical latency/grant experiments",
+      "reason": "Outside the focused authorized research; finite observations provide no such qualification.",
+      "result": "not-run"
+    },
+    {
+      "command": "git diff --check 3df618a29aa85fdee07a7825dca88e7ca126429e HEAD",
+      "environment": "Git whitespace inspection; no product execution.",
+      "notes": "One extra blank line at EOF in the verbatim frozen research compiler. Its exact tested bytes and SHA256 are retained deliberately; no source correctness or integration qualification is inferred from this reference check.",
+      "result": "failed",
+      "source": {
+        "details": "Reference-only tree with verbatim frozen compact_reference.py; no product edits.",
+        "kind": "worktree"
+      }
+    }
+  ],
+  "companions": [
+    {
+      "sha256": "1c4b3bf230009a724854d540f586ce5be6af849b097d3c4350ef50d8ddf958df",
+      "url": "https://github.com/nashspence/riverhog/raw/654ccdde392881261583ee6c8903231b4e2c4a97/.reference/evidence.tar.xz"
+    },
+    {
+      "sha256": "fabcfbeca5397e3c516273d3b40fbeb09b74201bbec429a79e60c57886156989",
+      "url": "https://github.com/nashspence/riverhog/raw/f931cd348ba2a445f8defcaf2c99a4e1fb48eae3/.reference/feasibility/evidence.tar.xz"
+    }
+  ],
+  "first_step": "Read compact-batch/DECISION.md, verify the evidence, and review the compact Native owner/generation cut together with support ordering and the protected early-custody obligation before implementation. Keep the incomplete real-publication/fresh-archive gate explicit.",
+  "issue": "https://github.com/nashspence/riverhog/issues/991",
+  "kind": "handoff",
+  "limitations": [
+    "All product and maintained test files unchanged. Reference-only additions do not inherit the previous whole candidate. No deployment or integration acceptance.",
+    "No eager member-by-batch matrix during compact construction/seal; no universal recursive-graph query bound, measured speedup, bounded residency or whole-lifecycle linearity claim.",
+    "Current validators reused through a research private typed-set seam. Production needs an owned public port, complete internal generation identity and explicit schema cut; live permission/root/epoch/currentness/continuation integration remains unimplemented.",
+    "Three correction and one staged query return different valid prefix witnesses tied under legacy ordering. Those four responses are not byte-identical; deterministic support order needs explicit review.",
+    "Real processing attempt incomplete after accepted completion. Staged-bank reconstruction and separately received research owners are not final archive authority, original publication receiving or independent recovery.",
+    "Current per-output flat early-custody commitment remains a separate private common-bank repetition. No exact general reuse algorithm or impossibility proof supplied. Selected-history changes or compositional receipt changes require separate protected review.",
+    "All failed/cold/retried observations retained. Runtime/config/service databases and credentials excluded; only generic fixture evidence published."
+  ],
+  "producer": [
+    "User-directed ChatGPT research agent with independent compact catalog, real publication, lifecycle and source-review agents"
+  ],
+  "purpose": "Coordinated compact batch discovery decision and finite maintained-owner reference, with the real processing publication failure and protected early-custody boundary preserved; no withdrawn growth allowance.",
+  "requester": "nashspence; response to integration comment 7258948101",
+  "source": {
+    "base": {
+      "commit": "3df618a29aa85fdee07a7825dca88e7ca126429e",
+      "ref": "main"
+    },
+    "later_inspected": {
+      "commit": "3df618a29aa85fdee07a7825dca88e7ca126429e",
+      "ref": "main"
+    },
+    "repository": "nashspence/riverhog",
+    "work_state": "unchanged"
+  },
+  "supersedes": {
+    "commit": "f931cd348ba2a445f8defcaf2c99a4e1fb48eae3",
+    "url": "https://github.com/nashspence/riverhog/blob/f931cd348ba2a445f8defcaf2c99a4e1fb48eae3/.reference/proffer.json"
+  }
+}
