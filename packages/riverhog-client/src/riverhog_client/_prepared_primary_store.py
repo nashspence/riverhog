@@ -851,7 +851,10 @@ class PrimaryStore:
         with self._mutex:
             self._recover(require_complete=False, verify_preimages=False)
             custody = PrimaryCustody.from_receipt(
-                self.session.collection_id, record.prepared, receipt
+                self.session.collection_id,
+                record.prepared,
+                receipt,
+                archive_generation=self.session.archive_generation,
             )
             with self._member(str(record.prepared.member.artifact_id), create=False) as files:
                 current = self._control_record(files, record.prepared.member)

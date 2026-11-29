@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -14,6 +14,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from riverhog_archive_contracts import MEMBER_HISTORY_IMPORTS_SCHEMA
 from riverhog_canonical_json import format_scalar
 from riverhog_provenance_contracts import ProvenanceJournalId
 
@@ -25,6 +26,7 @@ from riverhog_protocol.collection_workflows import (
 from riverhog_protocol.exact_scalar import NonnegativeDecimal, Sequence256Hex
 from riverhog_protocol.paths import CollectionId, validate_collection_id
 from riverhog_protocol.provenance_transport import (
+    ArchiveRecordSetReferenceDocument,
     CollectionArtifactProvenanceBindingDocument,
     JournalAnchorDocument,
 )
@@ -272,17 +274,19 @@ class CollectionUploadProvenanceCustodyObjectDocument(CollectionUploadDocument):
 
 
 class CollectionUploadArtifactCustodyReceiptDocument(CollectionUploadDocument):
-    """Durable verified payload/primary custody, before completion and final roots."""
+    """Durable custody of one exact destination and Native history selection."""
 
-    format: Literal["riverhog-artifact-custody-receipt/v1"] = "riverhog-artifact-custody-receipt/v1"
+    format: Literal["riverhog-artifact-custody-receipt/v2"] = "riverhog-artifact-custody-receipt/v2"
     collection_id: CollectionId
+    archive_generation: Sha256
     artifact_id: ArtifactId
     bytes: NonnegativeDecimal
     sha256: Sha256
     primary: CollectionArtifactProvenanceBindingDocument
     completion_requirement_sha256: Sha256 | None
-    provenance_object_count: NonnegativeDecimal = Field(ge=1)
-    provenance_object_set_sha256: Sha256
+    early_inputs: ArchiveRecordSetReferenceDocument | None
+    selection_policy: Literal["riverhog-early-custody-selection/v1"]
+    selection_sha256: Sha256
     archive_object_count: NonnegativeDecimal = Field(ge=1)
     archive_object_set_sha256: Sha256
     receipt_sha256: Sha256
@@ -292,11 +296,42 @@ class CollectionUploadArtifactCustodyReceiptDocument(CollectionUploadDocument):
     def canonical_collection_id(cls, value: int) -> int:
         return validate_collection_id(value)
 
+    @field_validator("early_inputs")
+    @classmethod
+    def exact_input_schema(
+        cls, value: ArchiveRecordSetReferenceDocument | None
+    ) -> ArchiveRecordSetReferenceDocument | None:
+        if value is not None and value.schema_id != MEMBER_HISTORY_IMPORTS_SCHEMA:
+            raise ValueError("custody inputs require the member-history import schema")
+        return value
+
+    @staticmethod
+    def _selection_digest(payload: Mapping[str, object]) -> str:
+        selected = {
+            name: payload[name]
+            for name in (
+                "collection_id",
+                "archive_generation",
+                "artifact_id",
+                "bytes",
+                "sha256",
+                "primary",
+                "completion_requirement_sha256",
+                "early_inputs",
+                "selection_policy",
+            )
+        }
+        return hashlib.sha256(
+            b"riverhog-custody-selection/v1\0" + canonical_json_bytes(selected)
+        ).hexdigest()
+
     @model_validator(mode="after")
     def validate_receipt(self) -> Self:
         if self.primary.artifact_id != self.artifact_id:
             raise ValueError("custody primary names another artifact")
         payload = self.model_dump(mode="json", exclude={"receipt_sha256"})
+        if self._selection_digest(payload) != self.selection_sha256:
+            raise ValueError("artifact custody selection differs from its declaration")
         if canonical_json_sha256(payload) != self.receipt_sha256:
             raise ValueError("artifact custody receipt identity differs from its payload")
         return self
@@ -306,12 +341,13 @@ class CollectionUploadArtifactCustodyReceiptDocument(CollectionUploadDocument):
         cls,
         *,
         collection_id: int,
+        archive_generation: str,
         artifact_id: ArtifactId,
         bytes: int,
         sha256: str,
         primary: CollectionArtifactProvenanceBindingDocument,
         completion_requirement_sha256: str | None,
-        provenance_objects: Iterable[CollectionUploadProvenanceCustodyObjectDocument],
+        early_inputs: ArchiveRecordSetReferenceDocument | None,
         archive_objects: Iterable[CollectionUploadCustodyObjectDocument],
     ) -> CollectionUploadArtifactCustodyReceiptDocument:
         digest = hashlib.sha256()
@@ -327,32 +363,21 @@ class CollectionUploadArtifactCustodyReceiptDocument(CollectionUploadDocument):
             count += 1
         if count < 1:
             raise ValueError("custody receipt requires at least one archive object")
-        provenance_digest = hashlib.sha256()
-        provenance_count = 0
-        previous_path: str | None = None
-        for provenance in provenance_objects:
-            if previous_path is not None and provenance.relative_path <= previous_path:
-                raise ValueError("custody provenance objects must be unique and path ordered")
-            encoded = canonical_json_bytes(provenance.model_dump(mode="json"))
-            provenance_digest.update(len(encoded).to_bytes(8, "big"))
-            provenance_digest.update(encoded)
-            provenance_count += 1
-            previous_path = provenance.relative_path
-        if provenance_count == 0:
-            raise ValueError("custody receipt requires durable primary provenance objects")
         payload = {
-            "format": "riverhog-artifact-custody-receipt/v1",
+            "format": "riverhog-artifact-custody-receipt/v2",
             "collection_id": format_scalar("sequence63", validate_collection_id(collection_id)),
+            "archive_generation": archive_generation,
             "artifact_id": str(artifact_id),
             "bytes": format_scalar("nonnegative", bytes),
             "sha256": sha256,
             "primary": primary.model_dump(mode="json"),
             "completion_requirement_sha256": completion_requirement_sha256,
-            "provenance_object_count": str(provenance_count),
-            "provenance_object_set_sha256": provenance_digest.hexdigest(),
+            "early_inputs": None if early_inputs is None else early_inputs.model_dump(mode="json"),
+            "selection_policy": "riverhog-early-custody-selection/v1",
             "archive_object_count": format_scalar("nonnegative", count),
             "archive_object_set_sha256": digest.hexdigest(),
         }
+        payload["selection_sha256"] = cls._selection_digest(payload)
         return cls.model_validate({**payload, "receipt_sha256": canonical_json_sha256(payload)})
 
 

@@ -115,6 +115,7 @@ from riverhog_protocol.paths import (
     normalize_collection_id,
     text_search_key,
 )
+from riverhog_protocol.provenance_transport import ArchiveRecordSetReferenceDocument
 from riverhog_protocol.raw_ingress import (
     RawSourceDigestSummary,
     advance_raw_part_commitment,
@@ -4281,6 +4282,7 @@ class SqlAlchemyCollectionUploadService:
 
                     receipt = CollectionUploadArtifactCustodyReceiptDocument.seal(
                         collection_id=collection_id,
+                        archive_generation=upload.archive_generation,
                         artifact_id=ArtifactId(artifact_id),
                         bytes=artifact.bytes,
                         sha256=artifact.sha256,
@@ -4289,7 +4291,11 @@ class SqlAlchemyCollectionUploadService:
                         if requirement is None
                         else requirement.identity,
                         archive_objects=archive_objects(),
-                        provenance_objects=objects.objects(),
+                        early_inputs=None
+                        if binding_row.history_imports_ref_json is None
+                        else ArchiveRecordSetReferenceDocument.model_validate_json(
+                            binding_row.history_imports_ref_json
+                        ),
                     )
                     receipt_source = ArchiveArtifactCustodyReceiptSource.capture(
                         session,
@@ -5620,6 +5626,17 @@ def _advance_catalog_artifacts(session: Session, upload: CollectionUploadRecord)
         )
         if (
             binding is None
+            or receipt.archive_generation != upload.archive_generation
+            or (
+                None
+                if receipt.early_inputs is None
+                else receipt.early_inputs.model_dump(mode="json")
+            )
+            != (
+                None
+                if binding.history_imports_ref_json is None
+                else json.loads(binding.history_imports_ref_json)
+            )
             or receipt.primary.model_dump(mode="json") != _provenance_binding_row(binding)
             or receipt.completion_requirement_sha256 != requirement
         ):
@@ -9043,6 +9060,7 @@ def _finalized_payload(
         "artifact_set_identity": collection.artifact_set_identity,
         "delivery_context_id": collection.delivery_context_id,
         "construction_identity_sha256": collection.creation_identity_sha256,
+        "archive_generation": collection.archive_generation,
         "completion_receipt": None
         if collection.completion_receipt_json is None
         else json.loads(collection.completion_receipt_json),

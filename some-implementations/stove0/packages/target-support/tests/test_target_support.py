@@ -37,7 +37,6 @@ from riverhog_protocol import (
     ArtifactMemberIdentityDocument,
     CollectionUploadArtifactCustodyReceiptDocument,
     CollectionUploadCustodyObjectDocument,
-    CollectionUploadProvenanceCustodyObjectDocument,
     Conflict,
     DownloadAllowanceExceeded,
     Unauthorized,
@@ -928,7 +927,6 @@ def test_incremental_publication_releases_local_output_only_after_exact_custody(
                 ),
                 materialization_hint=None,
             )
-            primary_sha256 = hashlib.sha256(primary.content).hexdigest()
             receipt = ProducerArtifactCustody(
                 identity,
                 CollectionUploadArtifactCustodyReceiptDocument.seal(
@@ -938,21 +936,8 @@ def test_incremental_publication_releases_local_output_only_after_exact_custody(
                     sha256=identity.sha256,
                     primary=primary.binding,
                     completion_requirement_sha256=None,
-                    provenance_objects=(
-                        CollectionUploadProvenanceCustodyObjectDocument.model_validate(
-                            {
-                                "object_id": "provenance-payload-" + primary_sha256,
-                                "relative_path": "provenance/payloads/"
-                                + primary_sha256[:2]
-                                + "/"
-                                + primary_sha256
-                                + ".bin.age",
-                                "plaintext_bytes": str(len(primary.content)),
-                                "plaintext_sha256": primary_sha256,
-                                "sealed_receipt_sha256": _sha("a"),
-                            }
-                        ),
-                    ),
+                    archive_generation="a" * 64,
+                    early_inputs=None,
                     archive_objects=(
                         CollectionUploadCustodyObjectDocument(
                             volume_id="pack-" + "0" * 64,

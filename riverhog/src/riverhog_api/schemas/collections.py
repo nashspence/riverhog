@@ -714,6 +714,7 @@ class CollectionUploadSessionOut(RiverhogModel):
     provenance_identity: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     delivery_context_id: str
     construction_identity_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    archive_generation: str = Field(pattern=r"^[0-9a-f]{64}$")
     completion_journal_id: ProvenanceJournalId | None = None
     completion_receipt: CollectionCompletionPublicationReceiptDocument | None = None
     artifact_set_identity: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")

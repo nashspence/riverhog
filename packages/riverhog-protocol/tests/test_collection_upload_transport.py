@@ -10,7 +10,6 @@ from riverhog_protocol import (
     CollectionUploadArtifactCustodyReceiptDocument,
     CollectionUploadArtifactIn,
     CollectionUploadCustodyObjectDocument,
-    CollectionUploadProvenanceCustodyObjectDocument,
     CollectionUploadProvenanceJournalStatusDocument,
     CollectionUploadRegistrationConstraintsDocument,
     CollectionUploadUnitAssignmentDocument,
@@ -86,7 +85,7 @@ def test_raw_digest_declaration_is_bound_to_member_and_session_policy() -> None:
         )
 
 
-def test_custody_receipt_binds_exact_member_and_recovering_objects() -> None:
+def _custody_receipt(*, generation="a" * 64, early_inputs=None):
     receipt = CollectionUploadArtifactCustodyReceiptDocument.seal(
         collection_id=42,
         artifact_id=ArtifactId(FIRST),
@@ -105,15 +104,8 @@ def test_custody_receipt_binds_exact_member_and_recovering_objects() -> None:
             }
         ),
         completion_requirement_sha256="e" * 64,
-        provenance_objects=(
-            CollectionUploadProvenanceCustodyObjectDocument(
-                object_id="primary-journal",
-                relative_path="provenance/primary.jsonseq.age",
-                plaintext_bytes="123",
-                plaintext_sha256="d" * 64,
-                sealed_receipt_sha256="f" * 64,
-            ),
-        ),
+        archive_generation=generation,
+        early_inputs=early_inputs,
         archive_objects=(
             CollectionUploadCustodyObjectDocument(
                 volume_id="segment-" + "0" * 63 + "1",
@@ -121,6 +113,11 @@ def test_custody_receipt_binds_exact_member_and_recovering_objects() -> None:
             ),
         ),
     )
+    return receipt
+
+
+def test_custody_receipt_binds_exact_member_and_history_selection() -> None:
+    receipt = _custody_receipt()
     assert receipt.artifact_id == FIRST
     assert (
         CollectionUploadArtifactCustodyReceiptDocument.model_validate_json(
@@ -208,3 +205,50 @@ def test_server_planned_work_uses_artifact_ids_and_exact_unit_coverage() -> None
     changed["unit"]["payload_bytes"] = "4"
     with pytest.raises(ValidationError, match="source bytes"):
         CollectionUploadUnitAssignmentDocument.model_validate(changed)
+
+
+@pytest.mark.parametrize("changed", ("generation", "primary", "inputs"))
+def test_selection_cannot_change_by_resealing_only_the_outer_receipt(changed):
+    from riverhog_archive_contracts import MEMBER_HISTORY_IMPORTS_SCHEMA
+    from riverhog_canonical_json import canonical_json_sha256
+
+    value = _custody_receipt().model_dump(mode="json")
+    if changed == "generation":
+        value["archive_generation"] = "b" * 64
+    elif changed == "primary":
+        value["primary"]["journal"]["prefix_sha256"] = "b" * 64
+    else:
+        value["early_inputs"] = {
+            "format": "riverhog-archive-record-set/v1",
+            "schema_id": MEMBER_HISTORY_IMPORTS_SCHEMA,
+            "record_count": "0",
+            "records_sha256": "b" * 64,
+        }
+    value["receipt_sha256"] = canonical_json_sha256(
+        {key: item for key, item in value.items() if key != "receipt_sha256"}
+    )
+    with pytest.raises(ValueError, match="selection differs"):
+        CollectionUploadArtifactCustodyReceiptDocument.model_validate(value)
+
+
+def test_selection_distinguishes_null_inputs_from_an_explicit_set():
+    from riverhog_archive_contracts import MEMBER_HISTORY_IMPORTS_SCHEMA
+    from riverhog_protocol.provenance_transport import ArchiveRecordSetReferenceDocument
+
+    selected = ArchiveRecordSetReferenceDocument.model_validate(
+        {
+            "format": "riverhog-archive-record-set/v1",
+            "schema_id": MEMBER_HISTORY_IMPORTS_SCHEMA,
+            "record_count": "0",
+            "records_sha256": "b" * 64,
+        }
+    )
+    empty = _custody_receipt(early_inputs=selected)
+    absent = _custody_receipt()
+    assert absent.selection_sha256 != empty.selection_sha256
+    assert absent.selection_sha256 != _custody_receipt(generation="b" * 64).selection_sha256
+    assert empty.early_inputs == selected
+    assert empty.archive_object_set_sha256 == absent.archive_object_set_sha256
+    other = selected.model_copy(update={"schema_id": "riverhog-member-history-roots/v1"})
+    with pytest.raises(ValueError, match="member-history import schema"):
+        _custody_receipt(early_inputs=other)

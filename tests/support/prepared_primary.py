@@ -29,7 +29,6 @@ from riverhog_protocol import (
     CollectionArtifactProvenanceBindingDocument,
     CollectionUploadArtifactCustodyReceiptDocument,
     CollectionUploadCustodyObjectDocument,
-    CollectionUploadProvenanceCustodyObjectDocument,
 )
 
 PRIMARY_STATE_POLICY = PrimaryStatePolicy(
@@ -56,15 +55,8 @@ def custody_receipt(collection_id, row, primary, requirement=None):
                 volume_id="pack-" + "0" * 64, sealed_receipt_sha256="a" * 64
             ),
         ),
-        provenance_objects=(
-            CollectionUploadProvenanceCustodyObjectDocument(
-                object_id="fixture-primary",
-                relative_path="provenance/payloads/fixture.bin.age",
-                plaintext_bytes=str(primary.journal.prefix_bytes),
-                plaintext_sha256=primary.journal.prefix_sha256,
-                sealed_receipt_sha256="b" * 64,
-            ),
-        ),
+        archive_generation="a" * 64,
+        early_inputs=None,
     )
 
 
@@ -87,6 +79,7 @@ def settle_stub_publication(
                     "collection_id": str(collection_id),
                     "delivery_context_id": "urn:uuid:11111111-1111-4111-8111-111111111111",
                     "server_construction_identity_sha256": "c" * 64,
+                    "archive_generation": "a" * 64,
                     "attribution_construction_identity_sha256": "d" * 64,
                     "completion_requirement_sha256": None,
                 }

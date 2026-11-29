@@ -34,6 +34,7 @@ class PreparedProducerApi:
             "state": "open",
             "resumed": False,
             "construction_identity_sha256": "c" * 64,
+            "archive_generation": "a" * 64,
             "delivery_context_id": "urn:uuid:11111111-1111-4111-8111-111111111111",
             "registration_constraints": {
                 "pack_member_bytes": "1048576",
@@ -47,6 +48,7 @@ class PreparedProducerApi:
             "state": "open",
             "delivery_context_id": "urn:uuid:11111111-1111-4111-8111-111111111111",
             "construction_identity_sha256": "c" * 64,
+            "archive_generation": "a" * 64,
             "registration_constraints": {
                 "pack_member_bytes": "1048576",
                 "raw_part_plaintext_bytes": "65536",

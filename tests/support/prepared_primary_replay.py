@@ -102,6 +102,7 @@ def witness(
                 collection_id="42",
                 delivery_context_id="urn:uuid:ccccaaaa-1234-4234-8234-123456789abc",
                 server_construction_identity_sha256="a" * 64,
+                archive_generation="a" * 64,
                 attribution_construction_identity_sha256="b" * 64,
                 completion_requirement_sha256=None,
             )

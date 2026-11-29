@@ -30,7 +30,6 @@ from riverhog_protocol import (
     CollectionArtifactProvenanceBindingDocument,
     CollectionUploadArtifactCustodyReceiptDocument,
     CollectionUploadCustodyObjectDocument,
-    CollectionUploadProvenanceCustodyObjectDocument,
 )
 
 from tests.support.prepared_primary import ordered_primary_rows
@@ -99,15 +98,8 @@ def _receipt(prepared, member=None):
                 sealed_receipt_sha256="a" * 64,
             ),
         ),
-        provenance_objects=(
-            CollectionUploadProvenanceCustodyObjectDocument(
-                object_id="fixture-primary",
-                relative_path="provenance/payloads/fixture.bin.age",
-                plaintext_bytes=str(prepared.primary.journal.prefix_bytes),
-                plaintext_sha256=prepared.primary.journal.prefix_sha256,
-                sealed_receipt_sha256="b" * 64,
-            ),
-        ),
+        archive_generation="a" * 64,
+        early_inputs=None,
     )
 
 
@@ -134,6 +126,7 @@ def _open(root, *, initialize=False, limits=LIMITS, scope=SCOPE, storage_factory
                 collection_id="42",
                 delivery_context_id="urn:uuid:ccccaaaa-1234-4234-8234-123456789abc",
                 server_construction_identity_sha256="a" * 64,
+                archive_generation="a" * 64,
                 attribution_construction_identity_sha256="b" * 64,
                 completion_requirement_sha256=None,
             )
@@ -469,6 +462,7 @@ class _PublicationApi:
             "state": "open",
             "delivery_context_id": "urn:uuid:ccccaaaa-1234-4234-8234-123456789abc",
             "construction_identity_sha256": "a" * 64,
+            "archive_generation": "a" * 64,
         }
 
     def get_collection_upload_session_artifact(self, _collection, _artifact):
@@ -1445,7 +1439,6 @@ def test_reserved_custody_commitment_progresses_when_full_receipt_exceeds_contro
         small_receipt = _receipt(original.prepared)
         value = small_receipt.model_dump(mode="json")
         value["archive_object_count"] = "1" + "0" * 2000
-        value["provenance_object_count"] = "1" + "0" * 2000
         value["receipt_sha256"] = canonical_json_sha256(
             {key: item for key, item in value.items() if key != "receipt_sha256"}
         )

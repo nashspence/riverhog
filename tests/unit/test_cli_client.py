@@ -12,7 +12,6 @@ from riverhog_protocol import (
     CollectionArtifactProvenanceBindingDocument,
     CollectionUploadArtifactCustodyReceiptDocument,
     CollectionUploadCustodyObjectDocument,
-    CollectionUploadProvenanceCustodyObjectDocument,
 )
 from riverhog_protocol.errors import (
     BadRequest,
@@ -117,15 +116,8 @@ class WrongCustodyReceiptClient(RecordingClient):
                 }
             ),
             completion_requirement_sha256=None,
-            provenance_objects=(
-                CollectionUploadProvenanceCustodyObjectDocument(
-                    object_id="fixture-primary",
-                    relative_path="provenance/payloads/fixture.bin.age",
-                    plaintext_bytes="1",
-                    plaintext_sha256="e" * 64,
-                    sealed_receipt_sha256="f" * 64,
-                ),
-            ),
+            archive_generation="a" * 64,
+            early_inputs=None,
             archive_objects=(
                 CollectionUploadCustodyObjectDocument(
                     volume_id=f"segment-{1:064x}",
