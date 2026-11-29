@@ -1,0 +1,15 @@
+{
+  "observations": [
+    {
+      "file": "/workspace/scratch/f496214196e9/continuation-context/path/evidence/received/candidate-f1.json",
+      "members": 1,
+      "success": true
+    },
+    {
+      "file": "/workspace/scratch/f496214196e9/continuation-context/path/evidence/received/candidate-f2.json",
+      "members": 2,
+      "success": true
+    }
+  ],
+  "success": true
+}

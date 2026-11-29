@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="3" time="16.789" timestamp="2026-11-28T18:14:28.351694-08:00" hostname="4239d80638ee"><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_requires_complete_admission_and_keeps_three_current_catalog_reads" time="5.977" /><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_rejects_a_shorter_current_source_even_when_its_prefix_is_indexed" time="4.150" /><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_rechecks_source_capture_and_job_authority_before_and_after_lookup" time="2.740"><failure message="Failed: DID NOT RAISE LostJournalValidationWorkspace">tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-2/test_terminal_reference_rechec0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f58fc85b770&gt;
+journal_constructions = &lt;tests.support.native_construction.JournalConstructions object at 0x7f58fc629640&gt;
+
+    def test_terminal_reference_rechecks_source_capture_and_job_authority_before_and_after_lookup(
+        tmp_path, monkeypatch, journal_constructions
+    ):
+        catalog = service_owner.admission_provenance_catalog()
+        with (
+            sealed(tmp_path, journal_constructions=journal_constructions) as (
+                _engine,
+                factory,
+                _root,
+                _job,
+                raw,
+            ),
+            validate_journal(raw, catalog=catalog) as summary,
+            CanonicalCorpusValidator() as corpus,
+        ):
+            corpus.add(summary)
+            selected = external_reference(summary, summary.states[0]["id"])
+            original = corpus.reference_anchor
+            for table, field in (
+                (Journal, "sha256"),
+                (Journal, "capture_version"),
+                (Journal, "capture_attempt_id"),
+                (Job, "worker_epoch"),
+                (Job, "version"),
+            ):
+                for after in (False, True):
+                    with factory() as session, session.begin():
+    
+                        def change(table=table, field=field):
+                            column = getattr(table, field)
+                            where = (table.collection_id == 1, table.journal_id == JOURNAL)
+                            value = session.scalar(select(column).where(*where))
+                            replacement = value + 1 if type(value) is int else "0" * 64
+                            assert replacement != value
+                            session.execute(update(table).where(*where).values({column: replacement}))
+    
+                        def point(reference):
+                            result = original(reference)
+                            change()
+                            return result
+    
+                        with monkeypatch.context() as patch:
+                            if after:
+                                patch.setattr(corpus, "reference_anchor", point)
+                            else:
+                                change()
+&gt;                           with pytest.raises(Conflict if after else LostJournalValidationWorkspace):
+E                           Failed: DID NOT RAISE LostJournalValidationWorkspace
+
+tests/unit/test_upload_terminal_reference.py:171: Failed</failure></testcase></testsuite></testsuites>

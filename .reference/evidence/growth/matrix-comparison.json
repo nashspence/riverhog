@@ -1,0 +1,250 @@
+{
+  "scope": "Finite actual terminal-owner baseline versus pre-freeze optional-address-guard candidate. See growth-candidate/source-window.json for exact loaded source and final-source corroboration. These are intrusive operation-count diagnostics, not production timing qualification.",
+  "baseline_evidence_sha256": "a21389b6f5c03fc23b3a9af52a9ae8b2cdee4609b945a5238fb8cf3f2ebcd9de",
+  "candidate_evidence_sha256": "64834fc0d0d61f4743308f1ae609a181a24ce342dfda813f1cc0ab99a9f5578a",
+  "matching": "All common/root input files and selections byte-for-byte identical. Primary/import fixtures regenerated at matching geometry, each exact input size/hash recorded.",
+  "rows": [
+    {
+      "case": "base",
+      "dimensions": {
+        "members": 1,
+        "roots": 1,
+        "ancestors": 1,
+        "entries": 1,
+        "padding": 0,
+        "references": 1,
+        "imports": 0
+      },
+      "common_unique_bytes": 5375,
+      "baseline_common_returned_bytes": 16125,
+      "candidate_common_returned_bytes": 10750,
+      "baseline_common_reads": 3,
+      "candidate_common_reads": 2,
+      "baseline_native_advances": 826,
+      "candidate_native_advances": 826,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "roots4",
+      "dimensions": {
+        "members": 1,
+        "roots": 4,
+        "ancestors": 1,
+        "entries": 1,
+        "padding": 0,
+        "references": 1,
+        "imports": 0
+      },
+      "common_unique_bytes": 5375,
+      "baseline_common_returned_bytes": 32250,
+      "candidate_common_returned_bytes": 10750,
+      "baseline_common_reads": 6,
+      "candidate_common_reads": 2,
+      "baseline_native_advances": 1102,
+      "candidate_native_advances": 1102,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "bytes4k",
+      "dimensions": {
+        "members": 1,
+        "roots": 1,
+        "ancestors": 1,
+        "entries": 1,
+        "padding": 4096,
+        "references": 1,
+        "imports": 0
+      },
+      "common_unique_bytes": 9471,
+      "baseline_common_returned_bytes": 28413,
+      "candidate_common_returned_bytes": 18942,
+      "baseline_common_reads": 3,
+      "candidate_common_reads": 2,
+      "baseline_native_advances": 826,
+      "candidate_native_advances": 826,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "roots4_bytes4k",
+      "dimensions": {
+        "members": 1,
+        "roots": 4,
+        "ancestors": 1,
+        "entries": 1,
+        "padding": 4096,
+        "references": 1,
+        "imports": 0
+      },
+      "common_unique_bytes": 9471,
+      "baseline_common_returned_bytes": 56826,
+      "candidate_common_returned_bytes": 18942,
+      "baseline_common_reads": 6,
+      "candidate_common_reads": 2,
+      "baseline_native_advances": 1102,
+      "candidate_native_advances": 1102,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "entries4",
+      "dimensions": {
+        "members": 1,
+        "roots": 1,
+        "ancestors": 1,
+        "entries": 4,
+        "padding": 0,
+        "references": 1,
+        "imports": 0
+      },
+      "common_unique_bytes": 8846,
+      "baseline_common_returned_bytes": 31913,
+      "candidate_common_returned_bytes": 23067,
+      "baseline_common_reads": 4,
+      "candidate_common_reads": 3,
+      "baseline_native_advances": 1147,
+      "candidate_native_advances": 1147,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "roots4_entries4",
+      "dimensions": {
+        "members": 1,
+        "roots": 4,
+        "ancestors": 1,
+        "entries": 4,
+        "padding": 0,
+        "references": 1,
+        "imports": 0
+      },
+      "common_unique_bytes": 8846,
+      "baseline_common_returned_bytes": 58451,
+      "candidate_common_returned_bytes": 23067,
+      "baseline_common_reads": 7,
+      "candidate_common_reads": 3,
+      "baseline_native_advances": 1423,
+      "candidate_native_advances": 1423,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "refs4",
+      "dimensions": {
+        "members": 1,
+        "roots": 1,
+        "ancestors": 1,
+        "entries": 1,
+        "padding": 0,
+        "references": 4,
+        "imports": 0
+      },
+      "common_unique_bytes": 5375,
+      "baseline_common_returned_bytes": 32250,
+      "candidate_common_returned_bytes": 10750,
+      "baseline_common_reads": 6,
+      "candidate_common_reads": 2,
+      "baseline_native_advances": 922,
+      "candidate_native_advances": 922,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "members2",
+      "dimensions": {
+        "members": 2,
+        "roots": 1,
+        "ancestors": 1,
+        "entries": 1,
+        "padding": 0,
+        "references": 1,
+        "imports": 0
+      },
+      "common_unique_bytes": 5375,
+      "baseline_common_returned_bytes": 16125,
+      "candidate_common_returned_bytes": 10750,
+      "baseline_common_reads": 3,
+      "candidate_common_reads": 2,
+      "baseline_native_advances": 1314,
+      "candidate_native_advances": 1314,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "ancestry2",
+      "dimensions": {
+        "members": 1,
+        "roots": 4,
+        "ancestors": 2,
+        "entries": 1,
+        "padding": 0,
+        "references": 1,
+        "imports": 0
+      },
+      "common_unique_bytes": 10750,
+      "baseline_common_returned_bytes": 43000,
+      "candidate_common_returned_bytes": 21500,
+      "baseline_common_reads": 8,
+      "candidate_common_reads": 4,
+      "baseline_native_advances": 1348,
+      "candidate_native_advances": 1348,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "imports1",
+      "dimensions": {
+        "members": 4,
+        "roots": 1,
+        "ancestors": 1,
+        "entries": 1,
+        "padding": 0,
+        "references": 1,
+        "imports": 1
+      },
+      "common_unique_bytes": 5375,
+      "baseline_common_returned_bytes": 16125,
+      "candidate_common_returned_bytes": 10750,
+      "baseline_common_reads": 3,
+      "candidate_common_reads": 2,
+      "baseline_native_advances": 3104,
+      "candidate_native_advances": 3104,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    },
+    {
+      "case": "imports4",
+      "dimensions": {
+        "members": 4,
+        "roots": 1,
+        "ancestors": 1,
+        "entries": 1,
+        "padding": 0,
+        "references": 1,
+        "imports": 4
+      },
+      "common_unique_bytes": 5375,
+      "baseline_common_returned_bytes": 16125,
+      "candidate_common_returned_bytes": 10750,
+      "baseline_common_reads": 3,
+      "candidate_common_reads": 2,
+      "baseline_native_advances": 3104,
+      "candidate_native_advances": 3104,
+      "frozen_common_and_root_inputs_identical": true,
+      "baseline_status": "completed-correct-terminal-diagnostic",
+      "candidate_status": "completed-correct-terminal-diagnostic"
+    }
+  ]
+}

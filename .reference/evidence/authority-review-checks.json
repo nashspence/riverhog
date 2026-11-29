@@ -1,0 +1,83 @@
+{
+  "review_decision": "No authority blocker found within the same owned terminal transaction contract",
+  "reviewer": "authority subagent; independently read source and execution logs, did not duplicate the implementation agent test runs",
+  "source_base": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+  "product_source_sha256": {
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca",
+    "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662",
+    "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7"
+  },
+  "matches_all_three_test_log_source_snapshots": true,
+  "focused_evidence": {
+    "package_passed": 53,
+    "package_deselected": 1,
+    "service_passed_in_complete_run": 4,
+    "corrected_receiving_passed": 1,
+    "distinct_passed": 58,
+    "single_service_file_all_green_invocation": false
+  },
+  "known_prior_test_failures": [
+    "fixture artifact ID mismatch",
+    "fixture expected final staging turn to return false",
+    "fixture expected the original actor to lose pending state on a transaction body exception"
+  ],
+  "review_correction": "Retain the same original ArchiveCatalogFinalizer and exact preimage across failed attempts; receive disposable corpus/closure each time, clear pending only after successful retry",
+  "source_limits": [
+    "Not complete required CI, tested merge checkout, or final-commit qualification",
+    "Not whole-publication growth or production-budget qualification",
+    "No PostgreSQL runtime executed",
+    "No claim that frozen metadata detects arbitrary out-of-band chunk mutation"
+  ],
+  "git_diff_check": "passed",
+  "logs": [
+    {
+      "path": "/workspace/scratch/f496214196e9/growth-package-qualified-tests.log",
+      "sha256": "317c004311272cdd59243a55ecb83de84622728275368939ff772f5a8b6c19f7",
+      "pytest_exit": 0,
+      "elapsed_seconds": 62.86730088699983,
+      "source_stable": true,
+      "arguments": [
+        "-q",
+        "-o",
+        "junit_family=legacy",
+        "packages/riverhog-provenance/tests/test_corpus_reference_anchor.py",
+        "packages/riverhog-provenance/tests/test_history_reference_resolver.py",
+        "packages/riverhog-provenance/tests/test_corpus_source_endpoint.py",
+        "packages/riverhog-provenance/tests/test_history.py",
+        "packages/riverhog-provenance/tests/test_history_snapshot_admission.py",
+        "-k",
+        "not journals_larger_than_history_validation_cache_remain_accepted",
+        "--junitxml=/workspace/scratch/f496214196e9/growth-package-qualified-tests.xml"
+      ]
+    },
+    {
+      "path": "/workspace/scratch/f496214196e9/growth-service-complete-tests.log",
+      "sha256": "f04efbcf7534b78b3e516d0c68645cd680f32bdcf89431c18b365732bef2136a",
+      "pytest_exit": 1,
+      "elapsed_seconds": 101.12790856800007,
+      "source_stable": true,
+      "arguments": [
+        "-q",
+        "-o",
+        "junit_family=legacy",
+        "tests/unit/test_upload_terminal_reference.py",
+        "--junitxml=/workspace/scratch/f496214196e9/growth-service-complete-tests.xml"
+      ]
+    },
+    {
+      "path": "/workspace/scratch/f496214196e9/growth-receiving-final-tests.log",
+      "sha256": "2f2d57425065b463c751a60698342e2508d2bc370ce8936e5f5aa4508e65f6c6",
+      "pytest_exit": 0,
+      "elapsed_seconds": 33.865727985000376,
+      "source_stable": true,
+      "arguments": [
+        "-q",
+        "-o",
+        "junit_family=legacy",
+        "tests/unit/test_upload_terminal_reference.py::test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources",
+        "--junitxml=/workspace/scratch/f496214196e9/growth-receiving-final-tests.xml"
+      ]
+    }
+  ]
+}

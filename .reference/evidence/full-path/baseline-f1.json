@@ -1,0 +1,308 @@
+{
+  "all_seconds_diagnostic": 49.01526554600014,
+  "cleanup_confirmed": false,
+  "completion_verified": true,
+  "conditions": {
+    "append_mode": "one-member-at-a-time",
+    "archive_scrypt_work_factor": 1,
+    "ciphertext_store": "encrypted-in-memory-test-store",
+    "comparison": "fresh fixtures; matched geometry, not identical history bytes",
+    "counter_rule": "Nested method, closure-read and upload-read layers overlap; never add them.",
+    "database": "SQLite",
+    "finalization_poll_seconds": 0.05,
+    "finalization_timeout_seconds": 240,
+    "growth_qualification": false,
+    "installed_independent_recovery": false,
+    "logging_enabled": false,
+    "producer_cache": false,
+    "production_memory_qualification": false,
+    "progress_reporting_enabled": false,
+    "python": "3.12.3 (main, Apr 15 2024, 18:25:56) [Clang 17.0.6 ]",
+    "reader": "fresh-Native-reader",
+    "sqlite": "3.45.1",
+    "transport": "in-process-TestClient-HTTP",
+    "verification_passes": 1,
+    "wall_time_use": "diagnostic only; no production timing or budget claim"
+  },
+  "counts": {
+    "publication.closure_methods": {
+      "_reference_anchor": 1,
+      "created": 3,
+      "summary_at": 13
+    },
+    "publication.closure_reads._reference_anchor": {
+      "bytes": 11330,
+      "calls": 1,
+      "chunks": 1,
+      "fully_consumed_calls": 1
+    },
+    "publication.closure_reads.summary_at": {
+      "bytes": 121752,
+      "calls": 13,
+      "chunks": 13
+    },
+    "publication.scrypt": {
+      "n=2,r=8,p=1": 17
+    },
+    "publication.upload_journal_reads": {
+      "bytes": 144412,
+      "calls": 15,
+      "chunks": 15,
+      "fully_consumed_calls": 2
+    },
+    "terminal": {
+      "transaction_calls": 1
+    },
+    "terminal.closure_methods": {
+      "_reference_anchor": 1,
+      "created": 1,
+      "summary_at": 3
+    },
+    "terminal.closure_reads._reference_anchor": {
+      "bytes": 11330,
+      "calls": 1,
+      "chunks": 1,
+      "fully_consumed_calls": 1
+    },
+    "terminal.closure_reads.summary_at": {
+      "bytes": 24909,
+      "calls": 3,
+      "chunks": 3
+    },
+    "terminal.upload_journal_reads": {
+      "bytes": 51523,
+      "calls": 6,
+      "chunks": 6,
+      "fully_consumed_calls": 3
+    },
+    "verification.closure_methods": {
+      "_reference_anchor": 3,
+      "created": 3,
+      "summary_at": 12
+    },
+    "verification.closure_reads._reference_anchor": {
+      "bytes": 33990,
+      "calls": 3,
+      "chunks": 3,
+      "fully_consumed_calls": 3
+    },
+    "verification.closure_reads.summary_at": {
+      "bytes": 93965,
+      "calls": 12,
+      "chunks": 12
+    }
+  },
+  "events": [
+    {
+      "members": 1,
+      "phase": "publication"
+    },
+    {
+      "completed": 0,
+      "members": 1,
+      "phase": "append-inputs"
+    },
+    {
+      "completed": 1,
+      "members": 1,
+      "phase": "append-inputs"
+    },
+    {
+      "members": 1,
+      "phase": "primary-history-received"
+    },
+    {
+      "completed": 1,
+      "members": 1,
+      "phase": "member-histories-staged"
+    },
+    {
+      "members": 1,
+      "phase": "finalization"
+    },
+    {
+      "members": 1,
+      "phase": "publication-received"
+    },
+    {
+      "passes": 1,
+      "phase": "full-verification"
+    },
+    {
+      "phase": "full-verification-received"
+    },
+    {
+      "confirmed": false,
+      "phase": "cleanup-received"
+    }
+  ],
+  "final_catalog_projection": {
+    "active_generation_present": true,
+    "exact_members_and_payloads_and_custody_receipts_asserted": true,
+    "generation_matches_finalized_fixture": true,
+    "snapshots": 3
+  },
+  "format": "riverhog-991-faithful-core-full-path/v1",
+  "geometry": {
+    "payload_sizes": [
+      65536
+    ],
+    "required_journals": 0,
+    "retained_journals": 0,
+    "shared_claim_members": 1,
+    "shared_root_members": 1
+  },
+  "intended_module_origins": {
+    "collection_uploads": "/workspace/scratch/f496214196e9/riverhog-baseline/riverhog/src/riverhog_core/services/collection_uploads.py",
+    "corpus": "/workspace/scratch/f496214196e9/riverhog-baseline/packages/riverhog-provenance/src/riverhog_provenance/corpus.py",
+    "history": "/workspace/scratch/f496214196e9/riverhog-baseline/packages/riverhog-provenance/src/riverhog_provenance/history.py",
+    "publication_fixture": "/workspace/scratch/f496214196e9/riverhog-baseline/tests/support/qualification/canonical_history_scale.py"
+  },
+  "intended_root_module_count": 369,
+  "label": "baseline",
+  "members": 1,
+  "observer_sha256": "440b43dca5c8da0dc91a30c96961f9e0f1283d43166d932f165448ae8f5e5ffa",
+  "physical_after_close": [
+    {
+      "closed": true,
+      "completed_outcomes": 1,
+      "live_workers": 0,
+      "slots": 1
+    }
+  ],
+  "physical_after_publication": [
+    {
+      "closed": false,
+      "completed_outcomes": 1,
+      "live_workers": 0,
+      "slots": 1
+    }
+  ],
+  "physical_before_close": [
+    {
+      "closed": false,
+      "completed_outcomes": 1,
+      "live_workers": 0,
+      "slots": 1
+    }
+  ],
+  "prepared_primary_existed_after_owned_close": true,
+  "prepared_primary_removed_before_verification": true,
+  "process_receiving": {
+    "actual_child_exit_received": true,
+    "exit_code": 1,
+    "timed_out": false
+  },
+  "publication_seconds_diagnostic": 44.5577286780001,
+  "receiving": {
+    "all_physical_owners_closed": true,
+    "errors": [],
+    "live_physical_workers": 0,
+    "original_owner_close_returns": {
+      "api": 3,
+      "container": 1,
+      "transport": 1
+    },
+    "seconds_diagnostic": 0.04774675900011971,
+    "tmp_directory_children_after_close": [],
+    "unreceived_physical_slots": 1
+  },
+  "source_after": {
+    "git_status": "",
+    "head": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+    "repository": "/workspace/scratch/f496214196e9/riverhog-baseline",
+    "source_sha256": {
+      "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "f63684c4451a26caf28899c8a1fa6d7e8604d2bb9745d451a3eabdf3cfd10f91",
+      "packages/riverhog-provenance/src/riverhog_provenance/history.py": "d74cbb716c48a318b241a528a6e60aa1aac87146d1a4df90fbd09d1496a9259e",
+      "riverhog/src/riverhog_core/services/collection_uploads.py": "13aa7debe1562ec9e4ac9ec1c6070c3cceb7716beb5eb2f46e35391c4be618a1",
+      "riverhog/src/riverhog_core/services/upload_terminal_reference.py": null,
+      "tests/support/qualification/canonical_history_scale.py": "f94bbadbb0b03650d53315146d84deb4569dccba4c2a6bb123ded1e461cf3cde",
+      "tests/support/qualification/publication_evidence.py": "c18ce32bcd4f5799ad1eb9d167397d65ec902f1f4d2b07b6f82e95f5682a0b75",
+      "tests/support/qualification/publication_geometry.py": "e0eaaec18e02b5f97409125072aee3f280aa3e0873df23986c1349d84d626a5b",
+      "tests/support/qualification/publication_profile.py": "a6cb3e8e6a614ca3cbf380373c6ef7cd03f15f220d545c86d658e05841bc9b10",
+      "tests/support/runtime_config.py": "6280446a2da9c5cdf260203f76b0aa845600b0872294e19892a660f977ab22ff",
+      "tests/unit/test_operation_lifecycle_api.py": "d16b70e9dbb9b236628e4b646f774e70dd8a5f6a7b8a11402424c59edfb909a0",
+      "uv.lock": "16b64145aa11bfbd6d2076a7a5adc783ed7d2e000237f9c31e9977ef48815f24"
+    },
+    "tracked_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "source_before": {
+    "git_status": "",
+    "head": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+    "repository": "/workspace/scratch/f496214196e9/riverhog-baseline",
+    "source_sha256": {
+      "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "f63684c4451a26caf28899c8a1fa6d7e8604d2bb9745d451a3eabdf3cfd10f91",
+      "packages/riverhog-provenance/src/riverhog_provenance/history.py": "d74cbb716c48a318b241a528a6e60aa1aac87146d1a4df90fbd09d1496a9259e",
+      "riverhog/src/riverhog_core/services/collection_uploads.py": "13aa7debe1562ec9e4ac9ec1c6070c3cceb7716beb5eb2f46e35391c4be618a1",
+      "riverhog/src/riverhog_core/services/upload_terminal_reference.py": null,
+      "tests/support/qualification/canonical_history_scale.py": "f94bbadbb0b03650d53315146d84deb4569dccba4c2a6bb123ded1e461cf3cde",
+      "tests/support/qualification/publication_evidence.py": "c18ce32bcd4f5799ad1eb9d167397d65ec902f1f4d2b07b6f82e95f5682a0b75",
+      "tests/support/qualification/publication_geometry.py": "e0eaaec18e02b5f97409125072aee3f280aa3e0873df23986c1349d84d626a5b",
+      "tests/support/qualification/publication_profile.py": "a6cb3e8e6a614ca3cbf380373c6ef7cd03f15f220d545c86d658e05841bc9b10",
+      "tests/support/runtime_config.py": "6280446a2da9c5cdf260203f76b0aa845600b0872294e19892a660f977ab22ff",
+      "tests/unit/test_operation_lifecycle_api.py": "d16b70e9dbb9b236628e4b646f774e70dd8a5f6a7b8a11402424c59edfb909a0",
+      "uv.lock": "16b64145aa11bfbd6d2076a7a5adc783ed7d2e000237f9c31e9977ef48815f24"
+    },
+    "tracked_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "source_files_unchanged_during_observation": true,
+  "stored_reads": {
+    "bytes": 144435,
+    "calls": 46,
+    "distinct_objects": 17
+  },
+  "success": false,
+  "unexpected_intended_source_origins": {},
+  "verified": {
+    "archive_root_sha256": "f61422dacbfd351a34d8e09f54ebdd14ada01c9ef8c17a151177c79057ce3d37",
+    "extents": {
+      "bound-and-required-history": {
+        "journal_occurrences": 2,
+        "logical_journal_bytes": 15284,
+        "per_member": [
+          {
+            "artifact_id": "4198d9d85161487d8976302dbbf15a83aa3f2f57ba1040ba9721eb338c48837e",
+            "journal_bytes": 15284,
+            "journals": 2
+          }
+        ],
+        "unique_entries": 3,
+        "unique_journal_bytes": 15284,
+        "unique_journals": 2
+      },
+      "complete-retained-history": {
+        "journal_occurrences": 2,
+        "logical_journal_bytes": 15284,
+        "per_member": [
+          {
+            "artifact_id": "4198d9d85161487d8976302dbbf15a83aa3f2f57ba1040ba9721eb338c48837e",
+            "journal_bytes": 15284,
+            "journals": 2
+          }
+        ],
+        "unique_entries": 3,
+        "unique_journal_bytes": 15284,
+        "unique_journals": 2
+      }
+    },
+    "members": 1,
+    "payload_bytes": 65536,
+    "physical_entries": 3,
+    "physical_journal_bytes": 15284,
+    "physical_journals": 2,
+    "shared_documentary_primaries": 1,
+    "shared_required_journal_bytes": 13579,
+    "shared_required_journals": 2,
+    "shared_root_attachments": 1,
+    "source_and_upload_scratch_removed": true,
+    "stored_publication": {
+      "archive_objects": 17,
+      "part_checks": 1,
+      "plaintext_archive_bytes": 89824,
+      "stored_archive_bytes": 92720,
+      "whole_object_checks": 16
+    },
+    "verification_seconds": 4.3288681010001255
+  },
+  "workspace_removed_after_child_received": false
+}

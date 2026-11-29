@@ -1,0 +1,137 @@
+{
+  "scope": "Maintained public resolve_snapshot on fixed authenticated local inputs with explicit admitted-corpus resolver. Counts the remaining distinct semantic-prefix reads; not a terminal catalog transaction or complete publication.",
+  "source_manifest": {
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca",
+    "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662",
+    "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7"
+  },
+  "script_sha256": "b2b0d7387b64f335baaba875ad0f693ba003547eb519a3c3cf9ed0f2bbbb546a",
+  "common_prefix_lengths": [
+    5380,
+    6542,
+    7704,
+    8866
+  ],
+  "rows": [
+    {
+      "case": "repeated-prefix",
+      "foreign_reference_count": 4,
+      "common_bytes": 8866,
+      "common_sha256": "4d1a50f932593d24a20a1fd6f0d829ec354d9a1fcca372b1533811a3472b4af3",
+      "root_bytes": 4077,
+      "root_sha256": "a063e8fb0c728ccff1c2053e87ecac488fb136b930612c858ca8f95315bc152a",
+      "shared_reads": [
+        {
+          "end": 5380,
+          "bytes": 5380
+        }
+      ],
+      "shared_returned_bytes": 5380,
+      "snapshots": [
+        {
+          "journal_id": "urn:uuid:e88025df-3ba3-47e3-ba53-416c1cc79d8b",
+          "through": {
+            "entry_id": "urn:uuid:37032993-b99c-4249-af5b-0a632052b1a1",
+            "sequence": "0",
+            "json_sha256": "64b1e0f5f155825c8db6d509edb4edd619067c2260f69777c32fcd7f84813327"
+          },
+          "prefix_sha256": "cc763b669b760ea2ead033e131de1230c16badaebc647d2cc1b5a55e8e7766a7",
+          "prefix_bytes": "5380"
+        },
+        {
+          "journal_id": "urn:uuid:56970e95-67c3-4d3b-bf07-08eb016c252d",
+          "through": {
+            "entry_id": "urn:uuid:2352ea22-4405-4cb8-bdb1-bef8274186e3",
+            "sequence": "0",
+            "json_sha256": "81c14aea09586c21db42c764b1461f3bbcd6dfa62962bb4a4f4c90e4f24ec72b"
+          },
+          "prefix_sha256": "a063e8fb0c728ccff1c2053e87ecac488fb136b930612c858ca8f95315bc152a",
+          "prefix_bytes": "4077"
+        }
+      ],
+      "all_original_readers_and_storage_received": true
+    },
+    {
+      "case": "distinct-prefixes",
+      "foreign_reference_count": 4,
+      "common_bytes": 8866,
+      "common_sha256": "4d1a50f932593d24a20a1fd6f0d829ec354d9a1fcca372b1533811a3472b4af3",
+      "root_bytes": 4077,
+      "root_sha256": "e3648e8c685914bff6c49a3f2bebd3f259a298b79b4d790a404b758a630de5a0",
+      "shared_reads": [
+        {
+          "end": 5380,
+          "bytes": 5380
+        },
+        {
+          "end": 6542,
+          "bytes": 6542
+        },
+        {
+          "end": 7704,
+          "bytes": 7704
+        },
+        {
+          "end": 8866,
+          "bytes": 8866
+        }
+      ],
+      "shared_returned_bytes": 28492,
+      "snapshots": [
+        {
+          "journal_id": "urn:uuid:e88025df-3ba3-47e3-ba53-416c1cc79d8b",
+          "through": {
+            "entry_id": "urn:uuid:37032993-b99c-4249-af5b-0a632052b1a1",
+            "sequence": "0",
+            "json_sha256": "64b1e0f5f155825c8db6d509edb4edd619067c2260f69777c32fcd7f84813327"
+          },
+          "prefix_sha256": "cc763b669b760ea2ead033e131de1230c16badaebc647d2cc1b5a55e8e7766a7",
+          "prefix_bytes": "5380"
+        },
+        {
+          "journal_id": "urn:uuid:e88025df-3ba3-47e3-ba53-416c1cc79d8b",
+          "through": {
+            "entry_id": "urn:uuid:60132e48-05fe-4597-b68c-53ab6413d77a",
+            "sequence": "2",
+            "json_sha256": "2997249303836228aa28cad903c7b4ef673c9cc8b9a4a085215adeddc4e71a4b"
+          },
+          "prefix_sha256": "c5c3a6d6d0a1111fdd27af8e2294f99ae33cc00cdfb5055707af56c60d9d7fba",
+          "prefix_bytes": "7704"
+        },
+        {
+          "journal_id": "urn:uuid:e88025df-3ba3-47e3-ba53-416c1cc79d8b",
+          "through": {
+            "entry_id": "urn:uuid:ef59d382-e093-41a5-a7ce-92e66eed2e3c",
+            "sequence": "3",
+            "json_sha256": "6c32f7f820575670f4e7d6e334161e67fad76ed752d1fb9cd175ff12516317ac"
+          },
+          "prefix_sha256": "4d1a50f932593d24a20a1fd6f0d829ec354d9a1fcca372b1533811a3472b4af3",
+          "prefix_bytes": "8866"
+        },
+        {
+          "journal_id": "urn:uuid:4e7a6ca4-dd50-4e83-a905-a25dccb5fdfa",
+          "through": {
+            "entry_id": "urn:uuid:946d59b2-bf16-4aee-b0fe-70e5516edce6",
+            "sequence": "0",
+            "json_sha256": "cf197a095cf2f4667f52f5826c19b022ad09faad649818295baf0b33d6ddacae"
+          },
+          "prefix_sha256": "e3648e8c685914bff6c49a3f2bebd3f259a298b79b4d790a404b758a630de5a0",
+          "prefix_bytes": "4077"
+        },
+        {
+          "journal_id": "urn:uuid:e88025df-3ba3-47e3-ba53-416c1cc79d8b",
+          "through": {
+            "entry_id": "urn:uuid:07715d9d-6402-428d-b732-e67c4ac53116",
+            "sequence": "1",
+            "json_sha256": "d1e828988e9ad0f3dd8040460488cca2ffb87b701bb7dc9248bd5f0fb7a45a48"
+          },
+          "prefix_sha256": "18504e570fccd98f3c35c8c8b5f6b2419724b0570c1c444a158a1c1c9750e82b",
+          "prefix_bytes": "6542"
+        }
+      ],
+      "all_original_readers_and_storage_received": true
+    }
+  ],
+  "intrusive_elapsed_seconds": 11.705631616000119
+}

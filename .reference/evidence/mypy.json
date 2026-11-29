@@ -1,0 +1,25 @@
+{
+  "command": [
+    "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python",
+    "-m",
+    "mypy",
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py",
+    "riverhog/src/riverhog_core/services/collection_uploads.py",
+    "riverhog/src/riverhog_core/services/upload_terminal_reference.py"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 22.010896659999844,
+  "source_sha256_before": {
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca",
+    "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662",
+    "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7"
+  },
+  "source_sha256_after": {
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca",
+    "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662",
+    "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7"
+  }
+}

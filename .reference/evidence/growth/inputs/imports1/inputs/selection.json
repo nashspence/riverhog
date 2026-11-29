@@ -1,0 +1,40 @@
+{
+  "ancestors": [
+    {
+      "journal_id": "urn:uuid:ea154ba8-3555-4e7b-ab2f-4ff15c96eedd",
+      "through": {
+        "entry_id": "urn:uuid:ddc66dc6-b4f0-46d9-9bd2-09c117e251d7",
+        "sequence": "0",
+        "json_sha256": "d7efe0e269663212c16b516cc1d83474d8f0bd08ea4e531656e3514127684854"
+      },
+      "prefix_sha256": "820aea7f44e3f958b452f2182af8498d440463414ac5367a06d9afd6b9fbdd99",
+      "prefix_bytes": "5375"
+    }
+  ],
+  "roots": [
+    {
+      "journal_id": "urn:uuid:1004cf00-e7e7-4efc-b930-5903054e4f52",
+      "through": {
+        "entry_id": "urn:uuid:6c623a58-d043-4688-a572-3985d5fc0e91",
+        "sequence": "0",
+        "json_sha256": "685abb32dcca2ccc4a9080d9afebec358c8af31ad622ea76a782d0510748f321"
+      },
+      "prefix_sha256": "a8bcfcd5429944100d49738d4dabed3cc2dbb54fe2f026b634f18c7eb33f2a83",
+      "prefix_bytes": "1835"
+    }
+  ],
+  "references": [
+    {
+      "scope": "external",
+      "journal_id": "urn:uuid:ea154ba8-3555-4e7b-ab2f-4ff15c96eedd",
+      "entry": {
+        "entry_id": "urn:uuid:ddc66dc6-b4f0-46d9-9bd2-09c117e251d7",
+        "json_sha256": "d7efe0e269663212c16b516cc1d83474d8f0bd08ea4e531656e3514127684854",
+        "sequence": "0"
+      },
+      "assertion_id": "urn:uuid:a5f9b321-87f9-4a1b-ac52-507d911481f8",
+      "object_id": "urn:uuid:05e1c3a3-c897-416e-8e80-2621972e7b6a",
+      "object_type": "state"
+    }
+  ]
+}

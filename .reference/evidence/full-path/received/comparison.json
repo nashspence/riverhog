@@ -1,0 +1,245 @@
+{
+  "baseline_observer_erratum": {
+    "affected": "baseline-f2 recorded the later on-disk working observer hash during imports; product hashes were stable and executing observer remains archived",
+    "executing_observer_sha256": "69d0ab8d6b17314f97bf36a5d693a9bc7a26bb064ccc091eef44dda6b63136ce",
+    "executing_version": "full_path_probe_received_v1.py"
+  },
+  "initial_receiving_failure": "../baseline-f1.json; retained failed verdict/workspace; full verification passed but one completed physical slot remained after close",
+  "observations": [
+    {
+      "actual_stored_reads": {
+        "bytes": 144435,
+        "calls": 46,
+        "distinct_objects": 17
+      },
+      "catalog_snapshots": 3,
+      "cleanup_confirmed": true,
+      "label": "baseline",
+      "members": 1,
+      "observer_sha256": "69d0ab8d6b17314f97bf36a5d693a9bc7a26bb064ccc091eef44dda6b63136ce",
+      "original_completions_at_extra_boundary": "not instrumented by v1; no slots before/after",
+      "other_publication_reference": {
+        "bytes": 11330,
+        "calls": 1
+      },
+      "other_publication_summary": {
+        "bytes": 121752,
+        "calls": 13
+      },
+      "other_publication_upload": {
+        "bytes": 144412,
+        "calls": 15
+      },
+      "payload_bytes": 65536,
+      "physical_journal_bytes": 15284,
+      "publication_seconds_diagnostic": 50.18626464399995,
+      "scrypt_calls": 17,
+      "source_hashes_match_declared_candidate": null,
+      "success": true,
+      "terminal_reference": {
+        "bytes": 11330,
+        "calls": 1
+      },
+      "terminal_summary": {
+        "bytes": 24909,
+        "calls": 3
+      },
+      "terminal_upload": {
+        "bytes": 51523,
+        "calls": 6
+      },
+      "verification_reference": {
+        "bytes": 33990,
+        "calls": 3
+      },
+      "verification_seconds_diagnostic": 4.15858467399994,
+      "verification_summary": {
+        "bytes": 93965,
+        "calls": 12
+      },
+      "verified_ciphertext_objects": 17,
+      "workspace_removed_after_child_received": true
+    },
+    {
+      "actual_stored_reads": {
+        "bytes": 269003,
+        "calls": 64,
+        "distinct_objects": 24
+      },
+      "catalog_snapshots": 5,
+      "cleanup_confirmed": true,
+      "label": "baseline",
+      "members": 2,
+      "observer_sha256": "c5806cf90ab917a3034dd6c10ae34aaf7324ebf561853ea9131ff1e635e27a69",
+      "original_completions_at_extra_boundary": "not instrumented by v1; no slots before/after",
+      "other_publication_reference": {
+        "bytes": 45320,
+        "calls": 4
+      },
+      "other_publication_summary": {
+        "bytes": 298954,
+        "calls": 30
+      },
+      "other_publication_upload": {
+        "bytes": 366934,
+        "calls": 36
+      },
+      "payload_bytes": 131072,
+      "physical_journal_bytes": 29439,
+      "publication_seconds_diagnostic": 79.74213014499992,
+      "scrypt_calls": 24,
+      "source_hashes_match_declared_candidate": null,
+      "success": true,
+      "terminal_reference": {
+        "bytes": 22660,
+        "calls": 2
+      },
+      "terminal_summary": {
+        "bytes": 48689,
+        "calls": 5
+      },
+      "terminal_upload": {
+        "bytes": 100788,
+        "calls": 10
+      },
+      "verification_reference": {
+        "bytes": 113300,
+        "calls": 10
+      },
+      "verification_seconds_diagnostic": 12.77032919599992,
+      "verification_summary": {
+        "bytes": 286401,
+        "calls": 31
+      },
+      "verified_ciphertext_objects": 24,
+      "workspace_removed_after_child_received": true
+    },
+    {
+      "actual_stored_reads": {
+        "bytes": 144435,
+        "calls": 46,
+        "distinct_objects": 17
+      },
+      "catalog_snapshots": 3,
+      "cleanup_confirmed": true,
+      "label": "candidate",
+      "members": 1,
+      "observer_sha256": "ddf6de3d02ded0c9a2855b5426a8a9668e6e5182858fbdccd1311869a9282d5a",
+      "original_completions_at_extra_boundary": [],
+      "other_publication_reference": {
+        "bytes": 11330,
+        "calls": 1
+      },
+      "other_publication_summary": {
+        "bytes": 121752,
+        "calls": 13
+      },
+      "other_publication_upload": {
+        "bytes": 144412,
+        "calls": 15
+      },
+      "payload_bytes": 65536,
+      "physical_journal_bytes": 15284,
+      "publication_seconds_diagnostic": 50.9346834229998,
+      "scrypt_calls": 17,
+      "source_hashes_match_declared_candidate": true,
+      "success": true,
+      "terminal_reference": {
+        "bytes": 0,
+        "calls": 0
+      },
+      "terminal_summary": {
+        "bytes": 24909,
+        "calls": 3
+      },
+      "terminal_upload": {
+        "bytes": 40193,
+        "calls": 5
+      },
+      "verification_reference": {
+        "bytes": 33990,
+        "calls": 3
+      },
+      "verification_seconds_diagnostic": 5.017369855999959,
+      "verification_summary": {
+        "bytes": 93965,
+        "calls": 12
+      },
+      "verified_ciphertext_objects": 17,
+      "workspace_removed_after_child_received": true
+    },
+    {
+      "actual_stored_reads": {
+        "bytes": 269003,
+        "calls": 64,
+        "distinct_objects": 24
+      },
+      "catalog_snapshots": 5,
+      "cleanup_confirmed": true,
+      "label": "candidate",
+      "members": 2,
+      "observer_sha256": "ddf6de3d02ded0c9a2855b5426a8a9668e6e5182858fbdccd1311869a9282d5a",
+      "original_completions_at_extra_boundary": [
+        {
+          "original_slot": {
+            "future_id": 140454664761376,
+            "identity_id": 140455088730032,
+            "key": "PhysicalExecutionKey(collection_id=1, scope_sha256='2418e52d83211e87bd2d114e021a2021848c5ba6d4d6ece40dd22fb80c319c3d')",
+            "owner_id": 140454938314032,
+            "slot_id": 140454676436672,
+            "worker_id": 140454664754176
+          },
+          "received_completion": {
+            "future_id": 140454664761376,
+            "identity_id": 140455088730032,
+            "key": "PhysicalExecutionKey(collection_id=1, scope_sha256='2418e52d83211e87bd2d114e021a2021848c5ba6d4d6ece40dd22fb80c319c3d')",
+            "owner_id": 140454938314032
+          },
+          "same_original": true
+        }
+      ],
+      "other_publication_reference": {
+        "bytes": 45320,
+        "calls": 4
+      },
+      "other_publication_summary": {
+        "bytes": 298954,
+        "calls": 30
+      },
+      "other_publication_upload": {
+        "bytes": 366934,
+        "calls": 36
+      },
+      "payload_bytes": 131072,
+      "physical_journal_bytes": 29439,
+      "publication_seconds_diagnostic": 78.09533498199994,
+      "scrypt_calls": 24,
+      "source_hashes_match_declared_candidate": true,
+      "success": true,
+      "terminal_reference": {
+        "bytes": 0,
+        "calls": 0
+      },
+      "terminal_summary": {
+        "bytes": 48689,
+        "calls": 5
+      },
+      "terminal_upload": {
+        "bytes": 78128,
+        "calls": 8
+      },
+      "verification_reference": {
+        "bytes": 113300,
+        "calls": 10
+      },
+      "verification_seconds_diagnostic": 10.199665264000032,
+      "verification_summary": {
+        "bytes": 286401,
+        "calls": 31
+      },
+      "verified_ciphertext_objects": 24,
+      "workspace_removed_after_child_received": true
+    }
+  ],
+  "scope": "bounded KDF1 SQLite TestClient encrypted-in-memory correctness/count observations; no production timing/growth qualification"
+}

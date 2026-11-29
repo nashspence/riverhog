@@ -1,0 +1,32 @@
+[
+  {
+    "label": "initial-baseline",
+    "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python /workspace/scratch/f496214196e9/continuation-context/path/full_path_probe.py --repo /workspace/scratch/f496214196e9/riverhog-baseline --label baseline --output /workspace/scratch/f496214196e9/continuation-context/path/evidence",
+    "cwd": "/workspace/scratch/f496214196e9",
+    "shell": "/bin/bash",
+    "login": false,
+    "archived_executing_observer": "experiments/full_path_probe_initial_unreceived.py",
+    "executing_observer_sha256": "440b43dca5c8da0dc91a30c96961f9e0f1283d43166d932f165448ae8f5e5ffa",
+    "outcome": "failed receiving after F1; F2 not run"
+  },
+  {
+    "label": "corrected-baseline",
+    "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python /workspace/scratch/f496214196e9/continuation-context/path/full_path_probe.py --repo /workspace/scratch/f496214196e9/riverhog-baseline --label baseline --output /workspace/scratch/f496214196e9/continuation-context/path/evidence/received",
+    "cwd": "/workspace/scratch/f496214196e9",
+    "shell": "/bin/bash",
+    "login": false,
+    "archived_executing_observer": "experiments/full_path_probe_received_v1.py",
+    "executing_observer_sha256": "69d0ab8d6b17314f97bf36a5d693a9bc7a26bb064ccc091eef44dda6b63136ce",
+    "outcome": "F1 and F2 passed; F2 observer-hash erratum retained"
+  },
+  {
+    "label": "final-candidate",
+    "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python /workspace/scratch/f496214196e9/continuation-context/path/full_path_probe.py --repo /workspace/scratch/f496214196e9/riverhog --label candidate --output /workspace/scratch/f496214196e9/continuation-context/path/evidence/received",
+    "cwd": "/workspace/scratch/f496214196e9",
+    "shell": "/bin/bash",
+    "login": false,
+    "archived_executing_observer": "experiments/full_path_probe.py",
+    "executing_observer_sha256": "ddf6de3d02ded0c9a2855b5426a8a9668e6e5182858fbdccd1311869a9282d5a",
+    "outcome": "F1 and F2 passed; frozen observer and production manifest stable"
+  }
+]

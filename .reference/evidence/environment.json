@@ -1,0 +1,18 @@
+{
+  "base_repository": "nashspence/riverhog",
+  "base_ref": "refs/pull/1011/head",
+  "base_commit": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+  "toolchain": {
+    "python": "Python 3.12.3",
+    "uv": "0.11.24",
+    "lock_sha256": "16b64145aa11bfbd6d2076a7a5adc783ed7d2e000237f9c31e9977ef48815f24",
+    "installation": "CC=gcc CXX=g++ uv 0.11.24 sync --frozen --all-packages --group dev using CPython3.12.3; no lock/source changes"
+  },
+  "host": {
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "cpu_count": 9,
+    "cpu_affinity": 9,
+    "filesystems": "Filesystem     Type  1K-blocks    Used Available Use% Mounted on\ntmpfs          tmpfs   5103232   20648   5082584   1% /tmp\n/dev/vdb       ext4   20466256 6525300  12875996  34% /workspace"
+  },
+  "scope": "Operation-count/correctness research, not an admitted performance profile. Exact per-experiment storage, KDF and transport conditions are recorded with results. Existing normal-security PostgreSQL/filesystem observations are cited separately."
+}

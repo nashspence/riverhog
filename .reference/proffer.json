@@ -1,0 +1,214 @@
+{
+  "kind": "handoff",
+  "issue": "https://github.com/nashspence/riverhog/issues/991",
+  "purpose": "Evaluate one faithful in-place terminal documentary-reference growth correction on the complete maintained publication path, with explicit current-authority limits, original receiving, residual catalog/prefix growth and a finite next owner-grant decision.",
+  "producer": [
+    "OpenAI ChatGPT; exposed model GPT-6 Astra Pro; multi-agent repository research and review"
+  ],
+  "requester": "Riverhog integration agent via nashspence issue comment 7248134301; nashspence requested publication and reply in ChatGPT.",
+  "first_step": "At 3597c8a apply proposed/terminal-reference.patch and run the focused owner reproduction in VALIDATION.md; review the same-transaction raw-admitted corpus reference port, exact complete endpoint/current source-job fences and original-actor interruption/receiving before considering integration.",
+  "source": {
+    "repository": "nashspence/riverhog",
+    "base": {
+      "ref": "refs/pull/1011/head",
+      "commit": "3597c8a11162cfd8b737b5d8817333ec114b8fa7"
+    },
+    "work_state": "patches",
+    "later_inspected": {
+      "ref": "main",
+      "commit": "b575d19237bbba853e12748dbe13b977f09d1cb5"
+    }
+  },
+  "artifacts": [
+    ".reference/HANDOFF.md",
+    ".reference/DESIGN.md",
+    ".reference/EVIDENCE.md",
+    ".reference/VALIDATION.md",
+    ".reference/proposed/terminal-reference.patch",
+    ".reference/evidence/source-identity.json",
+    ".reference/FULL-PATH.md",
+    ".reference/CATALOG-RESIDUAL.md",
+    ".reference/AUTHORITY-NOTES.md",
+    ".reference/AUTHORITY-REVIEW.md",
+    ".reference/FORMAT-ACCOUNT.md",
+    ".reference/experiments",
+    ".reference/evidence"
+  ],
+  "checks": [
+    {
+      "command": ".venv/bin/python /workspace/scratch/f496214196e9/growth_focused_tests.py -q -o junit_family=legacy packages/riverhog-provenance/tests/test_corpus_reference_anchor.py packages/riverhog-provenance/tests/test_history_reference_resolver.py packages/riverhog-provenance/tests/test_corpus_source_endpoint.py packages/riverhog-provenance/tests/test_history.py packages/riverhog-provenance/tests/test_history_snapshot_admission.py -k 'not journals_larger_than_history_validation_cache_remain_accepted' --junitxml=/workspace/scratch/f496214196e9/growth-package-qualified-tests.xml",
+      "result": "passed",
+      "source": {
+        "kind": "worktree",
+        "details": "Base 3597c8a11162cfd8b737b5d8817333ec114b8fa7 plus proposed/terminal-reference.patch; applied tree 5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43. Four executed production hashes match evidence/growth/production-manifest.json. Per-test fixture revisions and failed attempts are retained in VALIDATION.md; this is not a complete final-tree CI qualification."
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "53 passed,1 deselected; package cases on stable final production. See evidence/growth/tests/growth-package-qualified-tests.log."
+    },
+    {
+      "command": ".venv/bin/python /workspace/scratch/f496214196e9/growth_focused_tests.py -q -o junit_family=legacy tests/unit/test_upload_terminal_reference.py --junitxml=/workspace/scratch/f496214196e9/growth-service-complete-tests.xml",
+      "result": "failed",
+      "source": {
+        "kind": "worktree",
+        "details": "Base 3597c8a11162cfd8b737b5d8817333ec114b8fa7 plus proposed/terminal-reference.patch; applied tree 5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43. Four executed production hashes match evidence/growth/production-manifest.json. Per-test fixture revisions and failed attempts are retained in VALIDATION.md; this is not a complete final-tree CI qualification."
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "4 passed,1 failed: test incorrectly expected the pending original finalizer to disappear after transaction failure. Failed verdict retained. See evidence/growth/tests/growth-service-complete-tests.log."
+    },
+    {
+      "command": ".venv/bin/python /workspace/scratch/f496214196e9/growth_focused_tests.py -q -o junit_family=legacy tests/unit/test_upload_terminal_reference.py::test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources --junitxml=/workspace/scratch/f496214196e9/growth-receiving-final-tests.xml",
+      "result": "passed",
+      "source": {
+        "kind": "worktree",
+        "details": "Base 3597c8a11162cfd8b737b5d8817333ec114b8fa7 plus proposed/terminal-reference.patch; applied tree 5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43. Four executed production hashes match evidence/growth/production-manifest.json. Per-test fixture revisions and failed attempts are retained in VALIDATION.md; this is not a complete final-tree CI qualification."
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "1 passed: corrected test retains same original finalizer/preimage through cold corruption, interruption, raw retry and final receiving. See evidence/growth/tests/growth-receiving-final-tests.log."
+    },
+    {
+      "command": ".venv/bin/python growth_probe.py --output growth-baseline --cases base roots4 bytes4k roots4_bytes4k entries4 roots4_entries4 refs4 members2 ancestry2 imports1 imports4",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "3597c8a11162cfd8b737b5d8817333ec114b8fa7"
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "11 actual terminal-owner cases; exact executing runner archived as experiments/growth_probe_baseline.py; full original command in raw provenance."
+    },
+    {
+      "command": ".venv/bin/python growth_probe.py --output growth-candidate --reuse-inputs growth-baseline --cases base roots4 bytes4k roots4_bytes4k entries4 roots4_entries4 refs4 members2 ancestry2 imports1 imports4",
+      "result": "passed",
+      "source": {
+        "kind": "worktree",
+        "details": "Pre-guard intermediate proposal; production manifest reconstructed after execution, not runtime-captured. See evidence/growth/candidate/source-window.json and history-matrix-source.py. Exact runner SHA is recorded; not final-tree qualification."
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "11 cases; contested common/root files byte-identical; generated primary/import fixtures geometry-matched; Native advances unchanged. Final-source fanout tested separately."
+    },
+    {
+      "command": "PYTHONPATH=. .venv/bin/python prepared_cache_counterexample.py --output prepared-cache-evidence.json",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "3597c8a11162cfd8b737b5d8817333ec114b8fa7"
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "Eight-arm rejected-alternative witness: four faults lose immediate rejection with unsafe cached-positive test-process patch; no terminal acceptance claim."
+    },
+    {
+      "command": "PYTHONPATH=. .venv/bin/python catalog_residual_probe.py --directory catalog-residual-corrected",
+      "result": "passed",
+      "source": {
+        "kind": "worktree",
+        "details": "Development worktree at base 3597c8a11162cfd8b737b5d8817333ec114b8fa7. Exact catalog owner, catalog corpus and generic summary_at bodies independently match base; see evidence/catalog-residual-checks.json. Not final-tree qualification."
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "Two actual catalog-index cases; synthetic maintained catalog header, no collection publication. First wrong-observer assertion failure preserved."
+    },
+    {
+      "command": ".venv/bin/python growth_distinct_prefix_probe.py",
+      "result": "passed",
+      "source": {
+        "kind": "worktree",
+        "details": "Base 3597c8a11162cfd8b737b5d8817333ec114b8fa7 plus proposed/terminal-reference.patch; applied tree 5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43. Four executed production hashes match evidence/growth/production-manifest.json. Per-test fixture revisions and failed attempts are retained in VALIDATION.md; this is not a complete final-tree CI qualification."
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "Two final-source public snapshot mechanism cases; fixed authenticated local inputs and current admitted corpus resolver. Not publication."
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python /workspace/scratch/f496214196e9/continuation-context/path/full_path_probe.py --repo /workspace/scratch/f496214196e9/riverhog-baseline --label baseline --output /workspace/scratch/f496214196e9/continuation-context/path/evidence/received",
+      "result": "passed",
+      "source": {
+        "kind": "commit",
+        "id": "3597c8a11162cfd8b737b5d8817333ec114b8fa7"
+      },
+      "environment": "CPython3.12.3; producer plus HTTP TestClient,SQLite,encrypted in-memory store,KDF1; one full verification per case. Baseline source is exact base 3597c8a11162cfd8b737b5d8817333ec114b8fa7.",
+      "notes": "F1 and F2 passed; F2 observer-hash erratum retained. Original complete output/catalog/history verification and receiving; see evidence/full-path/commands.json and raw results."
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python /workspace/scratch/f496214196e9/continuation-context/path/full_path_probe.py --repo /workspace/scratch/f496214196e9/riverhog --label candidate --output /workspace/scratch/f496214196e9/continuation-context/path/evidence/received",
+      "result": "passed",
+      "source": {
+        "kind": "worktree",
+        "details": "Base 3597c8a11162cfd8b737b5d8817333ec114b8fa7 plus proposed/terminal-reference.patch; applied tree 5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43. Four executed production hashes match evidence/growth/production-manifest.json. Per-test fixture revisions and failed attempts are retained in VALIDATION.md; this is not a complete final-tree CI qualification."
+      },
+      "environment": "CPython3.12.3; producer plus HTTP TestClient,SQLite,encrypted in-memory store,KDF1; one full verification per case. Baseline source is exact base 3597c8a11162cfd8b737b5d8817333ec114b8fa7.",
+      "notes": "F1 and F2 passed; frozen observer and production manifest stable. Original complete output/catalog/history verification and receiving; see evidence/full-path/commands.json and raw results."
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python /workspace/scratch/f496214196e9/continuation-context/path/full_path_probe.py --repo /workspace/scratch/f496214196e9/riverhog-baseline --label baseline --output /workspace/scratch/f496214196e9/continuation-context/path/evidence",
+      "result": "failed",
+      "source": {
+        "kind": "commit",
+        "id": "3597c8a11162cfd8b737b5d8817333ec114b8fa7"
+      },
+      "environment": "CPython3.12.3; SQLite,TestClient,encrypted in-memory store,KDF1.",
+      "notes": "Full verification passed but one completed physical slot remained after close. Failed/incomplete receiving; original raw result and observer preserved."
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python -m mypy packages/riverhog-provenance/src/riverhog_provenance/corpus.py packages/riverhog-provenance/src/riverhog_provenance/history.py riverhog/src/riverhog_core/services/collection_uploads.py riverhog/src/riverhog_core/services/upload_terminal_reference.py",
+      "result": "passed",
+      "source": {
+        "kind": "worktree",
+        "details": "Base 3597c8a11162cfd8b737b5d8817333ec114b8fa7 plus proposed/terminal-reference.patch; applied tree 5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43. Four executed production hashes match evidence/growth/production-manifest.json. Per-test fixture revisions and failed attempts are retained in VALIDATION.md; this is not a complete final-tree CI qualification."
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "Recorded before/after four production hashes and elapsed time; see evidence/mypy.json."
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python -m pytest -q tests/unit/test_workspace_boundaries.py::test_every_implementation_project_and_module_has_exactly_one_owner tests/unit/test_workspace_boundaries.py::test_shared_packages_do_not_import_implementation_projects",
+      "result": "passed",
+      "source": {
+        "kind": "worktree",
+        "details": "Base 3597c8a11162cfd8b737b5d8817333ec114b8fa7 plus proposed/terminal-reference.patch; applied tree 5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43. Four executed production hashes match evidence/growth/production-manifest.json. Per-test fixture revisions and failed attempts are retained in VALIDATION.md; this is not a complete final-tree CI qualification."
+      },
+      "environment": "CPython3.12.3; unchanged frozen uv.lock; Linux; SQLite and maintained KDF1 fixtures where encryption is exercised. Numeric evaluation uses the existing qualification_numeric policy, not a production performance profile.",
+      "notes": "Recorded before/after four production hashes and elapsed time; see evidence/ownership.json."
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/ruff check packages/riverhog-provenance/src/riverhog_provenance/corpus.py packages/riverhog-provenance/src/riverhog_provenance/history.py riverhog/src/riverhog_core/services/collection_uploads.py riverhog/src/riverhog_core/services/upload_terminal_reference.py packages/riverhog-provenance/tests/test_corpus_reference_anchor.py packages/riverhog-provenance/tests/test_history_reference_resolver.py tests/unit/test_imported_history_finalization.py tests/unit/test_upload_terminal_reference.py",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43"
+      },
+      "environment": "Locked Ruff in CPython3.12.3 environment",
+      "notes": "Eight changed source/test files; no post-check modifications."
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/ruff format --check packages/riverhog-provenance/src/riverhog_provenance/corpus.py packages/riverhog-provenance/src/riverhog_provenance/history.py riverhog/src/riverhog_core/services/collection_uploads.py riverhog/src/riverhog_core/services/upload_terminal_reference.py packages/riverhog-provenance/tests/test_corpus_reference_anchor.py packages/riverhog-provenance/tests/test_history_reference_resolver.py tests/unit/test_imported_history_finalization.py tests/unit/test_upload_terminal_reference.py",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43"
+      },
+      "environment": "Locked Ruff in CPython3.12.3 environment",
+      "notes": "Eight changed source/test files; no post-check modifications."
+    },
+    {
+      "command": "git read-tree 3597c8a11162cfd8b737b5d8817333ec114b8fa7; git apply --cached --check proposed/terminal-reference.patch; git apply --cached proposed/terminal-reference.patch; git write-tree",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43"
+      },
+      "environment": "Fresh temporary Git index at the exact base; shared local Git object store",
+      "notes": "Reproduced the exact applied tree; product paths in the reference itself remain at base."
+    },
+    {
+      "command": "Complete required CI/merge checkout and admitted normal-security production budget qualification",
+      "result": "not-run",
+      "reason": "Non-authoritative finite reference request; no admitted current profile/resources, PostgreSQL/Docker runtime or complete integration checkout qualification here. No whole-path growth or performance pass claimed; PR1011 qualification independent."
+    }
+  ],
+  "limitations": [
+    "One terminal documentary-discovery byte term corrected; catalog fanout, distinct-prefix Native work, import reachability/cycles and structure-page costs remain unresolved.",
+    "Metadata point reuse relies on supported sealed-source immutability within the same owned raw-populated terminal transaction; not an independent fence against arbitrary post-pass direct SQL payload mutation.",
+    "Candidate matrix uses a pre-guard proposal with a reconstructed production manifest, not runtime-attested final-source identity. Final focused and F1/F2 checks separately capture stable final production hashes.",
+    "Common/root matrix bytes match exactly; generated primary/import and full-path fixtures match geometry rather than complete bytes.",
+    "58 distinct focused passes across retained logs; no single all-green service-file invocation. Earlier fixture/observer failures and baseline full-path receiving failure remain failed; baseline F2 observer-hash erratum remains explicit.",
+    "New full-path observations use KDF1, SQLite, TestClient and encrypted in-memory storage; no normal-security causal speedup, slope, floor, installed offline recovery or production budget pass.",
+    "No complete CI, merge-checkout or current approved performance-profile/resource admission. Acceptance unqualified. Required live state, normal encryption and original receiving stay core.",
+    "No blanket supersession of older references and no hold on PR #1011 qualification. Owning issue and normal integration rail retain authority."
+  ]
+}

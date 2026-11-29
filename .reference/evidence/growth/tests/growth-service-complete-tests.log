@@ -1,0 +1,33 @@
+{"runner_sha256": "c4b33e256e5f3447eee03e0233e7acc7dc9d0607fb370041964472d40bee087f", "source_before": {"packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b", "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca", "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662", "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7"}, "numeric_policy": {"profile": "qualification", "max_work": "907920445364", "max_integer_bits": "84", "reader_sha256": "4f08bc6148007c7194b2451cdd885b04ada30806b6ee1f6c5e6d29433885720a"}, "arguments": ["-q", "-o", "junit_family=legacy", "tests/unit/test_upload_terminal_reference.py", "--junitxml=/workspace/scratch/f496214196e9/growth-service-complete-tests.xml"]}
+....F                                                                    [100%]
+=================================== FAILURES ===================================
+_ test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources _
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-8/test_terminal_reference_cold_c0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f2c198d8cb0>
+
+    def test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources(
+        tmp_path, monkeypatch
+    ):
+        with _staged_references(tmp_path, monkeypatch, padding=128) as case:
+            _prepare_terminal(case)
+            identity = case.shared_anchor.journal_id
+            with session_scope(case.factory) as session:
+                chunk = session.get(Chunk, (case.collection_id, identity, 0))
+                original_bytes = bytes(chunk.content)
+                changed = original_bytes.replace(b"x" * 128, b"y" + b"x" * 127, 1)
+                assert changed != original_bytes
+                chunk.content = changed
+            with _observe_terminal(case, monkeypatch) as observed:
+                owner = _owner(case)
+                with pytest.raises(ProvenanceValidationError):
+                    owner.advance()
+>               assert not owner.has_pending and not owner.result_resources.pending
+E               assert (not True)
+E                +  where True = <riverhog_core.services.archive_catalog_finalizer.ArchiveCatalogFinalizer object at 0x7f2c18cdf920>.has_pending
+
+tests/unit/test_upload_terminal_reference.py:334: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_upload_terminal_reference.py::test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources
+1 failed, 4 passed in 99.79s (0:01:39)
+{"pytest_exit": 1, "elapsed_seconds": 101.12790856800007, "source_after": {"packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b", "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca", "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662", "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7"}, "source_stable": true}

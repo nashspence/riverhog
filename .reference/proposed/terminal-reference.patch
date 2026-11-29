@@ -1,0 +1,1177 @@
+diff --git a/packages/riverhog-provenance/src/riverhog_provenance/corpus.py b/packages/riverhog-provenance/src/riverhog_provenance/corpus.py
+index a4a866bc..1d0f3603 100644
+--- a/packages/riverhog-provenance/src/riverhog_provenance/corpus.py
++++ b/packages/riverhog-provenance/src/riverhog_provenance/corpus.py
+@@ -25,7 +25,11 @@ from riverhog_growth_contracts import (
+     Unit,
+     declare_growth,
+ )
+-from riverhog_provenance_contracts import canonical_document, require_canonical_uuid_urn
++from riverhog_provenance_contracts import (
++    ExternalReference,
++    canonical_document,
++    require_canonical_uuid_urn,
++)
+ 
+ from ._corpus_order import CorpusOrderProgress, _CorpusOrder
+ from .common import fingerprint
+@@ -605,6 +609,115 @@ def _source_endpoint_declaration() -> Declaration:
+     )
+ 
+ 
++def _reference_anchor_declaration() -> Declaration:
++    def count(value: int) -> Expression:
++        return Expression("constant", value=value, unit=COUNT)
++
++    def dimension(name: str) -> Expression:
++        return Expression("dimension", name=name)
++
++    return Declaration(
++        id="riverhog-provenance.corpus-reference-anchor.growth/v1",
++        authority="riverhog-provenance",
++        subjects=("riverhog_provenance.corpus.CanonicalCorpusValidator.reference_anchor",),
++        scope="admitted-documentary-reference-original-prefix-point-selection",
++        starts_at="receive one exact external assertion address in the admitted source index",
++        ends_at="return its original prefix anchor after receiving the point-read cursor",
++        dimensions=(
++            Dimension("assertions", COUNT, "All original indexed corpus assertions."),
++            Dimension("frames", COUNT, "All original indexed corpus entry headers."),
++            Dimension("reference_octets", OCTETS, "Complete canonical external reference bytes."),
++            Dimension("anchor_octets", OCTETS, "Complete returned exact prefix anchor bytes."),
++        ),
++        bounds=(
++            Bound("sql_statements", COUNT, "equal", count(1), "One joined primary-key lookup."),
++            Bound("returned_rows", COUNT, "upper", count(1), "One original source entry or none."),
++            Bound(
++                "closed_cursors",
++                COUNT,
++                "equal",
++                count(1),
++                "Receive the point cursor before return.",
++            ),
++            Bound(
++                "returned_metadata_octets",
++                OCTETS,
++                "upper",
++                dimension("anchor_octets"),
++                "Only equality, prefix digest and byte count are returned.",
++            ),
++            Bound(
++                "parameter_octets",
++                OCTETS,
++                "upper",
++                dimension("reference_octets"),
++                "Full original entry, object/type, journal and assertion keys.",
++            ),
++            Bound("source_frame_reads", COUNT, "equal", count(0), "No original frame loads."),
++            Bound(
++                "source_payload_octets",
++                OCTETS,
++                "equal",
++                Expression("constant", value=0, unit=OCTETS),
++                "No journal or assertion payload is read or rehashed.",
++            ),
++            Bound(
++                "sqlite_vm_instructions",
++                COUNT,
++                "upper",
++                Expression(
++                    "sum",
++                    terms=(
++                        count(512),
++                        Expression(
++                            "product",
++                            terms=(
++                                count(128),
++                                Expression(
++                                    "sum",
++                                    terms=(
++                                        Expression(
++                                            "log2_ceil",
++                                            terms=(
++                                                Expression(
++                                                    "sum", terms=(count(2), dimension("assertions"))
++                                                ),
++                                            ),
++                                        ),
++                                        Expression(
++                                            "log2_ceil",
++                                            terms=(
++                                                Expression(
++                                                    "sum", terms=(count(2), dimension("frames"))
++                                                ),
++                                            ),
++                                        ),
++                                    ),
++                                ),
++                            ),
++                        ),
++                    ),
++                ),
++                "Two exact indexed seeks; no journal or assertion population scan.",
++            ),
++        ),
++        conditions=(
++            "Independent Native validation precedes source indexing.",
++            "The caller separately admits the exact current complete source endpoint.",
++        ),
++        invariants=(
++            "Journal, original entry, sequence, hash, assertion, object and type all agree.",
++            "A retired documentary assertion remains addressable at its original entry.",
++            "Reference lookup does not accept the corpus or a historical effective graph.",
++        ),
++        limitations=(
++            "Source population, current authority and global corpus completion remain separate.",
++            "Snapshot validation, structural traversal and import reachability remain separate.",
++            "Physical I/O, lock waits and elapsed time are observations.",
++        ),
++    )
++
++
+ def _historical_assertion_declaration() -> Declaration:
+     def constant(value: int, unit: Unit = COUNT) -> Expression:
+         return Expression("constant", value=value, unit=unit)
+@@ -1491,6 +1604,42 @@ class CanonicalCorpusValidator:
+         if found != (1,):
+             raise ProvenanceValidationError("current source differs from the indexed endpoint")
+ 
++    @declare_growth(_reference_anchor_declaration())
++    def reference_anchor(self, reference: Mapping[str, Any]) -> HistoryJournalAnchor:
++        """Select an original documentary prefix from independently admitted source facts.
++
++        Current source ownership belongs to the caller. This lookup preserves
++        retired assertions and exact addresses, without reading journal payload
++        or substituting whole-corpus acceptance for the caller's remaining work.
++        """
++        self._require_open()
++        selected = ExternalReference.model_validate(reference).model_dump(mode="json")
++        found = self._source_read(
++            "SELECT a.entry=? AND a.object=? AND a.type=? AND e.reference=a.entry, "
++            "e.prefix,e.bytes FROM assertions a JOIN entries e "
++            "ON e.journal=a.journal AND e.sequence=a.sequence "
++            "WHERE a.journal=? AND a.assertion=?",
++            (
++                canonical_document(selected["entry"]),
++                selected["object_id"],
++                selected["object_type"],
++                selected["journal_id"],
++                selected["assertion_id"],
++            ),
++        )
++        if found is None:
++            raise ProvenanceValidationError("unresolved required external journal assertion")
++        if found[0] != 1:
++            raise ProvenanceValidationError("foreign reference does not match its exact assertion")
++        return HistoryJournalAnchor.from_mapping(
++            {
++                "journal_id": selected["journal_id"],
++                "through": selected["entry"],
++                "prefix_sha256": found[1],
++                "prefix_bytes": found[2],
++            }
++        )
++
+     @declare_growth(_historical_assertion_declaration())
+     def historical_assertion(
+         self,
+diff --git a/packages/riverhog-provenance/src/riverhog_provenance/history.py b/packages/riverhog-provenance/src/riverhog_provenance/history.py
+index b335e2b5..fec2b43c 100644
+--- a/packages/riverhog-provenance/src/riverhog_provenance/history.py
++++ b/packages/riverhog-provenance/src/riverhog_provenance/history.py
+@@ -372,6 +372,13 @@ class MemberHistoryClosure:
+     resolver's entire lifetime. Source binding proofs, requested extents, exact
+     State comparison and complete history traversal remain here. Without that
+     resolver every import retains the authenticated provider read fence.
++
++    A documentary-reference resolver may supply an exact original prefix anchor.
++    Its caller owns current complete source admission and source immutability
++    for the resolver's lifetime, including every journal, original entry,
++    assertion, referent and type coordinate. Snapshot validation and complete
++    history traversal remain here. Without that resolver every reference retains
++    its complete authenticated provider read and final fence.
+     """
+ 
+     def __init__(
+@@ -386,12 +393,14 @@ class MemberHistoryClosure:
+         journal_connection_factory: Callable[..., sqlite3.Connection] | None = None,
+         on_journal_storage_open: Callable[[JournalStore], None] | None = None,
+         imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
++        reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
+     ) -> None:
+         self.store = store
+         self.read_journal = read_journal
+         self.member_role = member_role
+         self.catalog = catalog
+         self._imported_primary_state = imported_primary_state
++        self._reference_anchor_resolver = reference_anchor
+         self._summaries: OrderedDict[bytes, JournalSummary] = OrderedDict()
+         self._summary_bytes = 0
+         self._connection_factory = connection_factory
+@@ -624,6 +633,25 @@ class MemberHistoryClosure:
+     def _reference_anchor(self, reference: Mapping[str, Any]) -> HistoryJournalAnchor:
+         self._require_open()
+         selected = ExternalReference.model_validate(reference).model_dump(mode="json")
++        if self._reference_anchor_resolver is not None:
++            original = (
++                selected["journal_id"],
++                selected["entry"]["entry_id"],
++                int(selected["entry"]["sequence"]),
++                selected["entry"]["json_sha256"],
++            )
++            anchor = self._reference_anchor_resolver(selected)
++            if not isinstance(anchor, HistoryJournalAnchor):
++                raise TypeError("reference resolver requires an exact history journal anchor")
++            if (
++                anchor.journal_id,
++                anchor.through_entry_id,
++                anchor.through_sequence,
++                anchor.through_json_sha256,
++            ) != original:
++                raise ProvenanceValidationError("reference resolver changed the original address")
++            self._require_open()
++            return anchor
+         journal_id = selected["journal_id"]
+         cached = self._execute(
+             "SELECT sha256, size FROM reference_journals WHERE identity = ?", (journal_id,)
+diff --git a/packages/riverhog-provenance/tests/test_corpus_reference_anchor.py b/packages/riverhog-provenance/tests/test_corpus_reference_anchor.py
+new file mode 100644
+index 00000000..ef55dd6f
+--- /dev/null
++++ b/packages/riverhog-provenance/tests/test_corpus_reference_anchor.py
+@@ -0,0 +1,176 @@
++from __future__ import annotations
++
++import copy
++import sqlite3
++
++import pytest
++from riverhog_archive_contracts import HistoryJournalAnchor, MemberHistoryStore
++from riverhog_growth_contracts import growth_binding
++from riverhog_provenance import (
++    CanonicalCorpusValidator,
++    MemberHistoryClosure,
++    ProvenanceValidationError,
++    create_journal,
++    external_reference,
++    new_id,
++    parse_journal,
++    validate_journal,
++)
++from riverhog_provenance_contracts import canonical_document
++from test_corpus_historical_source import SelectionObserver, correction_history
++from test_corpus_source_growth import source_reads
++from test_journal_result import history
++from test_source_anchor_growth import record
++
++
++def test_reference_anchor_matches_original_provider_for_retired_and_replaced_assertions(
++    journal, who, catalog
++):
++    raw, assertions = correction_history(journal, who, catalog)
++    selected_ids = {value["assertion_id"] for value in assertions}
++    with (
++        validate_journal(raw, catalog=catalog) as complete,
++        CanonicalCorpusValidator() as corpus,
++        MemberHistoryClosure(
++            MemberHistoryStore(lambda _path: ()),
++            lambda _identity, _end: (raw,),
++            member_role="member",
++            catalog=catalog,
++        ) as oracle,
++    ):
++        corpus.add(complete)
++        for frame in parse_journal(raw):
++            for assertion in frame.document["body"].get("assertions", {}).get("agents", ()):
++                if assertion["assertion_id"] not in selected_ids:
++                    continue
++                selected = {
++                    "scope": "external",
++                    "journal_id": complete.journal_id,
++                    "entry": frame.reference,
++                    "assertion_id": assertion["assertion_id"],
++                    "object_id": assertion["id"],
++                    "object_type": assertion["type"],
++                }
++                expected = HistoryJournalAnchor.from_mapping(
++                    complete.anchor_at(int(frame.reference["sequence"]))
++                )
++                assert corpus.reference_anchor(selected) == oracle._reference_anchor(selected)
++                assert corpus.reference_anchor(selected) == expected
++        corpus.validate()
++
++
++@pytest.mark.parametrize(
++    "coordinate",
++    (
++        "journal_id",
++        "entry_id",
++        "sequence",
++        "json_sha256",
++        "assertion_id",
++        "object_id",
++        "object_type",
++    ),
++)
++def test_reference_anchor_requires_every_original_address_coordinate(journal, catalog, coordinate):
++    with (
++        validate_journal(journal, catalog=catalog) as current,
++        CanonicalCorpusValidator() as corpus,
++    ):
++        corpus.add(current)
++        original = external_reference(current, current.states[0]["id"])
++        selected = copy.deepcopy(original)
++        if coordinate in {"entry_id", "sequence", "json_sha256"}:
++            selected["entry"][coordinate] = (
++                "1"
++                if coordinate == "sequence"
++                else "0" * 64
++                if coordinate == "json_sha256"
++                else new_id()
++            )
++        else:
++            selected[coordinate] = "agent" if coordinate == "object_type" else new_id()
++        with pytest.raises(ProvenanceValidationError):
++            corpus.reference_anchor(selected)
++        assert corpus.reference_anchor(original) == HistoryJournalAnchor.from_mapping(
++            current.anchor
++        )
++
++
++def test_reference_anchor_requires_population_and_an_open_owner(journal, catalog):
++    raw = history(journal, 3, catalog)
++    with validate_journal(raw, catalog=catalog) as current, CanonicalCorpusValidator() as corpus:
++        selected = external_reference(current, current.states[0]["id"])
++        endpoint = HistoryJournalAnchor.from_mapping(current.anchor)
++        with pytest.raises(ProvenanceValidationError, match="unresolved"):
++            corpus.reference_anchor(selected)
++        assert not corpus.advance_source(current, frame_budget=1).complete
++        # Point knowledge alone is not complete source admission or corpus acceptance.
++        assert corpus.reference_anchor(selected).through_sequence == 0
++        with pytest.raises(ProvenanceValidationError, match="indexed endpoint"):
++            corpus.require_source_endpoint(endpoint)
++        while not corpus.advance_source(current, frame_budget=1).complete:
++            pass
++        corpus.require_source_endpoint(endpoint)
++    with pytest.raises(RuntimeError, match="closed"):
++        corpus.reference_anchor(selected)
++
++
++def _measure(corpus, selected, expected, monkeypatch):
++    actual = corpus._db
++    observer = SelectionObserver(actual)
++    dimensions = {
++        "assertions": actual.execute("SELECT count(*) FROM assertions").fetchone()[0],
++        "frames": actual.execute("SELECT count(*) FROM entries").fetchone()[0],
++        "reference_octets": len(canonical_document(selected)),
++        "anchor_octets": len(canonical_document(expected.to_mapping())),
++    }
++
++    def stepped():
++        observer.metrics["sqlite_vm_instructions"] += 1
++        return 0
++
++    def authorized(action, table, _column, *_rest):
++        if action == sqlite3.SQLITE_READ and table not in {"assertions", "entries"}:
++            raise AssertionError("documentary point selection read unrelated source or payload")
++        return sqlite3.SQLITE_OK
++
++    actual.set_authorizer(authorized)
++    actual.set_progress_handler(stepped, 1)
++    try:
++        with source_reads(monkeypatch) as reads, monkeypatch.context() as patch:
++            patch.setattr(corpus, "_db", observer)
++            assert corpus.reference_anchor(selected) == expected
++        observer.metrics["source_frame_reads"] = len(reads)
++    finally:
++        actual.set_authorizer(None)
++        actual.set_progress_handler(None, 0)
++    assert all(cursor.closed for cursor in observer.cursors)
++    observer.metrics["returned_metadata_octets"] = observer.metrics["metadata_octets"]
++    return record(
++        growth_binding(CanonicalCorpusValidator.reference_anchor), dimensions, observer.metrics
++    )
++
++
++@pytest.mark.growth_witness(
++    "native-corpus-reference-anchor-work/v1",
++    gates=("unit", "unit-unit", "check-in", "linux-qualification"),
++    operation="riverhog_provenance.corpus.CanonicalCorpusValidator.reference_anchor",
++)
++def test_reference_anchor_work_uses_index_seeks_without_journal_extent_reads(
++    graph, who, catalog, monkeypatch, record_property
++):
++    samples = []
++    for sources, frames in ((1, 1), (4, 1), (1, 17), (4, 17)):
++        with CanonicalCorpusValidator() as corpus:
++            for _ in range(sources):
++                raw = history(
++                    create_journal(graph, recorded_by_agent_id=who, catalog=catalog),
++                    frames,
++                    catalog,
++                )
++                with validate_journal(raw, catalog=catalog) as current:
++                    corpus.add(current)
++                    selected = external_reference(current, current.states[0]["id"])
++                    expected = HistoryJournalAnchor.from_mapping(current.anchor_at(0))
++            samples.append(_measure(corpus, selected, expected, monkeypatch))
++    record_property("growth_samples", samples)
+diff --git a/packages/riverhog-provenance/tests/test_history_reference_resolver.py b/packages/riverhog-provenance/tests/test_history_reference_resolver.py
+new file mode 100644
+index 00000000..e4459271
+--- /dev/null
++++ b/packages/riverhog-provenance/tests/test_history_reference_resolver.py
+@@ -0,0 +1,114 @@
++from __future__ import annotations
++
++from dataclasses import replace
++
++import pytest
++from riverhog_archive_contracts import HistoryJournalAnchor, MemberHistoryStore
++from riverhog_provenance import (
++    MemberHistoryClosure,
++    ProvenanceValidationError,
++    external_reference,
++    new_id,
++    validate_journal,
++)
++
++
++def test_reference_resolver_is_called_for_every_address_and_keeps_snapshot_reads(journal, catalog):
++    with validate_journal(journal, catalog=catalog) as current:
++        selected = external_reference(current, current.states[0]["id"])
++        anchor = HistoryJournalAnchor.from_mapping(current.anchor)
++    calls, reads, received = [], [], []
++
++    def resolve(reference):
++        calls.append(reference)
++        return anchor
++
++    def read(identity, end):
++        reads.append((identity, end))
++        try:
++            yield journal
++        finally:
++            received.append((identity, end))
++
++    with MemberHistoryClosure(
++        MemberHistoryStore(lambda _path: ()),
++        read,
++        member_role="member",
++        catalog=catalog,
++        reference_anchor=resolve,
++    ) as closure:
++        for _ in range(2):
++            assert closure._reference_anchor(selected) == anchor
++            with closure.summary_at(anchor) as summary:
++                assert summary.anchor == anchor.to_mapping()
++        assert calls == [selected, selected]
++        assert reads == received == [(anchor.journal_id, len(journal))] * 2
++
++
++@pytest.mark.parametrize("coordinate", ("journal", "entry", "sequence", "hash", "type"))
++def test_reference_resolver_cannot_substitute_the_original_address(journal, catalog, coordinate):
++    with validate_journal(journal, catalog=catalog) as current:
++        selected = external_reference(current, current.states[0]["id"])
++        anchor = HistoryJournalAnchor.from_mapping(current.anchor)
++    supplied = {
++        "journal": replace(anchor, journal_id=new_id()),
++        "entry": replace(anchor, through_entry_id=new_id()),
++        "sequence": replace(anchor, through_sequence=anchor.through_sequence + 1),
++        "hash": replace(anchor, through_json_sha256="0" * 64),
++        "type": anchor.to_mapping(),
++    }[coordinate]
++    with MemberHistoryClosure(
++        MemberHistoryStore(lambda _path: ()),
++        lambda *_args: pytest.fail("unexpected provider read"),
++        member_role="member",
++        catalog=catalog,
++        reference_anchor=lambda _selected: supplied,
++    ) as closure:
++        with pytest.raises(TypeError if coordinate == "type" else ProvenanceValidationError):
++            closure._reference_anchor(selected)
++
++
++def test_reference_resolver_failures_and_closed_owner_propagate(journal, catalog):
++    with validate_journal(journal, catalog=catalog) as current:
++        selected = external_reference(current, current.states[0]["id"])
++        anchor = HistoryJournalAnchor.from_mapping(current.anchor)
++    changed = True
++
++    def resolve(_selected):
++        if changed:
++            raise PermissionError("current source revoked")
++        closure.close()
++        return anchor
++
++    with MemberHistoryClosure(
++        MemberHistoryStore(lambda _path: ()),
++        lambda *_args: (),
++        member_role="member",
++        catalog=catalog,
++        reference_anchor=resolve,
++    ) as closure:
++        with pytest.raises(PermissionError, match="revoked"):
++            closure._reference_anchor(selected)
++        changed = False
++        with pytest.raises(RuntimeError, match="closed"):
++            closure._reference_anchor(selected)
++
++
++def test_reference_resolver_mutation_cannot_redefine_the_original_address(journal, catalog):
++    with validate_journal(journal, catalog=catalog) as current:
++        selected = external_reference(current, current.states[0]["id"])
++        anchor = HistoryJournalAnchor.from_mapping(current.anchor)
++
++    def changed(reference):
++        reference["entry"]["entry_id"] = new_id()
++        return replace(anchor, through_entry_id=reference["entry"]["entry_id"])
++
++    with MemberHistoryClosure(
++        MemberHistoryStore(lambda _path: ()),
++        lambda *_args: (),
++        member_role="member",
++        catalog=catalog,
++        reference_anchor=changed,
++    ) as closure:
++        with pytest.raises(ProvenanceValidationError, match="original address"):
++            closure._reference_anchor(selected)
+diff --git a/riverhog/src/riverhog_core/services/collection_uploads.py b/riverhog/src/riverhog_core/services/collection_uploads.py
+index 4740848b..ef22b79c 100644
+--- a/riverhog/src/riverhog_core/services/collection_uploads.py
++++ b/riverhog/src/riverhog_core/services/collection_uploads.py
+@@ -6612,6 +6612,7 @@ def _staged_history_closure(
+     *,
+     catalog: ContractCatalog | None = None,
+     imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
++    reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
+ ) -> MemberHistoryClosure:
+     def read_structure(path: str) -> Iterator[bytes]:
+         row = session.get(
+@@ -6634,6 +6635,7 @@ def _staged_history_closure(
+         member_role=COLLECTION_MEMBER_ROLE,
+         catalog=admission_provenance_catalog() if catalog is None else catalog,
+         imported_primary_state=imported_primary_state,
++        reference_anchor=reference_anchor,
+     )
+ 
+ 
+@@ -6642,12 +6644,13 @@ def _validate_staged_canonical_journal_set(
+ ) -> None:
+     """Resolve complete current history in one existing terminal transaction.
+ 
+-    Raw source admission and indexing precede imported-primary point selection.
++    Raw source admission and indexing precede primary and documentary point selection.
+     This disposable corpus belongs only to this synchronous terminal attempt;
+     interruption restarts its current-byte checks, never a cached success.
+     """
+     from .upload_journal_result import prepare_upload_journal_result
+     from .upload_terminal_primary import selected_upload_terminal_primary_state
++    from .upload_terminal_reference import selected_upload_terminal_reference_anchor
+ 
+     collection_id = upload.collection_id
+     catalog = admission_provenance_catalog()
+@@ -6664,6 +6667,13 @@ def _validate_staged_canonical_journal_set(
+                 catalog=catalog,
+                 corpus=corpus,
+             ),
++            reference_anchor=partial(
++                selected_upload_terminal_reference_anchor,
++                session,
++                collection_id,
++                catalog=catalog,
++                corpus=corpus,
++            ),
+         ) as closure,
+     ):
+         count = 0
+diff --git a/riverhog/src/riverhog_core/services/upload_terminal_reference.py b/riverhog/src/riverhog_core/services/upload_terminal_reference.py
+new file mode 100644
+index 00000000..ef672fe8
+--- /dev/null
++++ b/riverhog/src/riverhog_core/services/upload_terminal_reference.py
+@@ -0,0 +1,152 @@
++"""Select documentary reference anchors within one current terminal corpus attempt."""
++
++from __future__ import annotations
++
++from collections.abc import Mapping
++from typing import Any
++
++from riverhog_archive_contracts import HistoryJournalAnchor
++from riverhog_growth_contracts import (
++    COUNT,
++    OCTETS,
++    Bound,
++    Declaration,
++    Dimension,
++    Expression,
++    declare_growth,
++    growth_binding,
++)
++from riverhog_protocol.errors import Conflict
++from riverhog_provenance import CanonicalCorpusValidator
++from riverhog_provenance_contracts import ContractCatalog, ExternalReference
++from sqlalchemy.orm import Session
++
++from riverhog_core.services.upload_journal_result import (
++    SealedJournalResultAdmission,
++    prepare_upload_journal_result,
++)
++
++
++def _declaration() -> Declaration:
++    dimensions: list[Dimension] = []
++    bounds: list[Bound] = []
++    for name, operation in (
++        ("admission", prepare_upload_journal_result),
++        ("current", SealedJournalResultAdmission.verify_current),
++        ("endpoint", CanonicalCorpusValidator.require_source_endpoint),
++        ("reference", CanonicalCorpusValidator.reference_anchor),
++    ):
++        declaration = growth_binding(operation).declaration
++        dimensions.extend(
++            Dimension(name + "_" + item.name, item.unit, item.meaning)
++            for item in declaration.dimensions
++        )
++        bounds.extend(
++            Bound(
++                name + "_" + bound.metric,
++                bound.unit,
++                bound.relation,
++                Expression(
++                    "delegate",
++                    name=name,
++                    metric=bound.metric,
++                    terms=(Expression("constant", value=1, unit=COUNT),),
++                    arguments=tuple(
++                        (item.name, Expression("dimension", name=name + "_" + item.name))
++                        for item in declaration.dimensions
++                    ),
++                ),
++                "One current complete source endpoint and one original documentary address.",
++            )
++            for bound in declaration.bounds
++        )
++    return Declaration(
++        id="riverhog.upload-terminal-reference-anchor.growth/v1",
++        authority="riverhog",
++        subjects=(
++            "riverhog_core.services.upload_terminal_reference.selected_upload_terminal_reference_anchor",
++        ),
++        scope="current-terminal-corpus-documentary-reference-prefix",
++        starts_at="receive one required external reference in the current terminal transaction",
++        ends_at="return its exact prefix after fresh sealed source and job checks",
++        dimensions=tuple(dimensions),
++        bounds=(
++            *bounds,
++            Bound(
++                "catalog_statements",
++                COUNT,
++                "equal",
++                Expression("constant", value=3, unit=COUNT),
++                "Two current locked admission rows and one final source/job identity check.",
++            ),
++            Bound(
++                "source_payload_octets",
++                OCTETS,
++                "equal",
++                Expression("constant", value=0, unit=OCTETS),
++                "Reuse the transaction's independently validated corpus source facts.",
++            ),
++            Bound(
++                "native_result_openings",
++                COUNT,
++                "equal",
++                Expression("constant", value=0, unit=COUNT),
++                "No Native result, worker or workspace lease is acquired.",
++            ),
++        ),
++        conditions=(
++            "The finalizer retains its upload/control claim and current catalog transaction.",
++            "That transaction populated the corpus from complete current sealed raw bytes.",
++            "Supported source writers obey the upload/source locks and sealed-byte immutability.",
++            "The callback and disposable corpus never outlive that transaction.",
++        ),
++        invariants=(
++            "The complete current endpoint must equal the corpus's independently admitted source.",
++            "Exact documentary address and source/job checks run on every callback.",
++            "Cold raw validation, full history traversal and final corpus validation "
++            "remain required.",
++            "Failures discard this attempt; they do not create a cached success or resumed proof.",
++        ),
++        limitations=(
++            "This is a point-selection bound, not complete publication or arbitrary "
++            "history growth.",
++            "Admission metadata does not detect arbitrary out-of-band payload mutation after the "
++            "initial raw pass; immutability relies on the supported owner protocol.",
++            "Catalog admission retains its existing indexed seeks and metadata-width costs; "
++            "physical I/O, scheduling and elapsed time remain observations.",
++        ),
++    )
++
++
++@declare_growth(
++    _declaration(),
++    delegates=(
++        ("admission", prepare_upload_journal_result),
++        ("current", SealedJournalResultAdmission.verify_current),
++        ("endpoint", CanonicalCorpusValidator.require_source_endpoint),
++        ("reference", CanonicalCorpusValidator.reference_anchor),
++    ),
++)
++def selected_upload_terminal_reference_anchor(
++    session: Session,
++    collection_id: int,
++    reference: Mapping[str, Any],
++    *,
++    catalog: ContractCatalog,
++    corpus: CanonicalCorpusValidator,
++) -> HistoryJournalAnchor:
++    """Use only this transaction's exact raw-admitted documentary source facts.
++
++    The owner keeps its source/job locks and complete raw barrier. Every call
++    freshly checks current metadata and the complete indexed endpoint before
++    reading the original address; global corpus validation still follows closure.
++    """
++    selected = ExternalReference.model_validate(reference).model_dump(mode="json")
++    admission = prepare_upload_journal_result(
++        session, collection_id, selected["journal_id"], catalog=catalog
++    )
++    corpus.require_source_endpoint(HistoryJournalAnchor.from_mapping(admission.anchor))
++    anchor = corpus.reference_anchor(selected)
++    if not admission.verify_current(session):
++        raise Conflict("terminal reference source or validation job changed")
++    return anchor
+diff --git a/tests/unit/test_imported_history_finalization.py b/tests/unit/test_imported_history_finalization.py
+index 001347f5..59e0c024 100644
+--- a/tests/unit/test_imported_history_finalization.py
++++ b/tests/unit/test_imported_history_finalization.py
+@@ -35,6 +35,7 @@ from riverhog_core.journal_validation_workspace import LostJournalValidationWork
+ from riverhog_core.services import collection_uploads as service_owner
+ from riverhog_core.services import upload_journal_result as result_owner
+ from riverhog_core.services import upload_terminal_primary as import_owner
++from riverhog_core.services import upload_terminal_reference as reference_owner
+ from riverhog_protocol import MemberHistoryBindingBatchDocument
+ from riverhog_protocol.collection_production_provenance import COLLECTION_MEMBER_ROLE
+ from riverhog_protocol.errors import Conflict
+@@ -254,6 +255,7 @@ def _observe_terminal(case, monkeypatch):
+         validations=[],
+         advances=0,
+         imports=[],
++        references=[],
+         corpus_sources=[],
+         closures=[],
+         corpora=[],
+@@ -269,6 +271,7 @@ def _observe_terminal(case, monkeypatch):
+     original_read = service_owner._iter_upload_journal_chunks
+     original_advance = JournalValidationSession.advance
+     original_import = import_owner.selected_upload_terminal_primary_state
++    original_reference = reference_owner.selected_upload_terminal_reference_anchor
+     original_source = CanonicalCorpusValidator._add_source
+     original_metadata = CanonicalCorpusValidator._source_read
+     original_frame = journal_store._Frames.__getitem__
+@@ -336,6 +339,15 @@ def _observe_terminal(case, monkeypatch):
+         finally:
+             active_import.pop()
+ 
++    def documentary(*args, **options):
++        current = {"sql_statements": 0, "native_metadata_queries": 0, "metadata_octets": 0}
++        observed.references.append(current)
++        active_import.append(current)
++        try:
++            return original_reference(*args, **options)
++        finally:
++            active_import.pop()
++
+     def sql(_connection, _cursor, _statement, _parameters, _context, _many):
+         observed.catalog_statements += 1
+         if active_import:
+@@ -423,6 +435,7 @@ def _observe_terminal(case, monkeypatch):
+         patch.setattr(service_owner, "_iter_upload_journal_chunks", read)
+         patch.setattr(JournalValidationSession, "advance", advance)
+         patch.setattr(import_owner, "selected_upload_terminal_primary_state", imported)
++        patch.setattr(reference_owner, "selected_upload_terminal_reference_anchor", documentary)
+         patch.setattr(CanonicalCorpusValidator, "_add_source", source)
+         patch.setattr(CanonicalCorpusValidator, "_source_read", metadata)
+         patch.setattr(journal_store._Frames, "__getitem__", frame)
+diff --git a/tests/unit/test_upload_terminal_reference.py b/tests/unit/test_upload_terminal_reference.py
+new file mode 100644
+index 00000000..ddcc7b8e
+--- /dev/null
++++ b/tests/unit/test_upload_terminal_reference.py
+@@ -0,0 +1,375 @@
++from __future__ import annotations
++
++import hashlib
++from collections import Counter
++from contextlib import contextmanager
++
++import pytest
++from riverhog_archive_contracts import (
++    HistoryJournalAnchor,
++    MemberHistoryBuilder,
++    MemberHistoryPrimary,
++    MemberHistoryRoot,
++)
++from riverhog_core.catalog_db import session_scope
++from riverhog_core.catalog_journal_validation_models import JournalValidationJobRecord as Job
++from riverhog_core.catalog_models import CollectionUploadProvenanceJournalChunkRecord as Chunk
++from riverhog_core.catalog_models import CollectionUploadProvenanceJournalRecord as Journal
++from riverhog_core.journal_validation_workspace import LostJournalValidationWorkspace
++from riverhog_core.services import collection_uploads as service_owner
++from riverhog_core.services import upload_journal_result as result_owner
++from riverhog_core.services import upload_terminal_reference as reference_owner
++from riverhog_protocol import MemberHistoryBindingBatchDocument
++from riverhog_protocol.errors import Conflict
++from riverhog_provenance import (
++    CanonicalCorpusValidator,
++    JournalValidationSession,
++    ProvenanceValidationError,
++    assertion,
++    create_journal,
++    external_reference,
++    new_id,
++    validate_journal,
++)
++from sqlalchemy import event, select, update
++
++from tests.unit.test_collection_upload_preparation import _case
++from tests.unit.test_collection_uploads import _bind_primary, _upload_provenance_journal
++from tests.unit.test_finalization_claim_readiness import _seal
++from tests.unit.test_imported_history_finalization import (
++    _observe_terminal,
++    _prepare_terminal,
++    _terminal,
++)
++from tests.unit.test_journal_summary_consumers import source
++from tests.unit.test_selected_upload_journal_prefix import _owner, _shared_source, _state
++from tests.unit.test_upload_journal_result import JOURNAL, sealed
++
++
++def _select(session, corpus, selected):
++    return reference_owner.selected_upload_terminal_reference_anchor(
++        session, 1, selected, catalog=service_owner.admission_provenance_catalog(), corpus=corpus
++    )
++
++
++def test_terminal_reference_requires_complete_admission_and_keeps_three_current_catalog_reads(
++    tmp_path, monkeypatch, journal_constructions
++):
++    raw, first = _shared_source(4096, journal_id=JOURNAL)
++    catalog = service_owner.admission_provenance_catalog()
++    with (
++        sealed(tmp_path, raw=raw, journal_constructions=journal_constructions) as (
++            engine,
++            factory,
++            _root,
++            _job,
++            _raw,
++        ),
++        validate_journal(raw, catalog=catalog) as summary,
++        CanonicalCorpusValidator() as corpus,
++    ):
++        selected = external_reference(summary, summary.states[0]["id"])
++        with factory() as session, session.begin():
++            with pytest.raises(ProvenanceValidationError, match="indexed endpoint"):
++                _select(session, corpus, selected)
++            assert not corpus.advance_source(summary, frame_budget=1).complete
++            with pytest.raises(ProvenanceValidationError, match="indexed endpoint"):
++                _select(session, corpus, selected)
++            assert corpus.advance_source(summary, frame_budget=1).complete
++
++            def forbidden(*_args, **_options):
++                pytest.fail("terminal point selection reopened or read a Native source")
++
++            monkeypatch.setattr(service_owner, "_iter_upload_journal_chunks", forbidden)
++            monkeypatch.setattr(result_owner, "open_upload_journal_result", forbidden)
++            monkeypatch.setattr(JournalValidationSession, "advance", forbidden)
++            statements = []
++
++            def observed(_connection, _cursor, statement, _parameters, _context, _many):
++                statements.append(statement)
++
++            event.listen(engine, "before_cursor_execute", observed)
++            try:
++                assert _select(session, corpus, selected) == first
++                assert _select(session, corpus, selected) == first
++            finally:
++                event.remove(engine, "before_cursor_execute", observed)
++            assert len(statements) == 6
++            assert all(query.lstrip().upper().startswith("SELECT ") for query in statements)
++        assert engine.pool.checkedout() == 0
++    assert summary.storage_received and corpus._connection_closed
++
++
++def test_terminal_reference_rejects_a_shorter_current_source_even_when_its_prefix_is_indexed(
++    tmp_path, journal_constructions
++):
++    raw, first = _shared_source(0, journal_id=JOURNAL)
++    catalog = service_owner.admission_provenance_catalog()
++    with validate_journal(raw, catalog=catalog) as full, CanonicalCorpusValidator() as corpus:
++        corpus.add(full)
++        selected = external_reference(full, full.states[0]["id"])
++        assert corpus.reference_anchor(selected) == first
++        with sealed(
++            tmp_path, raw=raw[: first.prefix_bytes], journal_constructions=journal_constructions
++        ) as (_engine, factory, _root, _job, _raw):
++            with factory() as session, session.begin():
++                admitted = result_owner.prepare_upload_journal_result(
++                    session, 1, JOURNAL, catalog=catalog
++                )
++                assert admitted.anchor == first.to_mapping()
++                assert admitted.verify_current(session)
++                with pytest.raises(ProvenanceValidationError, match="indexed endpoint"):
++                    _select(session, corpus, selected)
++
++
++def test_terminal_reference_rechecks_source_capture_and_job_authority_before_and_after_lookup(
++    tmp_path, monkeypatch, journal_constructions
++):
++    catalog = service_owner.admission_provenance_catalog()
++    with (
++        sealed(tmp_path, journal_constructions=journal_constructions) as (
++            _engine,
++            factory,
++            _root,
++            _job,
++            raw,
++        ),
++        validate_journal(raw, catalog=catalog) as summary,
++        CanonicalCorpusValidator() as corpus,
++    ):
++        corpus.add(summary)
++        selected = external_reference(summary, summary.states[0]["id"])
++        original = corpus.reference_anchor
++        for table, field in (
++            (Journal, "sha256"),
++            (Journal, "capture_version"),
++            (Journal, "capture_attempt_id"),
++            (Job, "worker_epoch"),
++            (Job, "state"),
++            (Job, "version"),
++        ):
++            for after in (False, True):
++                with factory() as session, session.begin():
++
++                    def change(table=table, field=field):
++                        column = getattr(table, field)
++                        where = (table.collection_id == 1, table.journal_id == JOURNAL)
++                        value = session.scalar(select(column).where(*where))
++                        replacement = (
++                            value + 1
++                            if type(value) is int
++                            else "opening"
++                            if field == "state"
++                            else "0" * 64
++                        )
++                        assert replacement != value
++                        session.execute(update(table).where(*where).values({column: replacement}))
++
++                    def point(reference):
++                        result = original(reference)
++                        change()
++                        return result
++
++                    with monkeypatch.context() as patch:
++                        if after:
++                            patch.setattr(corpus, "reference_anchor", point)
++                        else:
++                            change()
++                        if field == "version" and not after:
++                            # The opaque revision is freshly admitted, not historical authority.
++                            assert _select(session, corpus, selected).journal_id == JOURNAL
++                        else:
++                            with pytest.raises(
++                                Conflict if after else LostJournalValidationWorkspace
++                            ):
++                                _select(session, corpus, selected)
++                    session.rollback()
++        with factory() as session, session.begin():
++            assert _select(session, corpus, selected) == HistoryJournalAnchor.from_mapping(
++                summary.anchor
++            )
++
++
++@contextmanager
++def _staged_references(directory, monkeypatch, *, roots=1, padding=0):
++    monkeypatch.setattr(service_owner, "_FINALIZATION_FILE_BATCH", 1)
++    shared = source(padding)
++    with validate_journal(shared) as summary:
++        shared_anchor = HistoryJournalAnchor.from_mapping(summary.anchor)
++        selected = external_reference(summary, summary.states[0]["id"])
++    journals = [(shared, shared_anchor)]
++    for _ in range(roots):
++        who = new_id()
++        raw = create_journal(
++            {
++                "agents": [assertion("agent", who, id=who, kind="software")],
++                "extensions": [
++                    assertion(
++                        "extension",
++                        who,
++                        subject=selected,
++                        property="urn:test:shared-documentary-source",
++                        value={"type": "text", "value": "required retained fact"},
++                    )
++                ],
++            },
++            recorded_by_agent_id=who,
++        )
++        with validate_journal(raw) as summary:
++            journals.append((raw, HistoryJournalAnchor.from_mapping(summary.anchor)))
++    with _case(directory, "segment", artifact_count=1) as case:
++        primary = _bind_primary(case.service, case.collection_id, format(1, "064x"), case.content)
++        for raw, anchor in journals:
++            _upload_provenance_journal(
++                case.service,
++                case.collection_id,
++                anchor.journal_id,
++                raw,
++                hashlib.sha256(raw).hexdigest(),
++            )
++        with MemberHistoryBuilder(
++            artifact_id=primary.binding.artifact_id,
++            bytes=len(case.content),
++            sha256=hashlib.sha256(case.content).hexdigest(),
++            primary=MemberHistoryPrimary.from_mapping(
++                {
++                    "journal": primary.binding.journal.model_dump(mode="json"),
++                    "delivery_association_id": primary.binding.delivery_association_id,
++                }
++            ),
++        ) as builder:
++            for _raw, anchor in journals:
++                builder.add_root(MemberHistoryRoot(anchor, "retained"))
++            binding, _ = builder.seal()
++            for raw in builder.objects():
++                case.service.stage_history_structure(case.collection_id, raw)
++            case.service.bind_member_histories(
++                case.collection_id,
++                MemberHistoryBindingBatchDocument.model_validate(
++                    {"bindings": [binding.to_mapping()]}
++                ),
++            )
++        _seal(case)
++        case.claim = case.service._claim_due_finalization()
++        assert case.claim is not None
++        for _ in range(3):
++            if not case.service._stage_next_member_histories(case.collection_id):
++                break
++        else:
++            pytest.fail("bounded documentary history staging did not terminate")
++        case.members = 1
++        case.shared, case.shared_anchor, case.reference = shared, shared_anchor, selected
++        case.source_count = roots + 2
++        yield case
++
++
++def _received(observed):
++    assert all(row["received"] for rows in observed.reads.values() for row in rows)
++    assert all(summary.storage_received for summary in observed.summaries)
++    assert all(
++        closure._connection_closed and closure._directory_removed for closure in observed.closures
++    )
++    assert all(
++        corpus._closed
++        and corpus._connection_closed
++        and not corpus._owns_directory
++        and not corpus._directory.exists()
++        for corpus in observed.corpora
++    )
++
++
++@pytest.mark.growth_witness(
++    "riverhog-terminal-reference-fanout-work/v1",
++    gates=("unit", "unit-unit", "check-in", "linux-qualification"),
++    operation="riverhog_core.services.upload_terminal_reference.selected_upload_terminal_reference_anchor",
++)
++def test_terminal_reference_fanout_does_not_multiply_current_source_bytes(
++    tmp_path, monkeypatch, record_property
++):
++    samples = []
++    for roots in (1, 4):
++        with _staged_references(
++            tmp_path / str(roots), monkeypatch, roots=roots, padding=4096
++        ) as case:
++            _prepare_terminal(case)
++            with _observe_terminal(case, monkeypatch) as observed:
++                _terminal(case)
++            _received(observed)
++            assert _state(case) == (1, True, None)
++            reads = observed.reads[case.shared_anchor.journal_id]
++            assert len(reads) == 2
++            assert sum(row["octets"] for row in reads) == 2 * len(case.shared)
++            assert len(observed.references) == roots
++            assert all(point["sql_statements"] == 3 for point in observed.references)
++            assert all(point["native_metadata_queries"] == 2 for point in observed.references)
++            assert len(observed.raw_admissions) == case.source_count
++            samples.append(
++                {
++                    "roots": roots,
++                    "shared_bytes": len(case.shared),
++                    "shared_reads": len(reads),
++                    "shared_returned_bytes": 2 * len(case.shared),
++                    "reference_points": observed.references,
++                }
++            )
++    record_property("growth_observations", samples)
++
++
++def test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources(
++    tmp_path, monkeypatch
++):
++    with _staged_references(tmp_path, monkeypatch, padding=128) as case:
++        _prepare_terminal(case)
++        identity = case.shared_anchor.journal_id
++        with session_scope(case.factory) as session:
++            chunk = session.get(Chunk, (case.collection_id, identity, 0))
++            original_bytes = bytes(chunk.content)
++            changed = original_bytes.replace(b"x" * 128, b"y" + b"x" * 127, 1)
++            assert changed != original_bytes
++            chunk.content = changed
++        with _observe_terminal(case, monkeypatch) as observed:
++            owner = _owner(case)
++            with pytest.raises(ProvenanceValidationError):
++                owner.advance()
++            assert owner.has_pending and not owner.result_resources.pending
++            original_cursor = owner._before
++            assert original_cursor is not None and owner._after is None
++        _received(observed)
++        assert not observed.references
++        assert _state(case) == (1, False, None)
++        with session_scope(case.factory) as session:
++            session.get(Chunk, (case.collection_id, identity, 0)).content = original_bytes
++
++        original = reference_owner.selected_upload_terminal_reference_anchor
++        seen = []
++
++        def interrupted(*args, **options):
++            # No documentary callback can succeed before complete raw population.
++            corpus = options["corpus"]
++            assert (
++                corpus._db.execute("SELECT count(*) FROM source_extents").fetchone()[0]
++                == case.source_count
++            )
++            assert original(*args, **options).journal_id == identity
++            seen.append(corpus)
++            raise InterruptedError("terminal point interrupted")
++
++        with monkeypatch.context() as patch:
++            patch.setattr(reference_owner, "selected_upload_terminal_reference_anchor", interrupted)
++            with _observe_terminal(case, patch) as aborted:
++                with pytest.raises(InterruptedError, match="interrupted"):
++                    owner.advance()
++                assert owner.has_pending and not owner.result_resources.pending
++                assert owner._before == original_cursor and owner._after is None
++        _received(aborted)
++        assert len(seen) == 1 and _state(case) == (1, False, None)
++        with _observe_terminal(case, monkeypatch) as retried:
++            assert owner.advance()
++            assert not owner.has_pending and not owner.result_resources.pending
++        _received(retried)
++        assert _state(case) == (1, True, None)
++        assert len(retried.raw_admissions) == case.source_count
++        assert Counter(row["journal_id"] for row in retried.raw_admissions) == Counter(
++            row["journal_id"] for row in aborted.raw_admissions
++        )
++        assert all(current is not seen[0] for current in retried.corpora)

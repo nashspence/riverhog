@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="5" time="47.952" timestamp="2026-11-28T18:16:59.272281-08:00" hostname="4239d80638ee"><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_requires_complete_admission_and_keeps_three_current_catalog_reads" file="tests/unit/test_upload_terminal_reference.py" line="54" time="6.626" /><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_rejects_a_shorter_current_source_even_when_its_prefix_is_indexed" file="tests/unit/test_upload_terminal_reference.py" line="102" time="4.078" /><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_rechecks_source_capture_and_job_authority_before_and_after_lookup" file="tests/unit/test_upload_terminal_reference.py" line="124" time="3.181" /><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_fanout_does_not_multiply_current_source_bytes" file="tests/unit/test_upload_terminal_reference.py" line="277" time="16.351"><failure message="riverhog_protocol.errors.NotFound: registered upload artifact not found: 1111111111111111111111111111111111111111111111111111111111111111">tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-5/test_terminal_reference_fanout0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7fd4b05be0f0&gt;
+record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x7fd4b0140180&gt;
+
+    @pytest.mark.growth_witness(
+        "riverhog-terminal-reference-fanout-work/v1",
+        gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+        operation="riverhog_core.services.upload_terminal_reference.selected_upload_terminal_reference_anchor",
+    )
+    def test_terminal_reference_fanout_does_not_multiply_current_source_bytes(
+        tmp_path, monkeypatch, record_property
+    ):
+        samples = []
+        for roots in (1, 4):
+&gt;           with _staged_references(
+                tmp_path / str(roots), monkeypatch, roots=roots, padding=4096
+            ) as case:
+
+tests/unit/test_upload_terminal_reference.py:288: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../toolchain/python/cpython-3.12.3-linux-x86_64-gnu/lib/python3.12/contextlib.py:137: in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+tests/unit/test_upload_terminal_reference.py:221: in _staged_references
+    primary = _bind_primary(case.service, case.collection_id, "1" * 64, case.content)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/unit/test_collection_uploads.py:199: in _bind_primary
+    service.bind_artifact_provenance(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7fd4b0055a60&gt;
+collection_id = 1
+batch = CollectionArtifactProvenanceBindingBatchDocument(bindings=[CollectionArtifactProvenanceBindingDocument(artifact_id='11...0c0ce0aa5048a5c96605c', prefix_bytes=11206), delivery_association_id='urn:uuid:cdf1c8df-db9b-4201-a111-5a166e7fdd7c')])
+
+    def bind_artifact_provenance(
+        self,
+        collection_id: int,
+        batch: CollectionArtifactProvenanceBindingBatchDocument,
+    ) -&gt; dict[str, object]:
+        """Stage exact member-to-journal selections independently of registration."""
+    
+        normalized_id = _collection_id(collection_id)
+        with session_scope(self._session_factory) as session:
+            _writer(session)
+            upload = session.scalar(
+                select(CollectionUploadRecord)
+                .where(CollectionUploadRecord.collection_id == normalized_id)
+                .with_for_update()
+            )
+            if upload is None:
+                raise NotFound(f"collection upload session not found: {normalized_id}")
+            require_open_upload_writes(session, upload)
+            if upload.state != "open":
+                raise Conflict("collection upload no longer accepts provenance bindings")
+            for binding in batch.bindings:
+                artifact_id = str(binding.artifact_id)
+                if (
+                    session.get(CollectionUploadArtifactRecord, (normalized_id, artifact_id))
+                    is None
+                ):
+&gt;                   raise NotFound(f"registered upload artifact not found: {artifact_id}")
+E                   riverhog_protocol.errors.NotFound: registered upload artifact not found: 1111111111111111111111111111111111111111111111111111111111111111
+
+riverhog/src/riverhog_core/services/collection_uploads.py:1705: NotFound</failure></testcase><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources" file="tests/unit/test_upload_terminal_reference.py" line="314" time="13.310"><failure message="riverhog_protocol.errors.NotFound: registered upload artifact not found: 1111111111111111111111111111111111111111111111111111111111111111">tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-5/test_terminal_reference_cold_c0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7fd4b0307a70&gt;
+
+    def test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources(
+        tmp_path, monkeypatch
+    ):
+&gt;       with _staged_references(tmp_path, monkeypatch, padding=128) as case:
+
+tests/unit/test_upload_terminal_reference.py:318: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../toolchain/python/cpython-3.12.3-linux-x86_64-gnu/lib/python3.12/contextlib.py:137: in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+tests/unit/test_upload_terminal_reference.py:221: in _staged_references
+    primary = _bind_primary(case.service, case.collection_id, "1" * 64, case.content)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/unit/test_collection_uploads.py:199: in _bind_primary
+    service.bind_artifact_provenance(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7fd4b0706450&gt;
+collection_id = 1
+batch = CollectionArtifactProvenanceBindingBatchDocument(bindings=[CollectionArtifactProvenanceBindingDocument(artifact_id='11...a56a8be29c86f2c1d296b', prefix_bytes=11206), delivery_association_id='urn:uuid:bae22c4a-c410-444d-8a85-6c8a94ed2930')])
+
+    def bind_artifact_provenance(
+        self,
+        collection_id: int,
+        batch: CollectionArtifactProvenanceBindingBatchDocument,
+    ) -&gt; dict[str, object]:
+        """Stage exact member-to-journal selections independently of registration."""
+    
+        normalized_id = _collection_id(collection_id)
+        with session_scope(self._session_factory) as session:
+            _writer(session)
+            upload = session.scalar(
+                select(CollectionUploadRecord)
+                .where(CollectionUploadRecord.collection_id == normalized_id)
+                .with_for_update()
+            )
+            if upload is None:
+                raise NotFound(f"collection upload session not found: {normalized_id}")
+            require_open_upload_writes(session, upload)
+            if upload.state != "open":
+                raise Conflict("collection upload no longer accepts provenance bindings")
+            for binding in batch.bindings:
+                artifact_id = str(binding.artifact_id)
+                if (
+                    session.get(CollectionUploadArtifactRecord, (normalized_id, artifact_id))
+                    is None
+                ):
+&gt;                   raise NotFound(f"registered upload artifact not found: {artifact_id}")
+E                   riverhog_protocol.errors.NotFound: registered upload artifact not found: 1111111111111111111111111111111111111111111111111111111111111111
+
+riverhog/src/riverhog_core/services/collection_uploads.py:1705: NotFound</failure></testcase></testsuite></testsuites>

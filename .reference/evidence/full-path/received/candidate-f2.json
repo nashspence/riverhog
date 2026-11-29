@@ -1,0 +1,393 @@
+{
+  "all_seconds_diagnostic": 88.39381591099982,
+  "cleanup_confirmed": true,
+  "completion_verified": true,
+  "conditions": {
+    "append_mode": "one-member-at-a-time",
+    "archive_scrypt_work_factor": 1,
+    "ciphertext_store": "encrypted-in-memory-test-store",
+    "comparison": "fresh fixtures; matched geometry, not identical history bytes",
+    "counter_rule": "Nested method, closure-read and upload-read layers overlap; never add them.",
+    "database": "SQLite",
+    "finalization_poll_seconds": 0.05,
+    "finalization_timeout_seconds": 240,
+    "growth_qualification": false,
+    "installed_independent_recovery": false,
+    "logging_enabled": false,
+    "producer_cache": false,
+    "production_memory_qualification": false,
+    "progress_reporting_enabled": false,
+    "python": "3.12.3 (main, Apr 15 2024, 18:25:56) [Clang 17.0.6 ]",
+    "reader": "fresh-Native-reader",
+    "sqlite": "3.45.1",
+    "transport": "in-process-TestClient-HTTP",
+    "verification_passes": 1,
+    "wall_time_use": "diagnostic only; no production timing or budget claim"
+  },
+  "counts": {
+    "publication.closure_methods": {
+      "_reference_anchor": 4,
+      "created": 6,
+      "summary_at": 30
+    },
+    "publication.closure_reads._reference_anchor": {
+      "bytes": 45320,
+      "calls": 4,
+      "chunks": 4,
+      "fully_consumed_calls": 4
+    },
+    "publication.closure_reads.summary_at": {
+      "bytes": 298954,
+      "calls": 30,
+      "chunks": 30
+    },
+    "publication.scrypt": {
+      "n=2,r=8,p=1": 24
+    },
+    "publication.upload_journal_reads": {
+      "bytes": 366934,
+      "calls": 36,
+      "chunks": 36,
+      "fully_consumed_calls": 6
+    },
+    "terminal": {
+      "transaction_calls": 1
+    },
+    "terminal.closure_methods": {
+      "_reference_anchor": 2,
+      "created": 1,
+      "summary_at": 5
+    },
+    "terminal.closure_reads.summary_at": {
+      "bytes": 48689,
+      "calls": 5,
+      "chunks": 5
+    },
+    "terminal.upload_journal_reads": {
+      "bytes": 78128,
+      "calls": 8,
+      "chunks": 8,
+      "fully_consumed_calls": 3
+    },
+    "verification.closure_methods": {
+      "_reference_anchor": 10,
+      "created": 5,
+      "summary_at": 31
+    },
+    "verification.closure_reads._reference_anchor": {
+      "bytes": 113300,
+      "calls": 10,
+      "chunks": 10,
+      "fully_consumed_calls": 10
+    },
+    "verification.closure_reads.summary_at": {
+      "bytes": 286401,
+      "calls": 31,
+      "chunks": 31
+    }
+  },
+  "events": [
+    {
+      "members": 2,
+      "phase": "publication"
+    },
+    {
+      "completed": 0,
+      "members": 2,
+      "phase": "append-inputs"
+    },
+    {
+      "completed": 1,
+      "members": 2,
+      "phase": "append-inputs"
+    },
+    {
+      "completed": 2,
+      "members": 2,
+      "phase": "append-inputs"
+    },
+    {
+      "members": 2,
+      "phase": "primary-history-received"
+    },
+    {
+      "completed": 1,
+      "members": 2,
+      "phase": "member-histories-staged"
+    },
+    {
+      "completed": 2,
+      "members": 2,
+      "phase": "member-histories-staged"
+    },
+    {
+      "members": 2,
+      "phase": "finalization"
+    },
+    {
+      "phase": "finalized-receipt-original-receiving"
+    },
+    {
+      "members": 2,
+      "phase": "publication-received"
+    },
+    {
+      "passes": 1,
+      "phase": "full-verification"
+    },
+    {
+      "phase": "full-verification-received"
+    },
+    {
+      "confirmed": true,
+      "phase": "cleanup-received"
+    }
+  ],
+  "final_catalog_projection": {
+    "active_generation_present": true,
+    "exact_members_and_payloads_and_custody_receipts_asserted": true,
+    "generation_matches_finalized_fixture": true,
+    "snapshots": 5
+  },
+  "finalized_original_receiving": {
+    "actual_original_completions": [
+      {
+        "original_slot": {
+          "future_id": 140454664761376,
+          "identity_id": 140455088730032,
+          "key": "PhysicalExecutionKey(collection_id=1, scope_sha256='2418e52d83211e87bd2d114e021a2021848c5ba6d4d6ece40dd22fb80c319c3d')",
+          "owner_id": 140454938314032,
+          "slot_id": 140454676436672,
+          "worker_id": 140454664754176
+        },
+        "received_completion": {
+          "future_id": 140454664761376,
+          "identity_id": 140455088730032,
+          "key": "PhysicalExecutionKey(collection_id=1, scope_sha256='2418e52d83211e87bd2d114e021a2021848c5ba6d4d6ece40dd22fb80c319c3d')",
+          "owner_id": 140454938314032
+        },
+        "same_original": true
+      }
+    ],
+    "after": [
+      {
+        "closed": false,
+        "completed_outcomes": 0,
+        "live_workers": 0,
+        "original_slots": [],
+        "slot_owner_types": [],
+        "slots": 0
+      }
+    ],
+    "before": [
+      {
+        "closed": false,
+        "completed_outcomes": 1,
+        "live_workers": 0,
+        "original_slots": [
+          {
+            "future_id": 140454664761376,
+            "identity_id": 140455088730032,
+            "key": "PhysicalExecutionKey(collection_id=1, scope_sha256='2418e52d83211e87bd2d114e021a2021848c5ba6d4d6ece40dd22fb80c319c3d')",
+            "owner_id": 140454938314032,
+            "slot_id": 140454676436672,
+            "worker_id": 140454664754176
+          }
+        ],
+        "slot_owner_types": [
+          "ArchiveFinalizerRegistry"
+        ],
+        "slots": 1
+      }
+    ],
+    "helper": "tests.support.finalization.drive_finalization_turn",
+    "helper_calls": 1,
+    "limit": 1,
+    "progressed": 2,
+    "remaining_finalizer_contexts": 0,
+    "seconds_diagnostic": 0.02039001699995424
+  },
+  "format": "riverhog-991-faithful-core-full-path/v1",
+  "geometry": {
+    "payload_sizes": [
+      65536,
+      65536
+    ],
+    "required_journals": 0,
+    "retained_journals": 0,
+    "shared_claim_members": 2,
+    "shared_root_members": 2
+  },
+  "intended_module_origins": {
+    "collection_uploads": "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/collection_uploads.py",
+    "corpus": "/workspace/scratch/f496214196e9/riverhog/packages/riverhog-provenance/src/riverhog_provenance/corpus.py",
+    "history": "/workspace/scratch/f496214196e9/riverhog/packages/riverhog-provenance/src/riverhog_provenance/history.py",
+    "publication_fixture": "/workspace/scratch/f496214196e9/riverhog/tests/support/qualification/canonical_history_scale.py",
+    "upload_terminal_reference": "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/upload_terminal_reference.py"
+  },
+  "intended_root_module_count": 370,
+  "label": "candidate",
+  "members": 2,
+  "observer_file_unchanged_during_observation": true,
+  "observer_sha256": "ddf6de3d02ded0c9a2855b5426a8a9668e6e5182858fbdccd1311869a9282d5a",
+  "observer_sha256_after": "ddf6de3d02ded0c9a2855b5426a8a9668e6e5182858fbdccd1311869a9282d5a",
+  "physical_after_close": [
+    {
+      "closed": true,
+      "completed_outcomes": 0,
+      "live_workers": 0,
+      "original_slots": [],
+      "slot_owner_types": [],
+      "slots": 0
+    }
+  ],
+  "physical_after_publication": [
+    {
+      "closed": false,
+      "completed_outcomes": 0,
+      "live_workers": 0,
+      "original_slots": [],
+      "slot_owner_types": [],
+      "slots": 0
+    }
+  ],
+  "physical_before_close": [
+    {
+      "closed": false,
+      "completed_outcomes": 0,
+      "live_workers": 0,
+      "original_slots": [],
+      "slot_owner_types": [],
+      "slots": 0
+    }
+  ],
+  "prepared_primary_existed_after_owned_close": true,
+  "prepared_primary_removed_before_verification": true,
+  "process_receiving": {
+    "actual_child_exit_received": true,
+    "exit_code": 0,
+    "timed_out": false
+  },
+  "publication_seconds_diagnostic": 78.09533498199994,
+  "receiving": {
+    "all_physical_owners_closed": true,
+    "errors": [],
+    "live_physical_workers": 0,
+    "original_owner_close_returns": {
+      "api": 3,
+      "container": 1,
+      "transport": 1
+    },
+    "seconds_diagnostic": 0.02122408600007475,
+    "tmp_directory_children_after_close": [],
+    "unreceived_physical_slots": 0
+  },
+  "source_after": {
+    "git_status": "M packages/riverhog-provenance/src/riverhog_provenance/corpus.py\n M packages/riverhog-provenance/src/riverhog_provenance/history.py\n M riverhog/src/riverhog_core/services/collection_uploads.py\n M tests/unit/test_imported_history_finalization.py\n?? packages/riverhog-provenance/tests/test_corpus_reference_anchor.py\n?? packages/riverhog-provenance/tests/test_history_reference_resolver.py\n?? riverhog/src/riverhog_core/services/upload_terminal_reference.py\n?? tests/unit/test_upload_terminal_reference.py",
+    "head": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+    "repository": "/workspace/scratch/f496214196e9/riverhog",
+    "source_sha256": {
+      "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b",
+      "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca",
+      "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662",
+      "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7",
+      "tests/support/qualification/canonical_history_scale.py": "f94bbadbb0b03650d53315146d84deb4569dccba4c2a6bb123ded1e461cf3cde",
+      "tests/support/qualification/publication_evidence.py": "c18ce32bcd4f5799ad1eb9d167397d65ec902f1f4d2b07b6f82e95f5682a0b75",
+      "tests/support/qualification/publication_geometry.py": "e0eaaec18e02b5f97409125072aee3f280aa3e0873df23986c1349d84d626a5b",
+      "tests/support/qualification/publication_profile.py": "a6cb3e8e6a614ca3cbf380373c6ef7cd03f15f220d545c86d658e05841bc9b10",
+      "tests/support/runtime_config.py": "6280446a2da9c5cdf260203f76b0aa845600b0872294e19892a660f977ab22ff",
+      "tests/unit/test_operation_lifecycle_api.py": "d16b70e9dbb9b236628e4b646f774e70dd8a5f6a7b8a11402424c59edfb909a0",
+      "uv.lock": "16b64145aa11bfbd6d2076a7a5adc783ed7d2e000237f9c31e9977ef48815f24"
+    },
+    "tracked_diff_sha256": "fef53b1f5be6dd762d16b42095e6a86eb30da82311dc570a987490ddf3e91d7b"
+  },
+  "source_before": {
+    "git_status": "M packages/riverhog-provenance/src/riverhog_provenance/corpus.py\n M packages/riverhog-provenance/src/riverhog_provenance/history.py\n M riverhog/src/riverhog_core/services/collection_uploads.py\n M tests/unit/test_imported_history_finalization.py\n?? packages/riverhog-provenance/tests/test_corpus_reference_anchor.py\n?? packages/riverhog-provenance/tests/test_history_reference_resolver.py\n?? riverhog/src/riverhog_core/services/upload_terminal_reference.py",
+    "head": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+    "repository": "/workspace/scratch/f496214196e9/riverhog",
+    "source_sha256": {
+      "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b",
+      "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca",
+      "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662",
+      "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7",
+      "tests/support/qualification/canonical_history_scale.py": "f94bbadbb0b03650d53315146d84deb4569dccba4c2a6bb123ded1e461cf3cde",
+      "tests/support/qualification/publication_evidence.py": "c18ce32bcd4f5799ad1eb9d167397d65ec902f1f4d2b07b6f82e95f5682a0b75",
+      "tests/support/qualification/publication_geometry.py": "e0eaaec18e02b5f97409125072aee3f280aa3e0873df23986c1349d84d626a5b",
+      "tests/support/qualification/publication_profile.py": "a6cb3e8e6a614ca3cbf380373c6ef7cd03f15f220d545c86d658e05841bc9b10",
+      "tests/support/runtime_config.py": "6280446a2da9c5cdf260203f76b0aa845600b0872294e19892a660f977ab22ff",
+      "tests/unit/test_operation_lifecycle_api.py": "d16b70e9dbb9b236628e4b646f774e70dd8a5f6a7b8a11402424c59edfb909a0",
+      "uv.lock": "16b64145aa11bfbd6d2076a7a5adc783ed7d2e000237f9c31e9977ef48815f24"
+    },
+    "tracked_diff_sha256": "fef53b1f5be6dd762d16b42095e6a86eb30da82311dc570a987490ddf3e91d7b"
+  },
+  "source_files_unchanged_during_observation": true,
+  "stored_reads": {
+    "bytes": 269003,
+    "calls": 64,
+    "distinct_objects": 24
+  },
+  "success": true,
+  "unexpected_intended_source_origins": {},
+  "verified": {
+    "archive_root_sha256": "7e935240a38e9e25d535661a6b5333f71b66d961d1ac84131d25d6d3ddd32673",
+    "extents": {
+      "bound-and-required-history": {
+        "journal_occurrences": 6,
+        "logical_journal_bytes": 55468,
+        "per_member": [
+          {
+            "artifact_id": "7e984a5b73804c14b9ba479108c8d073d8d6689d4d254c1e86f191a727e40ae8",
+            "journal_bytes": 27734,
+            "journals": 3
+          },
+          {
+            "artifact_id": "9087a3961f85400a90404625d55db5d3f0ae386d74034f41bbd0ba3690e44e3b",
+            "journal_bytes": 27734,
+            "journals": 3
+          }
+        ],
+        "unique_entries": 5,
+        "unique_journal_bytes": 29439,
+        "unique_journals": 3
+      },
+      "complete-retained-history": {
+        "journal_occurrences": 6,
+        "logical_journal_bytes": 55468,
+        "per_member": [
+          {
+            "artifact_id": "7e984a5b73804c14b9ba479108c8d073d8d6689d4d254c1e86f191a727e40ae8",
+            "journal_bytes": 27734,
+            "journals": 3
+          },
+          {
+            "artifact_id": "9087a3961f85400a90404625d55db5d3f0ae386d74034f41bbd0ba3690e44e3b",
+            "journal_bytes": 27734,
+            "journals": 3
+          }
+        ],
+        "unique_entries": 5,
+        "unique_journal_bytes": 29439,
+        "unique_journals": 3
+      }
+    },
+    "members": 2,
+    "payload_bytes": 131072,
+    "physical_entries": 5,
+    "physical_journal_bytes": 29439,
+    "physical_journals": 3,
+    "shared_documentary_primaries": 2,
+    "shared_required_journal_bytes": 26029,
+    "shared_required_journals": 3,
+    "shared_root_attachments": 2,
+    "source_and_upload_scratch_removed": true,
+    "stored_publication": {
+      "archive_objects": 24,
+      "part_checks": 2,
+      "plaintext_archive_bytes": 174401,
+      "stored_archive_bytes": 178564,
+      "whole_object_checks": 22
+    },
+    "verification_seconds": 10.199665264000032
+  },
+  "workspace_removed_after_child_received": true
+}

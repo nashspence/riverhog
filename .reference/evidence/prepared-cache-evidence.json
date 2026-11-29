@@ -1,0 +1,124 @@
+{
+  "source": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+  "boundary": "One actual next service unit after a warmed prepared Native owner; no whole-operation timing or terminal acceptance claim.",
+  "diagnostic_only": "Unsafe cached-positive monkeypatch is a counterexample, not candidate production code.",
+  "wall_seconds": 22.832478502000015,
+  "results": [
+    {
+      "fault": "epoch-frame",
+      "mode": "maintained-source",
+      "exception": {
+        "type": "RuntimeError",
+        "message": "journal epoch checkpoint lost its last published frame"
+      },
+      "job_state_before": "active",
+      "job_state_after": "active",
+      "catalog_progress_changed": false,
+      "same_original_native_owner": true,
+      "terminal_anchor": null,
+      "catalog_readers_closed": true,
+      "original_owner_received": true,
+      "catalog_readers_closed_after_receiving": true
+    },
+    {
+      "fault": "epoch-frame",
+      "mode": "unsafe-cached-positive-diagnostic",
+      "exception": null,
+      "job_state_before": "active",
+      "job_state_after": "active",
+      "catalog_progress_changed": true,
+      "same_original_native_owner": true,
+      "terminal_anchor": null,
+      "catalog_readers_closed": true,
+      "original_owner_received": true,
+      "catalog_readers_closed_after_receiving": true
+    },
+    {
+      "fault": "topology-fact",
+      "mode": "maintained-source",
+      "exception": {
+        "type": "RuntimeError",
+        "message": "topology checkpoint lost its last documentary fact"
+      },
+      "job_state_before": "active",
+      "job_state_after": "active",
+      "catalog_progress_changed": false,
+      "same_original_native_owner": true,
+      "terminal_anchor": null,
+      "catalog_readers_closed": true,
+      "original_owner_received": true,
+      "catalog_readers_closed_after_receiving": true
+    },
+    {
+      "fault": "topology-fact",
+      "mode": "unsafe-cached-positive-diagnostic",
+      "exception": null,
+      "job_state_before": "active",
+      "job_state_after": "active",
+      "catalog_progress_changed": true,
+      "same_original_native_owner": true,
+      "terminal_anchor": null,
+      "catalog_readers_closed": true,
+      "original_owner_received": true,
+      "catalog_readers_closed_after_receiving": true
+    },
+    {
+      "fault": "union-arc",
+      "mode": "maintained-source",
+      "exception": {
+        "type": "RuntimeError",
+        "message": "epoch union checkpoint lost its last published arc"
+      },
+      "job_state_before": "active",
+      "job_state_after": "active",
+      "catalog_progress_changed": false,
+      "same_original_native_owner": true,
+      "terminal_anchor": null,
+      "catalog_readers_closed": true,
+      "original_owner_received": true,
+      "catalog_readers_closed_after_receiving": true
+    },
+    {
+      "fault": "union-arc",
+      "mode": "unsafe-cached-positive-diagnostic",
+      "exception": null,
+      "job_state_before": "active",
+      "job_state_after": "active",
+      "catalog_progress_changed": true,
+      "same_original_native_owner": true,
+      "terminal_anchor": null,
+      "catalog_readers_closed": true,
+      "original_owner_received": true,
+      "catalog_readers_closed_after_receiving": true
+    },
+    {
+      "fault": "rank-vertex",
+      "mode": "maintained-source",
+      "exception": {
+        "type": "RuntimeError",
+        "message": "epoch rank lost its last published vertex"
+      },
+      "job_state_before": "active",
+      "job_state_after": "active",
+      "catalog_progress_changed": false,
+      "same_original_native_owner": true,
+      "terminal_anchor": null,
+      "catalog_readers_closed": true,
+      "original_owner_received": true,
+      "catalog_readers_closed_after_receiving": true
+    },
+    {
+      "fault": "rank-vertex",
+      "mode": "unsafe-cached-positive-diagnostic",
+      "exception": null,
+      "job_state_before": "active",
+      "job_state_after": "active",
+      "catalog_progress_changed": true,
+      "same_original_native_owner": true,
+      "terminal_anchor": null,
+      "catalog_readers_closed": true,
+      "original_owner_received": true,
+      "catalog_readers_closed_after_receiving": true
+    }
+  ]
+}

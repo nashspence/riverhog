@@ -1,0 +1,58 @@
+.........F........                                                       [100%]
+=================================== FAILURES ===================================
+___ test_reference_anchor_work_uses_index_seeks_without_journal_extent_reads ___
+
+graph = {'activities': [{'assertion_id': 'urn:uuid:275d3cfd-4342-4016-b0e9-bdceb867d6d6', 'associations': [{'agent_id': 'urn:u...esignator': False, 'repeatable': True, ...}, 'capture_id': 'urn:uuid:1b2be0ba-5402-4ce7-8f2e-5e40aa4c3fa6', ...}], ...}
+who = 'urn:uuid:5f4679ce-75fe-5e1d-affa-78c842cf818f'
+catalog = <riverhog_provenance_contracts.schemas.ContractCatalog object at 0x7f6acf5399a0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f6acf5cac00>
+record_property = <function record_property.<locals>.append_property at 0x7f6acf6b3ce0>
+
+    @pytest.mark.growth_witness(
+        "native-corpus-reference-anchor-work/v1",
+        gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+        operation="riverhog_provenance.corpus.CanonicalCorpusValidator.reference_anchor",
+    )
+    def test_reference_anchor_work_uses_index_seeks_without_journal_extent_reads(
+        graph, who, catalog, monkeypatch, record_property
+    ):
+        samples = []
+        for sources, frames in ((1, 1), (4, 1), (1, 17), (4, 17)):
+            with CanonicalCorpusValidator() as corpus:
+                for _ in range(sources):
+                    raw = history(
+                        create_journal(graph, recorded_by_agent_id=who, catalog=catalog),
+                        frames,
+                        catalog,
+                    )
+                    with validate_journal(raw, catalog=catalog) as current:
+                        corpus.add(current)
+                        selected = external_reference(current, current.states[0]["id"])
+                        expected = HistoryJournalAnchor.from_mapping(current.anchor_at(0))
+>               samples.append(_measure(corpus, selected, expected, monkeypatch))
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+packages/riverhog-provenance/tests/test_corpus_reference_anchor.py:175: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+packages/riverhog-provenance/tests/test_corpus_reference_anchor.py:149: in _measure
+    return record(
+packages/riverhog-provenance/tests/test_source_anchor_growth.py:152: in record
+    (binding,), numeric_policy=numeric_policy_from_environment(os.environ)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/validation_numeric.py:153: in numeric_policy_from_environment
+    return _from_identity(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+identity = {}
+
+    def _from_identity(identity: Mapping[str, object]) -> NumericWorkPolicy:
+        if set(identity) != set(_FIELDS) or identity["profile"] != PROFILE_NAME:
+>           raise NumericConfigurationError(
+                "missing or malformed qualification numeric resource identity"
+            )
+E           scripts.validation_numeric.NumericConfigurationError: missing or malformed qualification numeric resource identity
+
+scripts/validation_numeric.py:102: NumericConfigurationError
+=========================== short test summary info ============================
+FAILED packages/riverhog-provenance/tests/test_corpus_reference_anchor.py::test_reference_anchor_work_uses_index_seeks_without_journal_extent_reads
+1 failed, 17 passed in 19.37s

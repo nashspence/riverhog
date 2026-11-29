@@ -1,0 +1,202 @@
+{"runner_sha256": "c4b33e256e5f3447eee03e0233e7acc7dc9d0607fb370041964472d40bee087f", "source_before": {"packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b", "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca", "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662", "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7"}, "numeric_policy": {"profile": "qualification", "max_work": "907920445364", "max_integer_bits": "84", "reader_sha256": "4f08bc6148007c7194b2451cdd885b04ada30806b6ee1f6c5e6d29433885720a"}, "arguments": ["-q", "-o", "junit_family=legacy", "tests/unit/test_upload_terminal_reference.py", "--junitxml=/workspace/scratch/f496214196e9/growth-service-final-tests.xml"]}
+...FF                                                                    [100%]
+=================================== FAILURES ===================================
+____ test_terminal_reference_fanout_does_not_multiply_current_source_bytes _____
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-7/test_terminal_reference_fanout0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f8c7101bbc0>
+record_property = <function record_property.<locals>.append_property at 0x7f8c70dad580>
+
+    @pytest.mark.growth_witness(
+        "riverhog-terminal-reference-fanout-work/v1",
+        gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+        operation="riverhog_core.services.upload_terminal_reference.selected_upload_terminal_reference_anchor",
+    )
+    def test_terminal_reference_fanout_does_not_multiply_current_source_bytes(
+        tmp_path, monkeypatch, record_property
+    ):
+        samples = []
+        for roots in (1, 4):
+>           with _staged_references(
+                tmp_path / str(roots), monkeypatch, roots=roots, padding=4096
+            ) as case:
+
+tests/unit/test_upload_terminal_reference.py:288: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../toolchain/python/cpython-3.12.3-linux-x86_64-gnu/lib/python3.12/contextlib.py:137: in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+directory = PosixPath('/tmp/pytest-of-agent/pytest-7/test_terminal_reference_fanout0/1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f8c7101bbc0>
+roots = 1, padding = 4096
+
+    @contextmanager
+    def _staged_references(directory, monkeypatch, *, roots=1, padding=0):
+        monkeypatch.setattr(service_owner, "_FINALIZATION_FILE_BATCH", 1)
+        shared = source(padding)
+        with validate_journal(shared) as summary:
+            shared_anchor = HistoryJournalAnchor.from_mapping(summary.anchor)
+            selected = external_reference(summary, summary.states[0]["id"])
+        journals = [(shared, shared_anchor)]
+        for _ in range(roots):
+            who = new_id()
+            raw = create_journal(
+                {
+                    "agents": [assertion("agent", who, id=who, kind="software")],
+                    "extensions": [
+                        assertion(
+                            "extension",
+                            who,
+                            subject=selected,
+                            property="urn:test:shared-documentary-source",
+                            value={"type": "text", "value": "required retained fact"},
+                        )
+                    ],
+                },
+                recorded_by_agent_id=who,
+            )
+            with validate_journal(raw) as summary:
+                journals.append((raw, HistoryJournalAnchor.from_mapping(summary.anchor)))
+        with _case(directory, "segment", artifact_count=1) as case:
+            primary = _bind_primary(case.service, case.collection_id, format(1, "064x"), case.content)
+            for raw, anchor in journals:
+                _upload_provenance_journal(
+                    case.service,
+                    case.collection_id,
+                    anchor.journal_id,
+                    raw,
+                    hashlib.sha256(raw).hexdigest(),
+                )
+            with MemberHistoryBuilder(
+                artifact_id=primary.binding.artifact_id,
+                bytes=len(case.content),
+                sha256=hashlib.sha256(case.content).hexdigest(),
+                primary=MemberHistoryPrimary.from_mapping(
+                    {
+                        "journal": primary.binding.journal.model_dump(mode="json"),
+                        "delivery_association_id": primary.binding.delivery_association_id,
+                    }
+                ),
+            ) as builder:
+                for _raw, anchor in journals:
+                    builder.add_root(MemberHistoryRoot(anchor, "retained"))
+                binding, _ = builder.seal()
+                for raw in builder.objects():
+                    case.service.stage_history_structure(case.collection_id, raw)
+                case.service.bind_member_histories(
+                    case.collection_id,
+                    MemberHistoryBindingBatchDocument.model_validate(
+                        {"bindings": [binding.to_mapping()]}
+                    ),
+                )
+            _seal(case)
+            case.claim = case.service._claim_due_finalization()
+            assert case.claim is not None
+            assert case.service._stage_next_member_histories(case.collection_id)
+>           assert not case.service._stage_next_member_histories(case.collection_id)
+E           AssertionError: assert not True
+E            +  where True = _stage_next_member_histories(1)
+E            +    where _stage_next_member_histories = <riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7f8c70965b80>._stage_next_member_histories
+E            +      where <riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7f8c70965b80> = namespace(service=<riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7f8c70965b8...claim=_FinalizationClaim(collection_id=1, claim_id='e2e833c5c08a48ee60ac47e76d378cd1eb9ad03511b7a82db8704b744f142a25')).service
+E            +    and   1 = namespace(service=<riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7f8c70965b8...claim=_FinalizationClaim(collection_id=1, claim_id='e2e833c5c08a48ee60ac47e76d378cd1eb9ad03511b7a82db8704b744f142a25')).collection_id
+
+tests/unit/test_upload_terminal_reference.py:256: AssertionError
+_ test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources _
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-7/test_terminal_reference_cold_c0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f8c71019190>
+
+    def test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources(
+        tmp_path, monkeypatch
+    ):
+>       with _staged_references(tmp_path, monkeypatch, padding=128) as case:
+
+tests/unit/test_upload_terminal_reference.py:318: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../toolchain/python/cpython-3.12.3-linux-x86_64-gnu/lib/python3.12/contextlib.py:137: in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+directory = PosixPath('/tmp/pytest-of-agent/pytest-7/test_terminal_reference_cold_c0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f8c71019190>
+roots = 1, padding = 128
+
+    @contextmanager
+    def _staged_references(directory, monkeypatch, *, roots=1, padding=0):
+        monkeypatch.setattr(service_owner, "_FINALIZATION_FILE_BATCH", 1)
+        shared = source(padding)
+        with validate_journal(shared) as summary:
+            shared_anchor = HistoryJournalAnchor.from_mapping(summary.anchor)
+            selected = external_reference(summary, summary.states[0]["id"])
+        journals = [(shared, shared_anchor)]
+        for _ in range(roots):
+            who = new_id()
+            raw = create_journal(
+                {
+                    "agents": [assertion("agent", who, id=who, kind="software")],
+                    "extensions": [
+                        assertion(
+                            "extension",
+                            who,
+                            subject=selected,
+                            property="urn:test:shared-documentary-source",
+                            value={"type": "text", "value": "required retained fact"},
+                        )
+                    ],
+                },
+                recorded_by_agent_id=who,
+            )
+            with validate_journal(raw) as summary:
+                journals.append((raw, HistoryJournalAnchor.from_mapping(summary.anchor)))
+        with _case(directory, "segment", artifact_count=1) as case:
+            primary = _bind_primary(case.service, case.collection_id, format(1, "064x"), case.content)
+            for raw, anchor in journals:
+                _upload_provenance_journal(
+                    case.service,
+                    case.collection_id,
+                    anchor.journal_id,
+                    raw,
+                    hashlib.sha256(raw).hexdigest(),
+                )
+            with MemberHistoryBuilder(
+                artifact_id=primary.binding.artifact_id,
+                bytes=len(case.content),
+                sha256=hashlib.sha256(case.content).hexdigest(),
+                primary=MemberHistoryPrimary.from_mapping(
+                    {
+                        "journal": primary.binding.journal.model_dump(mode="json"),
+                        "delivery_association_id": primary.binding.delivery_association_id,
+                    }
+                ),
+            ) as builder:
+                for _raw, anchor in journals:
+                    builder.add_root(MemberHistoryRoot(anchor, "retained"))
+                binding, _ = builder.seal()
+                for raw in builder.objects():
+                    case.service.stage_history_structure(case.collection_id, raw)
+                case.service.bind_member_histories(
+                    case.collection_id,
+                    MemberHistoryBindingBatchDocument.model_validate(
+                        {"bindings": [binding.to_mapping()]}
+                    ),
+                )
+            _seal(case)
+            case.claim = case.service._claim_due_finalization()
+            assert case.claim is not None
+            assert case.service._stage_next_member_histories(case.collection_id)
+>           assert not case.service._stage_next_member_histories(case.collection_id)
+E           AssertionError: assert not True
+E            +  where True = _stage_next_member_histories(1)
+E            +    where _stage_next_member_histories = <riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7f8c7039e390>._stage_next_member_histories
+E            +      where <riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7f8c7039e390> = namespace(service=<riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7f8c7039e39...claim=_FinalizationClaim(collection_id=1, claim_id='184f7b3abb94c7562d63e737aa8f62e1dc8b9a1616b156761e763e4d46f1e36f')).service
+E            +    and   1 = namespace(service=<riverhog_core.services.collection_uploads.SqlAlchemyCollectionUploadService object at 0x7f8c7039e39...claim=_FinalizationClaim(collection_id=1, claim_id='184f7b3abb94c7562d63e737aa8f62e1dc8b9a1616b156761e763e4d46f1e36f')).collection_id
+
+tests/unit/test_upload_terminal_reference.py:256: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_upload_terminal_reference.py::test_terminal_reference_fanout_does_not_multiply_current_source_bytes
+FAILED tests/unit/test_upload_terminal_reference.py::test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources
+2 failed, 3 passed in 65.46s (0:01:05)
+{"pytest_exit": 1, "elapsed_seconds": 66.6583356709998, "source_after": {"packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b", "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca", "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662", "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7"}, "source_stable": true}

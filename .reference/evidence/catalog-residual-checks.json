@@ -1,0 +1,68 @@
+{
+  "source_base": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+  "scope": "catalog-owner unit witness with maintained synthetic catalog header; not full publication",
+  "source_observation": "Cases ran while the unrelated terminal callback draft was in development. The catalog actor/corpus and generic summary body are byte-identical to the source base; this is not final-commit qualification.",
+  "owner_sources": {
+    "catalog_owner": {
+      "source": "riverhog/src/riverhog_core/services/collection_uploads.py",
+      "symbol": "_advance_catalog_canonical_index",
+      "identical_to_source_base": true,
+      "sha256": "2793480cbdaa7d74845ecebe769e9feae765124c8111053a2744ad85f794964a"
+    },
+    "catalog_corpus": {
+      "source": "riverhog/src/riverhog_core/services/collection_uploads.py",
+      "symbol": "_StagedCanonicalCorpus",
+      "identical_to_source_base": true,
+      "sha256": "22d7dcb2213aff626b0275ab493b7e9334ec6544413bc3e68064d534ff860d72"
+    },
+    "generic_summary": {
+      "source": "packages/riverhog-provenance/src/riverhog_provenance/history.py",
+      "symbol": "summary_at",
+      "identical_to_source_base": true,
+      "sha256": "4470f48ecbc4c4f907f6e126552ca103ff116c4ef4496de46b411f12fd513bb4"
+    }
+  },
+  "corrected_probe_outcome": "both finite cases completed; exact doubling of shared read calls and bytes asserted",
+  "earlier_probe_failure": "The initial probe reached index completion but then asserted a nonempty SealedJournalResultAdmission.verify_current counter. Native opening uses _SealedSource.verify_current instead; the corrected probe observes that actual fence. This was an instrumentation assertion failure, not a product failure.",
+  "index_output": [
+    {
+      "fanout": 1,
+      "index_rows": {
+        "collection_provenance_index_generations": 1,
+        "collection_provenance_index_state": 1,
+        "collection_provenance_index_members": 2,
+        "collection_provenance_index_snapshots": 4,
+        "collection_provenance_index_entries": 7,
+        "collection_provenance_index_assertions": 47,
+        "collection_provenance_index_edges": 49,
+        "collection_provenance_index_memberships": 67,
+        "collection_provenance_index_profiles": 10,
+        "collection_provenance_index_values": 591,
+        "collection_provenance_index_text_chunks": 557
+      }
+    },
+    {
+      "fanout": 2,
+      "index_rows": {
+        "collection_provenance_index_generations": 1,
+        "collection_provenance_index_state": 1,
+        "collection_provenance_index_members": 2,
+        "collection_provenance_index_snapshots": 4,
+        "collection_provenance_index_entries": 7,
+        "collection_provenance_index_assertions": 47,
+        "collection_provenance_index_edges": 49,
+        "collection_provenance_index_memberships": 86,
+        "collection_provenance_index_profiles": 10,
+        "collection_provenance_index_values": 591,
+        "collection_provenance_index_text_chunks": 557
+      }
+    }
+  ],
+  "all_cleanup_true": true,
+  "all_native_current_checks_true": true,
+  "source_endpoints_unchanged": true,
+  "raw_json_sha256": "8f9425d7101a9a2a100e0362a91995aa7160ac7241fd0c5d98202d9999a2c891",
+  "probe_sha256": "ce35c3637dc555b589aecab0e0287bfd77402aaf59bdded9868644f3ffe68993",
+  "shared_input_sha256": "433a451034b9b04658f10b27d71c5182106b1fd7ef1ead36a6448166b3730ae9",
+  "lint": "locked .venv/bin/ruff check passed"
+}

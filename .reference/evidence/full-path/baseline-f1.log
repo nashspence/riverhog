@@ -1,0 +1,10 @@
+{"members": 1, "phase": "publication"}
+{"completed": 0, "members": 1, "phase": "append-inputs"}
+{"completed": 1, "members": 1, "phase": "append-inputs"}
+{"members": 1, "phase": "primary-history-received"}
+{"completed": 1, "members": 1, "phase": "member-histories-staged"}
+{"members": 1, "phase": "finalization"}
+{"members": 1, "phase": "publication-received"}
+{"passes": 1, "phase": "full-verification"}
+{"phase": "full-verification-received"}
+{"confirmed": false, "phase": "cleanup-received"}

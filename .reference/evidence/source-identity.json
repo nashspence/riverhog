@@ -1,0 +1,35 @@
+{
+  "base_commit": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+  "base_tree": "7edd34351b93927fa5f94d56cd3619292daf0a37",
+  "applied_tree": "5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43",
+  "reproduced_applied_tree": "5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43",
+  "patch": "proposed/terminal-reference.patch",
+  "patch_sha256": "25a3e38418c7fd70539fe4b5b511bdc224e842e20c4d23fdf2e834a53c069f04",
+  "files_sha256": {
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "510d9896621d158aa32a562c2471e7957e50dff7d2a17bcb07007cb58e8f084b",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py": "c6fdceed600e20a99b462e1aba7efb202ccd9ba307fd3c030f791844c35d97ca",
+    "riverhog/src/riverhog_core/services/collection_uploads.py": "6f86f40940c22d40fbb4e17bc29a56dcd488f0d7d270b34959d4770f05ecf662",
+    "riverhog/src/riverhog_core/services/upload_terminal_reference.py": "395c7ff5ef9a86fc2fd9fd349a1baa045ba88c6187c7e0dfccda8864542bafe7",
+    "packages/riverhog-provenance/tests/test_corpus_reference_anchor.py": "8981a966b229392fd26dca2d4054a2e2e03ebf8cc95687b58553dea8095dd6e7",
+    "packages/riverhog-provenance/tests/test_history_reference_resolver.py": "43c2ba7fbb31e6f463d371f7a83d8f67999dd9e328331e84fb9c6bff52f6b8ca",
+    "tests/unit/test_imported_history_finalization.py": "1f515ae81137e436f5b6df65156387064a94d19468640c681f629af1a62cf1e9",
+    "tests/unit/test_upload_terminal_reference.py": "3efc72b093ae81f30ad4bb039ad7e5b15f36786fc7c2d12441a4a9b033d8ae68"
+  },
+  "production_files": [
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py",
+    "riverhog/src/riverhog_core/services/collection_uploads.py",
+    "riverhog/src/riverhog_core/services/upload_terminal_reference.py"
+  ],
+  "reference_source_relationship": "Product paths in the reference publication remain at the base. This exact proposed patch reconstructs the separate applied tree. Recorded per-check source windows govern evidence attribution; the full matrix uses a documented pre-guard history.py predecessor.",
+  "proffer_contract_commit": "2ce5e15c3191fcdc2be70213c0170f57c852a883",
+  "patch_verification": "Applied cleanly to a fresh index of the exact base; resulting tree exactly matches the frozen proposed source and tests.",
+  "later_inspected": {
+    "ref": "main",
+    "commit": "b575d19237bbba853e12748dbe13b977f09d1cb5",
+    "tree": "7edd34351b93927fa5f94d56cd3619292daf0a37",
+    "identical_to_base_tree": true,
+    "diff_empty": true,
+    "meaning": "Content drift check only, no additional runtime/CI/merge-checkout qualification."
+  }
+}

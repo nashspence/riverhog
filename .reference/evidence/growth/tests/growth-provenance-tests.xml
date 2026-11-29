@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="50" time="143.846" timestamp="2026-11-28T18:11:13.487709-08:00" hostname="4239d80638ee"><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_matches_original_provider_for_retired_and_replaced_assertions" time="8.331" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_requires_every_original_address_coordinate[journal_id]" time="0.449" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_requires_every_original_address_coordinate[entry_id]" time="0.451" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_requires_every_original_address_coordinate[sequence]" time="0.448" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_requires_every_original_address_coordinate[json_sha256]" time="0.449" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_requires_every_original_address_coordinate[assertion_id]" time="0.451" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_requires_every_original_address_coordinate[object_id]" time="0.448" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_requires_every_original_address_coordinate[object_type]" time="0.455" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_requires_population_and_an_open_owner" time="0.580" /><testcase classname="packages.riverhog-provenance.tests.test_corpus_reference_anchor" name="test_reference_anchor_work_uses_index_seeks_without_journal_extent_reads" time="0.013"><error message="failed on setup with &quot;pytest.PytestWarning: record_property is incompatible with junit_family 'xunit2' (use 'legacy' or 'xunit1')&quot;">cls = &lt;class '_pytest.runner.CallInfo'&gt;
+func = &lt;function call_and_report.&lt;locals&gt;.&lt;lambda&gt; at 0x7fbcefd9eac0&gt;
+when = 'setup'
+reraise = (&lt;class '_pytest.outcomes.Exit'&gt;, &lt;class 'KeyboardInterrupt'&gt;)
+
+    @classmethod
+    def from_call(
+        cls,
+        func: Callable[[], TResult],
+        when: Literal["collect", "setup", "call", "teardown"],
+        reraise: type[BaseException] | tuple[type[BaseException], ...] | None = None,
+    ) -&gt; CallInfo[TResult]:
+        """Call func, wrapping the result in a CallInfo.
+    
+        :param func:
+            The function to call. Called without arguments.
+        :type func: Callable[[], _pytest.runner.TResult]
+        :param when:
+            The phase in which the function is called.
+        :param reraise:
+            Exception or exceptions that shall propagate if raised by the
+            function, instead of being wrapped in the CallInfo.
+        """
+        excinfo = None
+        instant = timing.Instant()
+        try:
+&gt;           result: TResult | None = func()
+                                     ^^^^^^
+
+.venv/lib/python3.12/site-packages/_pytest/runner.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/_pytest/runner.py:250: in &lt;lambda&gt;
+    lambda: runtest_hook(item=item, **kwds),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/pluggy/_hooks.py:512: in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/pluggy/_manager.py:120: in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/_pytest/logging.py:858: in pytest_runtest_setup
+    yield
+.venv/lib/python3.12/site-packages/_pytest/capture.py:895: in pytest_runtest_setup
+    return (yield)
+            ^^^^^
+.venv/lib/python3.12/site-packages/_pytest/runner.py:170: in pytest_runtest_setup
+    item.session._setupstate.setup(item)
+.venv/lib/python3.12/site-packages/_pytest/runner.py:536: in setup
+    col.setup()
+.venv/lib/python3.12/site-packages/_pytest/python.py:1710: in setup
+    self._request._fillfixtures()
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:806: in _fillfixtures
+    item.funcargs[argname] = self.getfixturevalue(argname)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:630: in getfixturevalue
+    fixturedef = self._get_active_fixturedef(argname)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:726: in _get_active_fixturedef
+    fixturedef.execute(request=subrequest)
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:1232: in execute
+    result: FixtureValue = ihook.pytest_fixture_setup(
+.venv/lib/python3.12/site-packages/pluggy/_hooks.py:512: in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/pluggy/_manager.py:120: in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/pluggy/_callers.py:53: in run_old_style_hookwrapper
+    return result.get_result()
+           ^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/pluggy/_callers.py:38: in run_old_style_hookwrapper
+    res = yield
+          ^^^^^
+.venv/lib/python3.12/site-packages/_pytest/setuponly.py:36: in pytest_fixture_setup
+    return (yield)
+            ^^^^^
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:1328: in pytest_fixture_setup
+    result = call_fixture_func(fixturefunc, request, kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:1005: in call_fixture_func
+    fixture_result = fixturefunc(**kwargs)
+                     ^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/_pytest/junitxml.py:289: in record_property
+    _warn_incompatibility_with_xunit2(request, "record_property")
+.venv/lib/python3.12/site-packages/_pytest/junitxml.py:267: in _warn_incompatibility_with_xunit2
+    request.node.warn(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;Function test_reference_anchor_work_uses_index_seeks_without_journal_extent_reads&gt;
+warning = PytestWarning("record_property is incompatible with junit_family 'xunit2' (use 'legacy' or 'xunit1')")
+
+    def warn(self, warning: Warning) -&gt; None:
+        """Issue a warning for this Node.
+    
+        Warnings will be displayed after the test session, unless explicitly suppressed.
+    
+        :param Warning warning:
+            The warning instance to issue.
+    
+        :raises ValueError: If ``warning`` instance is not a subclass of Warning.
+    
+        Example usage:
+    
+        .. code-block:: python
+    
+            node.warn(PytestWarning("some message"))
+            node.warn(UserWarning("some message"))
+    
+        .. versionchanged:: 6.2
+            Any subclass of :class:`Warning` is now accepted, rather than only
+            :class:`PytestWarning &lt;pytest.PytestWarning&gt;` subclasses.
+        """
+        # enforce type checks here to avoid getting a generic type error later otherwise.
+        if not isinstance(warning, Warning):
+            raise ValueError(
+                f"warning must be an instance of Warning or subclass, got {warning!r}"
+            )
+        path, lineno = get_fslocation_from_item(self)
+        assert lineno is not None
+&gt;       warnings.warn_explicit(
+            warning,
+            category=None,
+            filename=str(path),
+            lineno=lineno + 1,
+        )
+E       pytest.PytestWarning: record_property is incompatible with junit_family 'xunit2' (use 'legacy' or 'xunit1')
+
+.venv/lib/python3.12/site-packages/_pytest/nodes.py:263: PytestWarning</error></testcase><testcase classname="packages.riverhog-provenance.tests.test_history_reference_resolver" name="test_reference_resolver_is_called_for_every_address_and_keeps_snapshot_reads" time="0.736" /><testcase classname="packages.riverhog-provenance.tests.test_history_reference_resolver" name="test_reference_resolver_cannot_substitute_the_original_address[journal]" time="0.460" /><testcase classname="packages.riverhog-provenance.tests.test_history_reference_resolver" name="test_reference_resolver_cannot_substitute_the_original_address[entry]" time="0.450" /><testcase classname="packages.riverhog-provenance.tests.test_history_reference_resolver" name="test_reference_resolver_cannot_substitute_the_original_address[sequence]" time="0.509" /><testcase classname="packages.riverhog-provenance.tests.test_history_reference_resolver" name="test_reference_resolver_cannot_substitute_the_original_address[hash]" time="0.457" /><testcase classname="packages.riverhog-provenance.tests.test_history_reference_resolver" name="test_reference_resolver_cannot_substitute_the_original_address[type]" time="0.454" /><testcase classname="packages.riverhog-provenance.tests.test_history_reference_resolver" name="test_reference_resolver_failures_and_closed_owner_propagate" time="0.505" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_history_reuses_validation_with_fresh_reads_and_isolated_views" time="0.695" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_history_validation_reuse_rejects_changed_bytes_fences_and_anchors[bytes]" time="0.660" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_history_validation_reuse_rejects_changed_bytes_fences_and_anchors[short]" time="0.665" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_history_validation_reuse_rejects_changed_bytes_fences_and_anchors[read_fence]" time="0.665" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_history_validation_reuse_rejects_changed_bytes_fences_and_anchors[anchor]" time="0.889" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_journals_larger_than_history_validation_cache_remain_accepted" time="105.149" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_documentary_reference_index_reuses_parsing_with_complete_fenced_reads" time="0.584" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_invalid_cold_reference_closes_its_provider_and_does_not_poison_retry" time="0.542" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_documentary_reference_reuse_preserves_exact_identity_and_current_read_fences[bytes]" time="0.558" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_documentary_reference_reuse_preserves_exact_identity_and_current_read_fences[short]" time="0.565" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_documentary_reference_reuse_preserves_exact_identity_and_current_read_fences[read_fence]" time="0.540" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_documentary_reference_reuse_preserves_exact_identity_and_current_read_fences[entry]" time="0.555" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_documentary_reference_reuse_preserves_exact_identity_and_current_read_fences[object]" time="0.612" /><testcase classname="packages.riverhog-provenance.tests.test_history" name="test_documentary_reference_reuse_preserves_exact_identity_and_current_read_fences[assertion]" time="0.526" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admits_and_retains_each_actual_reader_without_reopening" time="0.814" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_refusal_precedes_source_iteration_and_preserves_factory_files[False]" time="0.686" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_refusal_precedes_source_iteration_and_preserves_factory_files[True]" time="0.553" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_initialization_and_handoff_failure_release_confirmed_storage[schema]" time="0.578" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_initialization_and_handoff_failure_release_confirmed_storage[constructor]" time="0.617" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_initialization_and_handoff_failure_release_confirmed_storage[result]" time="0.814" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_initialization_and_handoff_failure_release_confirmed_storage[borrow]" time="0.766" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_final_cache_close_retains_real_connection_for_explicit_retry[False]" time="0.804" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_final_cache_close_retains_real_connection_for_explicit_retry[True]" time="0.796" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_borrow_handoff_retains_uncertain_reader_close[False]" time="0.804" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_borrow_handoff_retains_uncertain_reader_close[True]" time="0.766" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admission_preserves_exact_identity_and_live_source_fences[bytes-False]" time="0.542" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admission_preserves_exact_identity_and_live_source_fences[bytes-True]" time="0.834" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admission_preserves_exact_identity_and_live_source_fences[short-False]" time="0.581" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admission_preserves_exact_identity_and_live_source_fences[short-True]" time="0.814" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admission_preserves_exact_identity_and_live_source_fences[anchor-False]" time="0.958" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admission_preserves_exact_identity_and_live_source_fences[anchor-True]" time="1.094" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admission_preserves_exact_identity_and_live_source_fences[fence-False]" time="0.787" /><testcase classname="packages.riverhog-provenance.tests.test_history_snapshot_admission" name="test_history_snapshot_admission_preserves_exact_identity_and_live_source_fences[fence-True]" time="0.781" /></testsuite></testsuites>

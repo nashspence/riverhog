@@ -1,0 +1,18 @@
+{
+  "base_commit": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+  "applied_tree": "5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43",
+  "applied_files_match_frozen_manifest": true,
+  "patch_digest_matches": true,
+  "fresh_index_patch_reproduction_matches": true,
+  "mypy_and_ownership_production_manifests_match": true,
+  "relative_document_links_exist": true,
+  "all_artifact_content_utf8": true,
+  "candidate_git_diff_check": "passed",
+  "proffer_contract_commit": "2ce5e15c3191fcdc2be70213c0170f57c852a883",
+  "proffer_command": "/workspace/scratch/f496214196e9/riverhog/.venv/bin/python /workspace/scratch/f496214196e9/proffer/check.py .reference/proffer.json",
+  "proffer_exit_code": 0,
+  "proffer_contract_tests_previously_executed": "3 passed in 0.108 s on pinned Proffer; no repeat",
+  "scope": "Artifact integrity and focused evidence attribution only; not complete implementation qualification.",
+  "proffer_elapsed_seconds": 0.17139825699996436,
+  "later_main_content_comparison": "b575d19237bbba853e12748dbe13b977f09d1cb5 has the same tree as3597c8a11162cfd8b737b5d8817333ec114b8fa7; no additional qualification"
+}

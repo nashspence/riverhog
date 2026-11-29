@@ -1,0 +1,34 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/f496214196e9/growth_probe.py", line 207, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "/workspace/scratch/f496214196e9/growth_probe.py", line 203, in main
+    row=one(name,a.output/name,None if a.reuse_inputs is None else a.reuse_inputs/name/'inputs');metadata['cases'].append(row)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/f496214196e9/growth_probe.py", line 170, in one
+    with _observe_terminal(case,patch) as observed:_terminal(case)
+                                                   ^^^^^^^^^^^^^^^
+  File "/workspace/scratch/f496214196e9/riverhog/tests/unit/test_imported_history_finalization.py", line 452, in _terminal
+    assert owner.advance()
+           ^^^^^^^^^^^^^^^
+  File "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/archive_catalog_finalizer.py", line 148, in advance
+    self._advance_current(session, upload)
+  File "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/archive_catalog_finalizer.py", line 178, in _advance_current
+    result = self._advance(session, upload)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/collection_uploads.py", line 3773, in advance
+    return self._validate_provenance_closure(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/collection_uploads.py", line 5220, in _validate_provenance_closure
+    _validate_staged_canonical_journal_set(session, upload)
+  File "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/collection_uploads.py", line 6653, in _validate_staged_canonical_journal_set
+    from .upload_terminal_reference import selected_upload_terminal_reference_anchor
+  File "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/upload_terminal_reference.py", line 122, in <module>
+    _declaration(),
+    ^^^^^^^^^^^^^^
+  File "/workspace/scratch/f496214196e9/riverhog/riverhog/src/riverhog_core/services/upload_terminal_reference.py", line 39, in _declaration
+    declaration = growth_binding(operation).declaration
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/f496214196e9/riverhog/packages/riverhog-growth-contracts/src/riverhog_growth_contracts/__init__.py", line 311, in growth_binding
+    raise ValueError("operation has no exact source-owned growth binding")
+ValueError: operation has no exact source-owned growth binding

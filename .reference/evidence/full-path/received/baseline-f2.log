@@ -1,0 +1,13 @@
+{"members": 2, "phase": "publication"}
+{"completed": 0, "members": 2, "phase": "append-inputs"}
+{"completed": 1, "members": 2, "phase": "append-inputs"}
+{"completed": 2, "members": 2, "phase": "append-inputs"}
+{"members": 2, "phase": "primary-history-received"}
+{"completed": 1, "members": 2, "phase": "member-histories-staged"}
+{"completed": 2, "members": 2, "phase": "member-histories-staged"}
+{"members": 2, "phase": "finalization"}
+{"phase": "finalized-receipt-original-receiving"}
+{"members": 2, "phase": "publication-received"}
+{"passes": 1, "phase": "full-verification"}
+{"phase": "full-verification-received"}
+{"confirmed": true, "phase": "cleanup-received"}

@@ -1,0 +1,18 @@
+{
+  "source_commit": "3597c8a11162cfd8b737b5d8817333ec114b8fa7",
+  "product_paths_modified": false,
+  "cached_preparation_witness": {
+    "command": "PYTHONPATH=. .venv/bin/python <reference>/prepared_cache_counterexample.py --output <results.json>",
+    "arms": 8,
+    "expected_differential_verified": true,
+    "wall_seconds_including_fixture_setup": 22.832478502000015,
+    "interpretation": "unsafe bypass loses immediate rejection; no terminal-acceptance claim"
+  },
+  "maintained_tests": {
+    "command": "PYTHONPATH=. .venv/bin/python -m pytest -q tests/unit/test_upload_journal_validation_owner.py::test_stale_catalog_worker_cannot_publish_native_progress tests/unit/test_upload_journal_validation_owner.py::test_changed_rank_manifest_cannot_advance_even_a_non_graph_unit tests/unit/test_upload_journal_validation_custody.py::test_final_independent_native_readers_keep_the_original_slot_and_live_body tests/unit/test_archive_finalization_pipeline.py::test_registry_retries_original_pipeline_feedback_without_advancing_a_new_claim tests/unit/test_archive_finalization_pipeline.py::test_pipeline_terminal_poll_does_not_wait_for_its_original_catalog_transaction",
+    "passed": 7,
+    "pytest_elapsed_seconds": 72.61
+  },
+  "diagnostic_script_notes": "After execution, one unused import was removed and line wrapping formatted with locked Ruff. No behavior changed; source_commit names the unchanged maintained production code, not a committed reference runner.",
+  "raw_evidence_sha256": "b13c1e69fdd182ba2617601fee9ffbd52c4c12ab80a7532a32622466bca36c76"
+}

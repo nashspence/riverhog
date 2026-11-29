@@ -1,0 +1,29 @@
+Initial diagnostic invocation:
+PYTHONPATH=. .venv/bin/python /workspace/scratch/f496214196e9/research-authority/catalog_residual_probe.py --directory /workspace/scratch/f496214196e9/research-authority/catalog-residual
+
+Captured process output (exit 1):
+Traceback (most recent call last):
+  File "/workspace/scratch/f496214196e9/research-authority/catalog_residual_probe.py", line 238, in <module>
+    main()
+  File "/workspace/scratch/f496214196e9/research-authority/catalog_residual_probe.py", line 213, in main
+    sample = one(args.directory / str(fanout), material=material, fanout=fanout)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/f496214196e9/research-authority/catalog_residual_probe.py", line 175, in one
+    assert observed["native_current_results"] and all(observed["native_current_results"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+Interpretation:
+The real catalog owner had reached index completion, but this test-process
+instrumentation required a call to SealedJournalResultAdmission.verify_current.
+open_upload_journal_result instead opens an _SealedSource whose verify_current
+method supplies Native's current-source fence. The wrong counter was empty.
+The corrected probe wraps that actual method, retains the original wrapper as
+an informational counter, and saves observations before assertions. No product
+behavior was changed. This failure is retained rather than counted as a pass.
+
+The initial fixture catalog remains at:
+/workspace/scratch/f496214196e9/research-authority/catalog-residual/1/service/catalog.sqlite3
+
+The probe file was corrected after this invocation; the traceback line numbers
+refer to its initial version. No complete first-attempt byte result was saved.

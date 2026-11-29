@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="5" time="99.787" timestamp="2026-11-28T18:21:18.314167-08:00" hostname="4239d80638ee"><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_requires_complete_admission_and_keeps_three_current_catalog_reads" file="tests/unit/test_upload_terminal_reference.py" line="54" time="6.105" /><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_rejects_a_shorter_current_source_even_when_its_prefix_is_indexed" file="tests/unit/test_upload_terminal_reference.py" line="102" time="4.388" /><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_rechecks_source_capture_and_job_authority_before_and_after_lookup" file="tests/unit/test_upload_terminal_reference.py" line="124" time="3.164" /><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_fanout_does_not_multiply_current_source_bytes" file="tests/unit/test_upload_terminal_reference.py" line="280" time="55.919"><properties><property name="growth_observations" value="[{'roots': 1, 'shared_bytes': 9461, 'shared_reads': 2, 'shared_returned_bytes': 18922, 'reference_points': [{'sql_statements': 3, 'native_metadata_queries': 2, 'metadata_octets': 635}]}, {'roots': 4, 'shared_bytes': 9461, 'shared_reads': 2, 'shared_returned_bytes': 18922, 'reference_points': [{'sql_statements': 3, 'native_metadata_queries': 2, 'metadata_octets': 635}, {'sql_statements': 3, 'native_metadata_queries': 2, 'metadata_octets': 635}, {'sql_statements': 3, 'native_metadata_queries': 2, 'metadata_octets': 635}, {'sql_statements': 3, 'native_metadata_queries': 2, 'metadata_octets': 635}]}]" /></properties></testcase><testcase classname="tests.unit.test_upload_terminal_reference" name="test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources" file="tests/unit/test_upload_terminal_reference.py" line="317" time="25.592"><failure message="assert (not True)&#10; +  where True = &lt;riverhog_core.services.archive_catalog_finalizer.ArchiveCatalogFinalizer object at 0x7f2c18cdf920&gt;.has_pending">tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-8/test_terminal_reference_cold_c0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f2c198d8cb0&gt;
+
+    def test_terminal_reference_cold_corruption_interruption_and_retry_receive_original_resources(
+        tmp_path, monkeypatch
+    ):
+        with _staged_references(tmp_path, monkeypatch, padding=128) as case:
+            _prepare_terminal(case)
+            identity = case.shared_anchor.journal_id
+            with session_scope(case.factory) as session:
+                chunk = session.get(Chunk, (case.collection_id, identity, 0))
+                original_bytes = bytes(chunk.content)
+                changed = original_bytes.replace(b"x" * 128, b"y" + b"x" * 127, 1)
+                assert changed != original_bytes
+                chunk.content = changed
+            with _observe_terminal(case, monkeypatch) as observed:
+                owner = _owner(case)
+                with pytest.raises(ProvenanceValidationError):
+                    owner.advance()
+&gt;               assert not owner.has_pending and not owner.result_resources.pending
+E               assert (not True)
+E                +  where True = &lt;riverhog_core.services.archive_catalog_finalizer.ArchiveCatalogFinalizer object at 0x7f2c18cdf920&gt;.has_pending
+
+tests/unit/test_upload_terminal_reference.py:334: AssertionError</failure></testcase></testsuite></testsuites>

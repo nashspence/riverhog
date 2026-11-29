@@ -1,0 +1,37 @@
+[
+  {
+    "command": [
+      "/workspace/scratch/f496214196e9/riverhog/.venv/bin/ruff",
+      "check",
+      "packages/riverhog-provenance/src/riverhog_provenance/corpus.py",
+      "packages/riverhog-provenance/src/riverhog_provenance/history.py",
+      "riverhog/src/riverhog_core/services/collection_uploads.py",
+      "riverhog/src/riverhog_core/services/upload_terminal_reference.py",
+      "packages/riverhog-provenance/tests/test_corpus_reference_anchor.py",
+      "packages/riverhog-provenance/tests/test_history_reference_resolver.py",
+      "tests/unit/test_imported_history_finalization.py",
+      "tests/unit/test_upload_terminal_reference.py"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.02033204700001079,
+    "output": "All checks passed!\n"
+  },
+  {
+    "command": [
+      "/workspace/scratch/f496214196e9/riverhog/.venv/bin/ruff",
+      "format",
+      "--check",
+      "packages/riverhog-provenance/src/riverhog_provenance/corpus.py",
+      "packages/riverhog-provenance/src/riverhog_provenance/history.py",
+      "riverhog/src/riverhog_core/services/collection_uploads.py",
+      "riverhog/src/riverhog_core/services/upload_terminal_reference.py",
+      "packages/riverhog-provenance/tests/test_corpus_reference_anchor.py",
+      "packages/riverhog-provenance/tests/test_history_reference_resolver.py",
+      "tests/unit/test_imported_history_finalization.py",
+      "tests/unit/test_upload_terminal_reference.py"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.018663017000108084,
+    "output": "8 files already formatted\n"
+  }
+]
