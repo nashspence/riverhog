@@ -35,6 +35,7 @@ from riverhog_core.journal_validation_workspace import LostJournalValidationWork
 from riverhog_core.services import collection_uploads as service_owner
 from riverhog_core.services import upload_journal_result as result_owner
 from riverhog_core.services import upload_terminal_primary as import_owner
+from riverhog_core.services import upload_terminal_reference as reference_owner
 from riverhog_protocol import MemberHistoryBindingBatchDocument
 from riverhog_protocol.collection_production_provenance import COLLECTION_MEMBER_ROLE
 from riverhog_protocol.errors import Conflict
@@ -254,6 +255,7 @@ def _observe_terminal(case, monkeypatch):
         validations=[],
         advances=0,
         imports=[],
+        references=[],
         corpus_sources=[],
         closures=[],
         corpora=[],
@@ -269,6 +271,7 @@ def _observe_terminal(case, monkeypatch):
     original_read = service_owner._iter_upload_journal_chunks
     original_advance = JournalValidationSession.advance
     original_import = import_owner.selected_upload_terminal_primary_state
+    original_reference = reference_owner.selected_upload_terminal_reference_anchor
     original_source = CanonicalCorpusValidator._add_source
     original_metadata = CanonicalCorpusValidator._source_read
     original_frame = journal_store._Frames.__getitem__
@@ -333,6 +336,15 @@ def _observe_terminal(case, monkeypatch):
         active_import.append(current)
         try:
             return original_import(*args, **options)
+        finally:
+            active_import.pop()
+
+    def documentary(*args, **options):
+        current = {"sql_statements": 0, "native_metadata_queries": 0, "metadata_octets": 0}
+        observed.references.append(current)
+        active_import.append(current)
+        try:
+            return original_reference(*args, **options)
         finally:
             active_import.pop()
 
@@ -423,6 +435,7 @@ def _observe_terminal(case, monkeypatch):
         patch.setattr(service_owner, "_iter_upload_journal_chunks", read)
         patch.setattr(JournalValidationSession, "advance", advance)
         patch.setattr(import_owner, "selected_upload_terminal_primary_state", imported)
+        patch.setattr(reference_owner, "selected_upload_terminal_reference_anchor", documentary)
         patch.setattr(CanonicalCorpusValidator, "_add_source", source)
         patch.setattr(CanonicalCorpusValidator, "_source_read", metadata)
         patch.setattr(journal_store._Frames, "__getitem__", frame)

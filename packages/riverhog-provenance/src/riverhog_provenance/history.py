@@ -372,6 +372,13 @@ class MemberHistoryClosure:
     resolver's entire lifetime. Source binding proofs, requested extents, exact
     State comparison and complete history traversal remain here. Without that
     resolver every import retains the authenticated provider read fence.
+
+    A documentary-reference resolver may supply an exact original prefix anchor.
+    Its caller owns current complete source admission and source immutability
+    for the resolver's lifetime, including every journal, original entry,
+    assertion, referent and type coordinate. Snapshot validation and complete
+    history traversal remain here. Without that resolver every reference retains
+    its complete authenticated provider read and final fence.
     """
 
     def __init__(
@@ -386,12 +393,14 @@ class MemberHistoryClosure:
         journal_connection_factory: Callable[..., sqlite3.Connection] | None = None,
         on_journal_storage_open: Callable[[JournalStore], None] | None = None,
         imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
+        reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
     ) -> None:
         self.store = store
         self.read_journal = read_journal
         self.member_role = member_role
         self.catalog = catalog
         self._imported_primary_state = imported_primary_state
+        self._reference_anchor_resolver = reference_anchor
         self._summaries: OrderedDict[bytes, JournalSummary] = OrderedDict()
         self._summary_bytes = 0
         self._connection_factory = connection_factory
@@ -624,6 +633,25 @@ class MemberHistoryClosure:
     def _reference_anchor(self, reference: Mapping[str, Any]) -> HistoryJournalAnchor:
         self._require_open()
         selected = ExternalReference.model_validate(reference).model_dump(mode="json")
+        if self._reference_anchor_resolver is not None:
+            original = (
+                selected["journal_id"],
+                selected["entry"]["entry_id"],
+                int(selected["entry"]["sequence"]),
+                selected["entry"]["json_sha256"],
+            )
+            anchor = self._reference_anchor_resolver(selected)
+            if not isinstance(anchor, HistoryJournalAnchor):
+                raise TypeError("reference resolver requires an exact history journal anchor")
+            if (
+                anchor.journal_id,
+                anchor.through_entry_id,
+                anchor.through_sequence,
+                anchor.through_json_sha256,
+            ) != original:
+                raise ProvenanceValidationError("reference resolver changed the original address")
+            self._require_open()
+            return anchor
         journal_id = selected["journal_id"]
         cached = self._execute(
             "SELECT sha256, size FROM reference_journals WHERE identity = ?", (journal_id,)
