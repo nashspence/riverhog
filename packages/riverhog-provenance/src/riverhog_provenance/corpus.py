@@ -6,7 +6,6 @@ import json
 import shutil
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import mkdtemp
@@ -35,6 +34,7 @@ from ._corpus_order import CorpusOrderProgress, _CorpusOrder
 from .common import fingerprint
 from .constants import PROVENANCE_JOURNAL_ENTRY_BYTES_MAX
 from .corpus_selection import index_assertion, retire_assertion
+from .corpus_source import CorpusSourceView
 from .delivery import _delivery_projection, _selected_delivery_occurrence
 from .errors import JournalValidationCapacity, ProvenanceValidationError
 from .graph import iter_assertions
@@ -392,9 +392,9 @@ def _source_ingest_declaration(*, bounded: bool = False) -> Declaration:
         "sum",
         terms=(
             count(4),
-            Expression("product", terms=(count(8, SCALAR), dimension("new_frames"))),
+            Expression("product", terms=(count(12, SCALAR), dimension("new_frames"))),
             Expression("product", terms=(count(75, SCALAR), dimension("new_assertions"))),
-            dimension("new_references"),
+            Expression("product", terms=(count(2, SCALAR), dimension("new_references"))),
             Expression("product", terms=(count(132, SCALAR), dimension("new_retractions"))),
         ),
     )
@@ -470,8 +470,8 @@ def _source_ingest_declaration(*, bounded: bool = False) -> Declaration:
                 COUNT,
                 "upper",
                 work,
-                "Includes corpus source/identity seeks, entry savepoints, all raw obligations "
-                "and the fixed-width historical selector interval index.",
+                "Includes corpus source/identity seeks, entry savepoints, original output "
+                "headers/incidence, all raw obligations and historical selector intervals.",
             ),
             Bound(
                 "native_anchor_calls",
@@ -1298,12 +1298,18 @@ class CanonicalCorpusValidator:
         self._dependency_checked = 0
         self._orders: dict[str, _CorpusOrder] = {}
         self._primary_selection_enabled = False
+        self._source_revision = 0
+        self._source_cursors: dict[int, Any] = {}
+        self._source_close_pending = False
 
     def _initialize_schema(self) -> None:
         schema = (
             "CREATE TABLE identities (id TEXT PRIMARY KEY, domain TEXT, value BLOB);"
             "CREATE TABLE entries (journal TEXT, sequence TEXT, reference BLOB, prefix TEXT, "
             "bytes TEXT, PRIMARY KEY(journal, sequence));"
+            "CREATE TABLE source_entry_facts (journal TEXT, sequence TEXT, kind TEXT NOT NULL, "
+            "assertion_count TEXT NOT NULL, recorded_at TEXT NOT NULL, "
+            "PRIMARY KEY(journal,sequence)) WITHOUT ROWID;"
             "CREATE TABLE assertions (journal TEXT, assertion TEXT, object TEXT NOT NULL, "
             "type TEXT NOT NULL, sequence TEXT NOT NULL, sequence_width INTEGER NOT NULL, "
             "retired TEXT, entry BLOB, PRIMARY KEY(journal, assertion)) WITHOUT ROWID;"
@@ -1313,8 +1319,15 @@ class CanonicalCorpusValidator:
             "PRIMARY KEY(journal, assertion)) WITHOUT ROWID;"
             "CREATE INDEX historical_objects ON assertions "
             "(journal, object, sequence_width, sequence);"
+            "CREATE INDEX original_source_assertions ON assertions "
+            "(journal,sequence_width,sequence,assertion);"
             "CREATE TABLE refs (value BLOB PRIMARY KEY);"
+            "CREATE TABLE source_reference_origins (journal TEXT, width INTEGER, sequence TEXT, "
+            "position INTEGER, value BLOB NOT NULL, "
+            "PRIMARY KEY(journal,width,sequence,position)) WITHOUT ROWID;"
             "CREATE TABLE forks (anchor BLOB PRIMARY KEY);"
+            "CREATE TABLE source_forks (journal TEXT PRIMARY KEY, anchor BLOB NOT NULL) "
+            "WITHOUT ROWID;"
             "CREATE TABLE selected_prefixes (journal TEXT, width INTEGER, sequence TEXT, "
             "PRIMARY KEY(journal,width,sequence)) WITHOUT ROWID;"
             "CREATE TABLE semantic_inputs (journal TEXT, assertion TEXT, value BLOB NOT NULL, "
@@ -1334,6 +1347,13 @@ class CanonicalCorpusValidator:
     def _require_open(self) -> None:
         if self._closed:
             raise RuntimeError("canonical corpus is closed")
+        if self._source_close_pending:
+            raise RuntimeError("canonical corpus requires original cursor receiving")
+
+    @property
+    def requires_receiving(self) -> bool:
+        """Whether the original corpus must close before ordinary work continues."""
+        return self._closed or self._source_close_pending
 
     def __enter__(self) -> Self:
         self._require_open()
@@ -1347,6 +1367,8 @@ class CanonicalCorpusValidator:
         self._closed = True
         self._reset_dependencies()
         self._close_orders()
+        while self._source_cursors:
+            self._receive_source_cursor(next(iter(self._source_cursors.values())))
         if not self._connection_closed:
             self._db.close()
             self._connection_closed = True
@@ -1359,12 +1381,39 @@ class CanonicalCorpusValidator:
             self._owns_directory = False
 
     def _source_read(self, query: str, parameters: tuple[object, ...]) -> Any:
-        with closing(self._db.execute(query, parameters)) as rows:
+        self._require_open()
+        rows = self._db.execute(query, parameters)
+        self._source_cursors[id(rows)] = rows
+        try:
             return rows.fetchone()
+        finally:
+            self._receive_source_cursor(rows)
 
     def _source_write(self, query: str, parameters: tuple[object, ...] = ()) -> None:
-        with closing(self._db.execute(query, parameters)):
-            pass
+        self._require_open()
+        rows = self._db.execute(query, parameters)
+        self._source_cursors[id(rows)] = rows
+        self._receive_source_cursor(rows)
+
+    def _receive_source_cursor(self, cursor: Any) -> None:
+        try:
+            cursor.close()
+        except BaseException:
+            self._source_close_pending = True
+            raise
+        self._source_cursors.pop(id(cursor), None)
+        self._source_close_pending = bool(self._source_cursors)
+
+    def completed_source(self, anchor: HistoryJournalAnchor) -> CorpusSourceView:
+        """Borrow complete exact-source facts, independently of corpus acceptance.
+
+        The caller freshly admits the complete source and retains its original
+        owner. A source extension invalidates prior views even after rollback;
+        a new current view may be created only from the exact indexed endpoint.
+        This method registers no effective semantic root or application permit.
+        """
+        self._require_open()
+        return CorpusSourceView(self, anchor)
 
     @declare_growth(_identity_declaration())
     def _identity(self, identity: str, domain: str, value: bytes) -> None:
@@ -1428,6 +1477,19 @@ class CanonicalCorpusValidator:
                 )
             first = through + 1
         stop = frame_count if frame_budget is None else min(frame_count, first + frame_budget)
+        assertion_count = 0
+        if stop > first:
+            if first:
+                original_count = self._source_read(
+                    "SELECT assertion_count FROM source_entry_facts WHERE journal=? AND sequence=?",
+                    (summary.journal_id, str(first - 1)),
+                )
+                if original_count is None:
+                    raise ProvenanceValidationError("indexed source lost original output facts")
+                assertion_count = int(original_count[0])
+            # Conservative invalidation also covers an interrupted new source atom.
+            # Immutable completed facts remain reusable through a new exact view.
+            self._source_revision += 1
         for sequence in range(first, stop):
             frame = summary.frames[sequence]
             document = frame.document
@@ -1459,6 +1521,18 @@ class CanonicalCorpusValidator:
                     "INSERT OR IGNORE INTO entries VALUES (?, ?, ?, ?, ?)",
                     (summary.journal_id, document["sequence"], *row),
                 )
+                assertions = _body_assertions(document)
+                assertion_count += sum(len(values) for values in assertions.values())
+                self._source_write(
+                    "INSERT INTO source_entry_facts VALUES (?,?,?,?,?)",
+                    (
+                        summary.journal_id,
+                        document["sequence"],
+                        document["entry_kind"],
+                        str(assertion_count),
+                        document["recorded_at"],
+                    ),
+                )
                 for target in document["body"].get("retracts", ()):
                     old = self._source_read(
                         "SELECT entry=? AND retired IS NULL FROM assertions "
@@ -1479,7 +1553,7 @@ class CanonicalCorpusValidator:
                     )
                     if self._primary_selection_enabled:
                         retire_assertion(self, summary.journal_id, target["assertion_id"], sequence)
-                for _, assertion in iter_assertions(_body_assertions(document)):
+                for _, assertion in iter_assertions(assertions):
                     encoded = canonical_document(assertion)
                     self._identity(assertion["assertion_id"], "assertion", encoded)
                     self._identity(assertion["id"], "referent", _identity_signature(assertion))
@@ -1528,15 +1602,30 @@ class CanonicalCorpusValidator:
                             "INSERT OR IGNORE INTO fixities VALUES (?, ?, ?)",
                             (assertion["id"], str(size), digest),
                         )
-                for reference in _external_references(_body_assertions(document)):
+                for position, reference in enumerate(_external_references(assertions)):
+                    encoded_reference = canonical_document(reference)
                     self._source_write(
-                        "INSERT OR IGNORE INTO refs VALUES (?)", (canonical_document(reference),)
+                        "INSERT OR IGNORE INTO refs VALUES (?)", (encoded_reference,)
+                    )
+                    self._source_write(
+                        "INSERT INTO source_reference_origins VALUES (?,?,?,?,?)",
+                        (
+                            summary.journal_id,
+                            len(document["sequence"]),
+                            document["sequence"],
+                            position,
+                            encoded_reference,
+                        ),
                     )
                 if sequence == 0:
                     parent = document["body"]["journal"].get("forked_from")
                     if parent is not None:
                         self._source_write(
                             "INSERT OR IGNORE INTO forks VALUES (?)", (canonical_document(parent),)
+                        )
+                        self._source_write(
+                            "INSERT INTO source_forks VALUES (?,?)",
+                            (summary.journal_id, canonical_document(parent)),
                         )
                 self._source_write(
                     "INSERT INTO source_extents VALUES (?, ?) "
