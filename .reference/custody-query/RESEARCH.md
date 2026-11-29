@@ -1,0 +1,13 @@
+Evidence paths in this report refer to `context/` inside [evidence.tar.xz](evidence.tar.xz). The source report is retained there unchanged.
+
+# Primary research and the limits of the proposed reuse
+
+The [Python 3.12 hashlib documentation](https://docs.python.org/3.12/library/hashlib.html#hashlib.hash.copy) explicitly supports cloning a hash state for messages sharing an initial substring. This is an exact implementation mechanism for unchanged Riverhog v1 transcripts with a common ordered prefix. It does not supply a suffix-combination operation after distinct member bytes have already changed the state. Identical transcripts and common-prefix copies remain useful; this observation is not a general hashing impossibility claim.
+
+[RFC 9162, section 2.1](https://www.rfc-editor.org/rfc/rfc9162.html#section-2.1) defines a Merkle commitment using distinct encodings for leaves and internal nodes, and defines inclusion and consistency proofs. It explicitly identifies leaf/node domain separation as necessary to its second-preimage resistance. It is an Experimental Certificate Transparency protocol, not a specification of Riverhog's proposed sparse map or an approval of a new custody format.
+
+The proposed design inference is to commit the selected object map compositionally while preserving every existing selected object's full receipt information. Shared immutable subtrees can then be reused and affected paths recomputed. The source-derived selection program, exact range verification, node/leaf bytes, cryptography, ordered/indexed construction, auxiliary witness storage, encryption and original receiving all remain work. A common bank, a member delta or a transitive closure cannot be supplied as a free input. The proposal must separately derive them from the admitted Native roots/imports and preserve replacement of partial journal segments.
+
+A map commitment proves consistency with the committed leaves; it does not by itself prove that those leaves are the complete Native-selected set, that the destination is authorized, or that an original provider outcome was received. Those obligations stay with exact source/selection and destination binding, fresh current authority and the original writer/receiving owner. Independent verification needs the actual committed evidence bytes and a trusted immutable archive root. Existing v1 archives cannot retroactively supply original receipt preimages that were never archived.
+
+The companion custody and query references are executable finite design observations, with their own source dimensions and limits. Neither the Python primitive nor the RFC proves the complete ordinary lifecycle bound, a universal recursive-query bound, or product qualification.

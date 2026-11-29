@@ -1,0 +1,192 @@
+{
+  "artifacts": [
+    ".reference/README.md",
+    ".reference/custody-query/CUSTODY-RESULT.md",
+    ".reference/custody-query/CUSTODY-WIRE.md",
+    ".reference/custody-query/CUSTODY.md",
+    ".reference/custody-query/DECISION.md",
+    ".reference/custody-query/PUBLICATION.md",
+    ".reference/custody-query/QUERY-RESULTS.md",
+    ".reference/custody-query/QUERY.md",
+    ".reference/custody-query/RESEARCH.md",
+    ".reference/custody-query/REVIEW.md",
+    ".reference/custody-query/evidence-manifest.json",
+    ".reference/custody-query/evidence.tar.xz",
+    ".reference/custody-query/query_owner.py",
+    ".reference/custody-query/receipt_reference.py",
+    ".reference/custody-query/verify.py"
+  ],
+  "checks": [
+    {
+      "command": "Frozen custody author-01 and author-02; exact argv in custody/<attempt>/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "Two-generation typed Native fixture authored using maintained history/proof builders. The second bank adds an actual retained-only journal to distinguish extents. These fixtures are not a completed destination publication.",
+      "result": "passed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen custody compare-01 and compare-02; exact argv in custody/<attempt>/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "Compare-01 reaches MemoryError under unchanged 2 GiB/150 CPU/180 wall controls, with a sparse-map insertion defect. Compare-02 fixes that construction but fails on the research harness treating MemberHistoryStore as a context manager. Original failures, observers and child receipts are retained.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen custody compare-03, six members / 18 selections; exact argv in custody/compare-03/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "Original child exit -9 at 172.351186 seconds; no complete Native equality/receiving result. Candidate roots do not qualify this observation. Its limits are unchanged and the cause is not inferred solely from exit status.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen custody compare-04-one-member; exact argv in custody/compare-04-one-member/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "One-member three-selection control saves exact Native equalities and 11 rejected mutations, then fails canonical serialization of tuple-containing summary before saved ciphertext export/final result. This partial observation is not relabeled as a pass.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen custody compare-05-final; exact argv in custody/compare-05-final/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "Only summary tuple-to-list serialization corrected after a pure shape preflight; same three cases, compiler, source bank and limits. Early/bound/retained sets 17/26/27 match Native; 11 mutations rejected; original owners and child received. 29 provenance objects (including 2 intermediate basis objects) plus 111 witnesses, 140 encrypted objects / 397945 bytes. Smaller control does not qualify the failed 18-selection observation or general fanout/growth.",
+      "result": "passed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen custody verify-saved-01; exact argv in custody/verify-saved-01/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "Fresh process reads 111 saved encrypted witness objects and 27 selected ciphertext objects, using the separately received finite Native expected-set result. No producer node/store objects. Not fresh Native admission from an implemented final archive, not production recovery or historical original-execution proof.",
+      "result": "passed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen query attempt-01 and attempt-02; exact argv/failure receipts in query/<attempt>/",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "Attempt-01 launch argument placement fails before a child starts. Attempt-02 completes eleven comparisons then its changed-selector control accidentally supplies unchanged page size 1; the token is correctly accepted and the observer assertion fails. Both exact failed observers are retained.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen query attempt-04; exact argv in query/attempt-04/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "A named correction query is byte-identical to a prior request and correctly reuses the complete spool with zero new evaluations. The observer incorrectly requires one. Frozen failed run and partial evidence retained; no evaluator error inferred from that assertion.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen query attempt-03, attempt-05 and attempt-06; exact argv in query/<attempt>/before.json",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "11 ordinary, 11 actual-staged-only and 17 correction named union/conjunction/complete-page cases match maintained search under the proposed exact-prefix tie policy. Full row comparison normalizes only index_generation after independently checking each declared generation; 9 legacy tied-support row differences remain explicit. Current unmodified legacy responses are retained separately. Targeted continuation, expiry/renewal, cold owner, currentness, admission and synchronous install/lease receiving controls pass. Evaluator and query-owner bytes identical across all three; attempt-06 only corrects the duplicate-query observer expectation. Single collection/caller SQLite; inherited unlimited AS/CPU, no wall cutoff, advisory elapsed only.",
+      "result": "passed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Frozen real processing corrected-01; publication/corrected-01/launch.json and PLAN.md",
+      "environment": "Pinned CPython 3.12.3, SQLite 3.45.1, uv 0.11.24 and frozen lock; GCC for the native dependency. External frozen research observers against unchanged product source. Exact commands, limits, source/input/observer inventories and original child receipts are archived. Finite fixture evidence, not production qualification.",
+      "notes": "Sole corrected observer enters actual application lifespan and disables manual advancement. Same tiny two-input/six-output operation, 240-second source/destination and 360-second process clocks. Source publishes; actual transformations and dispositions return. Destination has two sealed payloads/618 bytes and zero custody receipts at cutoff. Original child exit -15 at 360.066612 seconds; no destination root, completion, fresh archive verification or final detailed original-outcome ledger. Read-only postmortem cannot replace receiving. Prior attempt05's 89 files remain byte-identical to companion531.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "python .reference/custody-query/verify.py --proffer <checkout at 2ce5e15c3191fcdc2be70213c0170f57c852a883>",
+      "environment": "Pinned CPython 3.12.3 with the pinned Proffer validator; integrity/schema verification only.",
+      "notes": "Offline archive length/SHA256 and every member hash, all 2575 unchanged product files, exact exposed source copies, and pinned Proffer schema. No experiment rerun and no product qualification.",
+      "result": "passed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "git diff --cached --check",
+      "environment": "Git whitespace inspection.",
+      "notes": "One extra blank line at EOF in the verbatim frozen query_owner.py. Its exact tested bytes and SHA256 are deliberately preserved. No product edits or correctness/qualification conclusion follows from this reference whitespace check.",
+      "result": "failed",
+      "source": {
+        "details": "Unchanged Riverhog 3df618a29aa85fdee07a7825dca88e7ca126429e, tree c26eb97a280f91b93a2713ba23262c4ecc5cb998, plus the explicitly named frozen external research observer retained in the evidence archive.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "Fresh archive-only verification and all-original receiving of the real destination",
+      "reason": "The original corrected real publication failed at the unchanged cutoff before these phases; no further publication retry or larger allowance.",
+      "result": "not-run"
+    },
+    {
+      "command": "Production custody v2/witness carrier, Native public port, coordinated catalog hard cut, source proof/transfer lifetime and full query owner integration",
+      "reason": "Protected contract/design reference only. Generic private-overlay incidence, complete production owner/cleanup/residency, migration/copy preservation and multi-collection/concurrent backend behavior remain gates.",
+      "result": "not-run"
+    },
+    {
+      "command": "Broad qualification/CI, large counts, production KDF/provider qualification, canonical latency/grant trials",
+      "reason": "Held by the controlling integration request; finite observations and advisory timings supply no such qualification.",
+      "result": "not-run"
+    }
+  ],
+  "companions": [
+    {
+      "sha256": "f3827a2e9959e83d8690093ccada54ea72834aaf582dfdf2e147d4d8fd3d2d14",
+      "url": "https://github.com/nashspence/riverhog/raw/53187cec7f09516263a0ceb22043c51c39bce245/.reference/compact-batch/evidence.tar.xz"
+    }
+  ],
+  "first_step": "Read custody-query/DECISION.md, verify the retained evidence, and explicitly review CUSTODY-WIRE.md and the prefix tie policy together with existing Native/catalog/proof/transfer owners. Keep the failed full publication and original receiving gate blocking; no production commitment or growth change is approved.",
+  "issue": "https://github.com/nashspence/riverhog/issues/991",
+  "kind": "handoff",
+  "limitations": [
+    "All product and maintained test files unchanged. This is a reference branch, not a product patch, acceptance, merge, deployment or format approval.",
+    "No general exact same-flat-SHA reuse algorithm justified; identical transcript/common initial prefix reuse remains valid. No impossibility claim and no selected-history change.",
+    "Custody wire/domains and encrypted archive carrier are explicit proposals. The finite map/witness algorithm does not implement the final directory/root/recovery/copy or old-archive preservation policy.",
+    "Full six-member/18-selection comparison failed. Final successful three-selection control is narrower and cannot qualify the failed run. Private overlay incidence, full 256-depth construction, exact-range bytes, witness encryption and retries remain real work; no generic growth or exhaustive cost claim.",
+    "Fresh-process saved-byte verification uses the separately received finite expected set. It is not fresh Native source admission from a completed production archive and cannot prove historical original worker receiving.",
+    "Query support ordering is an observable proposed policy. Single-collection/caller SQLite controls do not prove bounded residency, concurrent admission, PostgreSQL locking, compound identity across collections, unleased-spool reclamation or full failure cleanup. Generic applicability products and per-page selected-root scans remain charged.",
+    "Real corrected publication fails the unchanged whole-process cutoff. No destination archive/root, complete early receipt set, fresh archive verification or final original receiving ledger. Postmortem rows and child exit are not substitutes.",
+    "Every failed/retried observation is retained. Runtime databases, configuration/credential files and bytecode are excluded. Published query copies hash generic fixture tokens while retaining all artifact/support rows and source-file hashes."
+  ],
+  "producer": [
+    "User-directed ChatGPT research agent with independent custody, query and publication/source-review agents"
+  ],
+  "purpose": "Coordinated protected custody-map/witness contract and complete-query reference, with finite executable controls and the unchanged failed real-publication boundary preserved.",
+  "requester": "nashspence; response to integration comment 7261530756",
+  "source": {
+    "base": {
+      "commit": "3df618a29aa85fdee07a7825dca88e7ca126429e",
+      "ref": "main"
+    },
+    "later_inspected": {
+      "commit": "3df618a29aa85fdee07a7825dca88e7ca126429e",
+      "ref": "main"
+    },
+    "repository": "nashspence/riverhog",
+    "work_state": "unchanged"
+  }
+}
