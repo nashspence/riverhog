@@ -1,0 +1,60 @@
+{
+  "format": "riverhog-991-reference-inventory/v1",
+  "proffer_contract_commit": "2ce5e15c3191fcdc2be70213c0170f57c852a883",
+  "handoff_schema_validation": "passed; pinned check.py exit0",
+  "artifact_count": 13,
+  "artifacts": {
+    ".reference/CATALOG-MATRIX.md": {
+      "bytes": 12113,
+      "sha256": "1e3b61fbdc481f5787de782f6bb652bdf80d0ffe6044e0992fc7e29546ea2d0e"
+    },
+    ".reference/EXTENDED-MATRIX.md": {
+      "bytes": 6587,
+      "sha256": "47816cf27f1ac8baa9dd574da3020b9bb473de8a118a85686050f66c192df87c"
+    },
+    ".reference/FULL-PUBLICATION.md": {
+      "bytes": 16805,
+      "sha256": "bbd7e7235f5b35494dd2755f2552505346e749d40cc3aa8d3552d68beab54899"
+    },
+    ".reference/GROWTH.md": {
+      "bytes": 20872,
+      "sha256": "224c7af1c4ea0775ef5faff4642f3c3c0bdc1b36d35d705e99662c6d8d061e74"
+    },
+    ".reference/HANDOFF.md": {
+      "bytes": 8947,
+      "sha256": "3bc5c385bf8076e4df8f09794565c342797afe9d7a38e7fa329702e218f886bd"
+    },
+    ".reference/RELEVANCE.md": {
+      "bytes": 9627,
+      "sha256": "6087c6c2c4f2a2f36273ec936acff9e172070d57c3070bdf7bd61677b2dbdb11"
+    },
+    ".reference/SOURCE-AUTHORITY.md": {
+      "bytes": 11989,
+      "sha256": "58c6311261de66f60cbe3f1dbe5a492aace7c170d56fc91a6a59921ca7ed59f5"
+    },
+    ".reference/SOURCES.json": {
+      "bytes": 8445,
+      "sha256": "7562d4752dba9452ec586b620e29ddcee42303d71fc862c955286364d02ea309"
+    },
+    ".reference/VALIDATION.md": {
+      "bytes": 11239,
+      "sha256": "7f11868c95a6b5495ae34def5840e940457eb06212a49cd44c2aabcfaba00009"
+    },
+    ".reference/evidence-manifest.json": {
+      "bytes": 76435,
+      "sha256": "c6c7d1c1f178fda709484690e3bcdf1a93a96761b24a1da0e0fa07306316d8c0"
+    },
+    ".reference/evidence.tar.xz": {
+      "bytes": 856740,
+      "sha256": "8ba6507f99b2bbeb7160c517e8ab7f1d1fa620a6773fcd7f8483b04b3012d64b"
+    },
+    ".reference/proffer.json": {
+      "bytes": 8531,
+      "sha256": "58e688478903dea3e7b8db8b81d0f884e19363cfc07181bf19babc393c5ffc4a"
+    },
+    ".reference/proposed/catalog-shared-history.patch": {
+      "bytes": 154915,
+      "sha256": "5e7c51e25e35029f154e7fe5ae1b5bdfab82c53eec4bd30c2d3de48aa4ef211d"
+    }
+  }
+}

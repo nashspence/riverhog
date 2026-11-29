@@ -1,0 +1,119 @@
+{
+  "requested_base": {
+    "repository": "nashspence/riverhog",
+    "commit": "6ad23dfc45831d6d4a412a46faa5c786f6d86e92",
+    "tree": "5f600a351747f8fd2cdcab1e1ab8c6b27db6ad43"
+  },
+  "later_inspected": {
+    "main": "3df618a29aa85fdee07a7825dca88e7ca126429e",
+    "pr_1012_head": "860f3197cbcd67fce5da7860579c18e881e0027c",
+    "tree": "c26eb97a280f91b93a2713ba23262c4ecc5cb998",
+    "qualified": false
+  },
+  "proffer": {
+    "repository": "nashspence/proffer",
+    "commit": "2ce5e15c3191fcdc2be70213c0170f57c852a883"
+  },
+  "patch": {
+    "path": ".reference/proposed/catalog-shared-history.patch",
+    "sha256": "5e7c51e25e35029f154e7fe5ae1b5bdfab82c53eec4bd30c2d3de48aa4ef211d"
+  },
+  "toolchain": {
+    "python": "3.12.3",
+    "uv": "0.11.24",
+    "uv_lock_sha256": "16b64145aa11bfbd6d2076a7a5adc783ed7d2e000237f9c31e9977ef48815f24",
+    "mise_installed": false
+  },
+  "sources": [
+    {
+      "url": "https://github.com/nashspence/riverhog/issues/991#issuecomment-7249840413",
+      "role": "controlling request"
+    },
+    {
+      "url": "https://github.com/nashspence/riverhog/issues/1007",
+      "role": "remaining composed-growth acceptance"
+    },
+    {
+      "url": "https://github.com/nashspence/riverhog/issues/1007#issuecomment-7239383586",
+      "role": "all-off unpublished failure/restart scope"
+    },
+    {
+      "url": "https://github.com/nashspence/riverhog/tree/8cd508e89fce3ff7ef40d97b2d216bd52bbedbd0",
+      "role": "parked neutral-history reference considered"
+    },
+    {
+      "url": "https://github.com/nashspence/riverhog/commit/be483fd6d567616d5fcd355202d61f1e682efe75",
+      "role": "existing #979 primitives inspected, not abandoned by association"
+    },
+    {
+      "url": "https://github.com/nashspence/riverhog/tree/fac88a011a37c20f9c7d14b668379f6902057ad1",
+      "role": "prior integrated terminal correction and catalog residual; unchanged"
+    },
+    {
+      "url": "https://github.com/nashspence/riverhog/issues/991#issuecomment-7253756178",
+      "role": "latest integration checkpoint inspected; requested runtime base unchanged, main independently qualified by integration owner; no candidate qualification inherited"
+    }
+  ],
+  "observed_candidate": {
+    "local_commit": "1c88ccf894c2effab77debf2bbaf87fc54d2f8c5",
+    "tree": "86a32bc0a501ceeda9f35ecd85dfcabe84433a6b",
+    "parent": "6ad23dfc45831d6d4a412a46faa5c786f6d86e92",
+    "remote_product_commit_published": false
+  },
+  "candidate": {
+    "local_commit": "bbd17e58fce3cb981b881054aea6f6044d9d1c56",
+    "tree": "b7b8d0e82c4e5acafa34cdaa2237b84163f77ede",
+    "parent": "6ad23dfc45831d6d4a412a46faa5c786f6d86e92",
+    "remote_product_commit_published": false
+  },
+  "observed_candidate_file_sha256": {
+    "packages/riverhog-provenance/src/riverhog_provenance/__init__.py": "5e4d012e25af84c1924bb998e55a60c4a5dda7b19e2894d52fe4a37adf91d5c7",
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "99ee388de76bd981f16d2f7239ff0c69ac90676de77fa0c24bd2fb64575069d9",
+    "packages/riverhog-provenance/src/riverhog_provenance/delivery.py": "c105319e0c5778a8cfed99a149ae3233e9c10c4f43b68bdde5ca7f99281518bf",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py": "a5159b33ab4986ce2a1f71e337e8de59afcfd06f890d07b280719451a1c23b14",
+    "packages/riverhog-provenance/tests/test_delivery_facts.py": "eb60676602e59a74684bc80bf8c144e79a21bac6650830167a597ec28b22bd1d",
+    "packages/riverhog-provenance/tests/test_history_snapshot_dependencies.py": "661df27b3f768a22d8a5aa1a05ef5b5f15c5b9ad230c51de7423a4ff2dbf5c8c",
+    "riverhog/src/riverhog_core/canonical_discovery_build.py": "05de50f9ff1e942c15e2d2bfa20de90adfc6e88ab935ecb8e803ad9bee732e78",
+    "riverhog/src/riverhog_core/canonical_discovery_catalog_facts.py": "ad7355a4ece34d5463dcee5f42b355b8ceaace87c6e0a19145c2bda20002f051",
+    "riverhog/src/riverhog_core/canonical_discovery_relevance.py": "2569f2e7096d18e40db847622f41395ae23da3d825f27db0cb45933f24a562e9",
+    "riverhog/src/riverhog_core/canonical_discovery_relevance_facts.py": "81294a172cdf9680310d88817fb37ed4514ac4a407ff8f28efe19ce16de3e3f3",
+    "riverhog/src/riverhog_core/catalog_db.py": "d2be6af5e2e7b872b38c09091e584fd411fb137b062672cc58bc690ae1f7ecfa",
+    "riverhog/src/riverhog_core/catalog_provenance_support_models.py": "d763a66deedde2045ee8221317c55398009805dc50f8543ef7341eb1cf13f0f1",
+    "riverhog/src/riverhog_core/services/archive_upload_projection_cleanup.py": "46fb075574fcd9f8129ac6043d3d3b43d46a7a7d009e271c5344057e29ae3cc0",
+    "riverhog/src/riverhog_core/services/collection_uploads.py": "d30012f50b39364104ca0a726d49980b8dcf41eb3386732cb8bfb0fc55ae1a5f",
+    "riverhog/src/riverhog_core/services/upload_catalog_facts.py": "dd20e7db0085e3303830232fd5ff2896e6f35332c7b82f288d2f9ebb9e1c4e6f",
+    "riverhog/src/riverhog_core/services/upload_journal_result.py": "a7fa8cd28b6034e5f50e6b3bab96ea8fea303c6ab09634983aa26ca82a52c3d1",
+    "riverhog/src/riverhog_core/state_migrations/v1_ddl.py": "95ceb2863fa1249038aaa832c4a83a2ce7041b3dc8ee72e4d70fbf5c18ec9a73",
+    "tests/fixtures/state/v1_0001/riverhog.postgresql.sql": "4e291c9032e664c96f0b087e64852440907acaa830aa60997dc2d15fecab4a01",
+    "tests/unit/test_canonical_discovery_index.py": "5c152bb24320a15f0933989697b96512498497b1196020907227b41a1d5b7ea9",
+    "tests/unit/test_upload_catalog_facts.py": "9372c613cdd4bf01166c54248d0460f96ba812f871850994b06856f81cd78dda"
+  },
+  "candidate_file_sha256": {
+    "packages/riverhog-provenance/src/riverhog_provenance/__init__.py": "5e4d012e25af84c1924bb998e55a60c4a5dda7b19e2894d52fe4a37adf91d5c7",
+    "packages/riverhog-provenance/src/riverhog_provenance/corpus.py": "99ee388de76bd981f16d2f7239ff0c69ac90676de77fa0c24bd2fb64575069d9",
+    "packages/riverhog-provenance/src/riverhog_provenance/delivery.py": "c105319e0c5778a8cfed99a149ae3233e9c10c4f43b68bdde5ca7f99281518bf",
+    "packages/riverhog-provenance/src/riverhog_provenance/history.py": "a5159b33ab4986ce2a1f71e337e8de59afcfd06f890d07b280719451a1c23b14",
+    "packages/riverhog-provenance/tests/test_delivery_facts.py": "eb60676602e59a74684bc80bf8c144e79a21bac6650830167a597ec28b22bd1d",
+    "packages/riverhog-provenance/tests/test_history_snapshot_dependencies.py": "661df27b3f768a22d8a5aa1a05ef5b5f15c5b9ad230c51de7423a4ff2dbf5c8c",
+    "riverhog/src/riverhog_core/canonical_discovery_build.py": "05de50f9ff1e942c15e2d2bfa20de90adfc6e88ab935ecb8e803ad9bee732e78",
+    "riverhog/src/riverhog_core/canonical_discovery_catalog_facts.py": "ad7355a4ece34d5463dcee5f42b355b8ceaace87c6e0a19145c2bda20002f051",
+    "riverhog/src/riverhog_core/canonical_discovery_relevance.py": "2569f2e7096d18e40db847622f41395ae23da3d825f27db0cb45933f24a562e9",
+    "riverhog/src/riverhog_core/canonical_discovery_relevance_facts.py": "81294a172cdf9680310d88817fb37ed4514ac4a407ff8f28efe19ce16de3e3f3",
+    "riverhog/src/riverhog_core/catalog_db.py": "d2be6af5e2e7b872b38c09091e584fd411fb137b062672cc58bc690ae1f7ecfa",
+    "riverhog/src/riverhog_core/catalog_provenance_support_models.py": "d763a66deedde2045ee8221317c55398009805dc50f8543ef7341eb1cf13f0f1",
+    "riverhog/src/riverhog_core/services/archive_upload_projection_cleanup.py": "46fb075574fcd9f8129ac6043d3d3b43d46a7a7d009e271c5344057e29ae3cc0",
+    "riverhog/src/riverhog_core/services/collection_uploads.py": "d30012f50b39364104ca0a726d49980b8dcf41eb3386732cb8bfb0fc55ae1a5f",
+    "riverhog/src/riverhog_core/services/upload_catalog_facts.py": "dd20e7db0085e3303830232fd5ff2896e6f35332c7b82f288d2f9ebb9e1c4e6f",
+    "riverhog/src/riverhog_core/services/upload_journal_result.py": "a7fa8cd28b6034e5f50e6b3bab96ea8fea303c6ab09634983aa26ca82a52c3d1",
+    "riverhog/src/riverhog_core/state_migrations/v1_ddl.py": "95ceb2863fa1249038aaa832c4a83a2ce7041b3dc8ee72e4d70fbf5c18ec9a73",
+    "tests/fixtures/state/v1_0001/riverhog.postgresql.sql": "4528efa0a10c98f1c513b947ab39cec595c2455d4c996ce19a0943cf9a945059",
+    "tests/unit/test_canonical_discovery_index.py": "5c152bb24320a15f0933989697b96512498497b1196020907227b41a1d5b7ea9",
+    "tests/unit/test_upload_catalog_facts.py": "9372c613cdd4bf01166c54248d0460f96ba812f871850994b06856f81cd78dda"
+  },
+  "final_fixture_correction": {
+    "path": "tests/fixtures/state/v1_0001/riverhog.postgresql.sql",
+    "change": "25 lines regain migration-owned trailing whitespace; exact SQL fixture test passes",
+    "all_executed_python_and_migration_bytes_unchanged": true,
+    "evidence": "catalog-facts-fixture-correction.json"
+  }
+}

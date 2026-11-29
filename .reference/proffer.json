@@ -1,0 +1,132 @@
+{
+  "kind": "handoff",
+  "issue": "https://github.com/nashspence/riverhog/issues/991",
+  "purpose": "Evaluate a current-source-fenced exact catalog fact projection and indexed relevance patch; retain finite publication/custody evidence while keeping #1007 composed-growth acceptance and latency work open.",
+  "producer": [
+    "ChatGPT research agent with independent source-authority, relevance and publication reviewers"
+  ],
+  "requester": "nashspence, via issuecomment-7249840413",
+  "first_step": "Review HANDOFF.md source identities and SOURCE-AUTHORITY.md reuse/invalidation rule, then GROWTH.md residuals; independently decide whether to reuse the demonstrated payload/relevance slice and assign exact shared history/dependency closure acceptance to an existing owner. Do not interpret this reference as acceptance or merge authority.",
+  "source": {
+    "repository": "nashspence/riverhog",
+    "base": {
+      "ref": "requested PR #1012 revision in issuecomment-7249840413",
+      "commit": "6ad23dfc45831d6d4a412a46faa5c786f6d86e92"
+    },
+    "work_state": "patches",
+    "later_inspected": {
+      "ref": "main",
+      "commit": "3df618a29aa85fdee07a7825dca88e7ca126429e"
+    }
+  },
+  "artifacts": [
+    ".reference/HANDOFF.md",
+    ".reference/SOURCE-AUTHORITY.md",
+    ".reference/GROWTH.md",
+    ".reference/CATALOG-MATRIX.md",
+    ".reference/EXTENDED-MATRIX.md",
+    ".reference/RELEVANCE.md",
+    ".reference/FULL-PUBLICATION.md",
+    ".reference/VALIDATION.md",
+    ".reference/SOURCES.json",
+    ".reference/proposed/catalog-shared-history.patch",
+    ".reference/evidence-manifest.json",
+    ".reference/evidence.tar.xz"
+  ],
+  "checks": [
+    {
+      "command": "catalog_authority_qualification.py (exact 22-test command and numeric environment in catalog-authority-final-qualification.json)",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "86a32bc0a501ceeda9f35ecd85dfcabe84433a6b"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen workspace/dev dependencies; see VALIDATION.md and per-run exact source/observer/input/receiving manifests.",
+      "notes": "22 passed; source/tree/20-file hashes unchanged; 195.13 seconds diagnostic only."
+    },
+    {
+      "command": "catalog_matrix_probe.py; extended_catalog_probe.py; relevance_catalog_probe_v2.py/v3.py (frozen commands in each evidence launch/result manifest)",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "86a32bc0a501ceeda9f35ecd85dfcabe84433a6b"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen workspace/dev dependencies; see VALIDATION.md and per-run exact source/observer/input/receiving manifests.",
+      "notes": "4+3+6 paired actual-owner cases; exact all-nine-table results versus original policy on same source, original receiving. Quantitative layers overlap."
+    },
+    {
+      "command": "full_publication_probe.py --label candidate-01-f2 (exact frozen launch in research-publication/full-path/)",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "86a32bc0a501ceeda9f35ecd85dfcabe84433a6b"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen workspace/dev dependencies; see VALIDATION.md and per-run exact source/observer/input/receiving manifests. Diagnostic KDF1; SQLite; in-process HTTP; encrypted in-memory archive; synthetic origin proof.",
+      "notes": "Actual destination publication; 32 encrypted objects; all nine tables exact; scratch removal and original receiving. Comparison baseline02/candidate01; no budget claim."
+    },
+    {
+      "command": ".venv/bin/python -m ruff check .; .venv/bin/python -m ruff format --check .; .venv/bin/python scripts/run_mypy.py; .venv/bin/python -m reuse lint",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "86a32bc0a501ceeda9f35ecd85dfcabe84433a6b"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen workspace/dev dependencies; see VALIDATION.md and per-run exact source/observer/input/receiving manifests.",
+      "notes": "Pinned lint components; literal make lint not run because mise unavailable. Final proposed tree differs only in exact SQL fixture trailing whitespace."
+    },
+    {
+      "command": "Nine-file focused policy/correctness pytest batch listed in VALIDATION.md",
+      "result": "failed",
+      "source": {
+        "kind": "worktree",
+        "details": "Candidate working checkout before freeze; runtime Python matches observed 1c88 source, but this batch lacks independently frozen before/after source manifest."
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen workspace/dev dependencies; see VALIDATION.md and per-run exact source/observer/input/receiving manifests. Ambient SOCKS proxy present.",
+      "notes": "179 passed, four failed. Three unchanged baseline SOCKS/socksio initialization failures; one exact PostgreSQL fixture whitespace defect. Original aggregate preserved."
+    },
+    {
+      "command": "ftp-transport-policy-check.py candidate proxy-cleared (only three affected tests)",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "86a32bc0a501ceeda9f35ecd85dfcabe84433a6b"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen workspace/dev dependencies; see VALIDATION.md and per-run exact source/observer/input/receiving manifests. Proxy variables removed only in the diagnostic subprocess.",
+      "notes": "3 passed/71 deselected; exact baseline ambient proxy independently reproduces all three failures with unchanged code/test/dependency hashes."
+    },
+    {
+      "command": "pytest exact Riverhog PostgreSQL fixture, exact Stove0 PostgreSQL fixture, and migration-owned-DDL dependency checks",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "b7b8d0e82c4e5acafa34cdaa2237b84163f77ede"
+      },
+      "environment": "Pinned CPython 3.12.3, uv 0.11.24, frozen workspace/dev dependencies; see VALIDATION.md and per-run exact source/observer/input/receiving manifests.",
+      "notes": "3 passed in 1.91s on byte-identical final fixture before local commit metadata was updated. Only25 trailing-whitespace lines changed from observed tree; runtime and migration bytes unchanged."
+    },
+    {
+      "command": "git read-tree requested base; git apply --cached --check; git apply --cached; git write-tree in fresh temporary index",
+      "result": "passed",
+      "source": {
+        "kind": "tree",
+        "id": "b7b8d0e82c4e5acafa34cdaa2237b84163f77ede"
+      },
+      "environment": "Local Git; final full-index proposed patch.",
+      "notes": "Reconstructed exact final tree b7b8d0e82c4e5acafa34cdaa2237b84163f77ede."
+    },
+    {
+      "command": "make unit; make dist-smoke; make build; make linux-qualification; installed independent recovery; live PostgreSQL qualification; required production Actions/merge checkout",
+      "result": "not-run",
+      "reason": "Focused non-authoritative reference scope. Integration, installed recovery, production performance and composed-growth acceptance remain unqualified."
+    }
+  ],
+  "limitations": [
+    "Not a #1007 composed-growth pass or permission to resume latency qualification: cold distinct-prefix replay, per-member structural/dependency traversal and per-import cycle-query work remain.",
+    "No merge, archive wire-format/KDF change, new database/driver or production Actions acceptance. Existing catalog schema is extended in place; exact nine public tables and commitments remain unchanged.",
+    "Full experiments ran on observed tree86a32bc0; final patch treeb7b8d0e8 changes only25 PostgreSQL fixture trailing-whitespace lines. Both identities and separate test results are retained.",
+    "Finite SQLite/KDF1/in-process/encrypted-memory destination publication; synthetic originating archive proof. Fresh archive reader after destination payload/upload/prepared scratch removal is not installed independent recovery.",
+    "Counter layers overlap. Cross-run generated identities differ; oracle comparisons are exact within a run on the same authenticated source, excluding only build_id.",
+    "Broad policy batch was179passed/fourfailed; scoped baseline/environment reproduction and exact fixture correction pass, but broad suite was not rerun or relabeled green.",
+    "No full suite, live PostgreSQL, page-capacity/deep-DAG/dense-reference campaign, normal-security timing or approved production budget evidence."
+  ]
+}

@@ -1,0 +1,3243 @@
+diff --git a/packages/riverhog-provenance/src/riverhog_provenance/__init__.py b/packages/riverhog-provenance/src/riverhog_provenance/__init__.py
+index f64fefad5dca5d1be4cd53388034408d0b44aa0d..be4abab5c127c8a7d182fb7f2ee03b19ab2aa4ff 100644
+--- a/packages/riverhog-provenance/src/riverhog_provenance/__init__.py
++++ b/packages/riverhog-provenance/src/riverhog_provenance/__init__.py
+@@ -33,7 +33,11 @@ from .corpus_workspace import (
+     RetainedCorpusValidator,
+     StaleCorpusWorkspace,
+ )
+-from .delivery import selected_delivery_occurrence, verify_delivery
++from .delivery import (
++    selected_delivery_occurrence,
++    selected_delivery_occurrence_from_facts,
++    verify_delivery,
++)
+ from .errors import (
+     ConcurrentJournalChangeError,
+     IncompleteSourceError,
+@@ -59,6 +63,7 @@ from .graph_certificates import (
+ )
+ from .history import (
+     DocumentaryNode,
++    HistorySnapshotDependencies,
+     MemberHistoryClosure,
+     MemberHistoryMembership,
+     inspect_documentary_node,
+@@ -149,6 +154,7 @@ __all__ = [
+     "utc_now",
+     "verify_delivery",
+     "selected_delivery_occurrence",
++    "selected_delivery_occurrence_from_facts",
+     "ConcurrentJournalChangeError",
+     "IncompleteSourceError",
+     "InvalidJournalWorkspace",
+@@ -172,6 +178,7 @@ __all__ = [
+     "JournalGraphCertificateBinding",
+     "JournalGraphCertificates",
+     "DocumentaryNode",
++    "HistorySnapshotDependencies",
+     "inspect_documentary_node",
+     "MemberHistoryClosure",
+     "MemberHistoryMembership",
+diff --git a/packages/riverhog-provenance/src/riverhog_provenance/corpus.py b/packages/riverhog-provenance/src/riverhog_provenance/corpus.py
+index 1d0f36034178bf4404c0d5a7b20bb69ab444d605..d90fdef23e2ce355b8e3fc016524ed39c083b191 100644
+--- a/packages/riverhog-provenance/src/riverhog_provenance/corpus.py
++++ b/packages/riverhog-provenance/src/riverhog_provenance/corpus.py
+@@ -35,7 +35,7 @@ from ._corpus_order import CorpusOrderProgress, _CorpusOrder
+ from .common import fingerprint
+ from .constants import PROVENANCE_JOURNAL_ENTRY_BYTES_MAX
+ from .corpus_selection import index_assertion, retire_assertion
+-from .delivery import _delivery_projection, _selected_delivery_occurrence
++from .delivery import _delivery_projection, selected_delivery_occurrence_from_facts
+ from .errors import JournalValidationCapacity, ProvenanceValidationError
+ from .graph import iter_assertions
+ from .history import _external_references
+@@ -1773,7 +1773,7 @@ class CanonicalCorpusValidator:
+             references[identity] = result.reference
+             return result.value
+ 
+-        state, occurrence = _selected_delivery_occurrence(
++        state, occurrence = selected_delivery_occurrence_from_facts(
+             anchor.to_mapping(),
+             lookup,
+             binding=binding,
+diff --git a/packages/riverhog-provenance/src/riverhog_provenance/delivery.py b/packages/riverhog-provenance/src/riverhog_provenance/delivery.py
+index 19828da217948881da8ee9c5ced151d630dc9b0b..1d340ec6532550f53909a51b4ab49cf17f4d6e85 100644
+--- a/packages/riverhog-provenance/src/riverhog_provenance/delivery.py
++++ b/packages/riverhog-provenance/src/riverhog_provenance/delivery.py
+@@ -56,7 +56,7 @@ def selected_delivery_occurrence(
+     back to an ancestor, sibling, or source locator.
+     """
+ 
+-    return _selected_delivery_occurrence(
++    return selected_delivery_occurrence_from_facts(
+         summary.anchor,
+         summary.graph_validation.objects.get,
+         binding=binding,
+@@ -67,7 +67,7 @@ def selected_delivery_occurrence(
+     )
+ 
+ 
+-def _selected_delivery_occurrence(
++def selected_delivery_occurrence_from_facts(
+     anchor: Mapping[str, Any],
+     lookup: Callable[[str], dict[str, Any] | None],
+     *,
+@@ -77,6 +77,18 @@ def _selected_delivery_occurrence(
+     sha256: str,
+     member_role: str,
+ ) -> tuple[dict[str, Any], dict[str, Any]]:
++    """Apply selected-delivery policy to independently admitted exact-prefix facts.
++
++    The caller owns current source admission and an effective object lookup for
++    exactly ``anchor`` throughout the call. A current head, an earlier active
++    assertion, or another source's graph cannot replace that historical view.
++    Native validation and projection completeness precede this operation; the
++    supplied anchor does not establish them or grant current source access.
++
++    The same association, local State, Occurrence, role, member slot and observed
++    fixity checks used by ``selected_delivery_occurrence`` remain here. This
++    policy reads at most the four selected objects and does not retain the lookup.
++    """
+     if binding.get("artifact_id") != artifact_id or binding.get("journal") != anchor:
+         raise ProvenanceValidationError("primary delivery binding differs from selected member")
+     association_id = binding.get("delivery_association_id")
+diff --git a/packages/riverhog-provenance/src/riverhog_provenance/history.py b/packages/riverhog-provenance/src/riverhog_provenance/history.py
+index fec2b43c8d6593752af6f8682a6144e7c0d6e598..d5d0d6c5aa4015443a49ac06f08c882efc8f70e6 100644
+--- a/packages/riverhog-provenance/src/riverhog_provenance/history.py
++++ b/packages/riverhog-provenance/src/riverhog_provenance/history.py
+@@ -7,6 +7,7 @@ import shutil
+ import sqlite3
+ from collections import OrderedDict
+ from collections.abc import Callable, Iterable, Iterator, Mapping
++from contextlib import AbstractContextManager
+ from dataclasses import dataclass
+ from pathlib import Path
+ from tempfile import mkdtemp
+@@ -172,6 +173,23 @@ class DocumentaryNode:
+     descend: bool
+ 
+ 
++@dataclass(frozen=True, slots=True)
++class HistorySnapshotDependencies:
++    """Original documentary obligations of one independently admitted exact prefix.
++
++    The provider owns complete Native prefix validation, current source custody,
++    and a complete projection of original references, including retired claims.
++    References follow ``inspect_documentary_node``; the original fork is separate.
++    The provider's context retains those facts and their readers through its final
++    currentness fence. This value does not supply an effective historical graph
++    or replace selected-corpus validation.
++    """
++
++    anchor: HistoryJournalAnchor
++    references: Iterable[Mapping[str, Any]]
++    fork_anchor: HistoryJournalAnchor | None = None
++
++
+ _DOCUMENTARY_CHILDREN = DocumentaryNode(None, True)
+ _DOCUMENTARY_TERMINAL = DocumentaryNode(None, False)
+ _EXTERNAL_FIELDS = ("scope", "journal_id", "entry", "assertion_id", "object_id", "object_type")
+@@ -379,6 +397,13 @@ class MemberHistoryClosure:
+     assertion, referent and type coordinate. Snapshot validation and complete
+     history traversal remain here. Without that resolver every reference retains
+     its complete authenticated provider read and final fence.
++
++    A snapshot-dependency provider may supply the complete original documentary
++    obligations of an independently admitted exact prefix. It owns Native prefix
++    validation, projection completeness, current source authority and receiving
++    through its context exit. The closure still resolves every reference and
++    traverses every dependency. Without this provider snapshot validation and
++    documentary inspection retain their authenticated reads and Native engine.
+     """
+ 
+     def __init__(
+@@ -394,6 +419,10 @@ class MemberHistoryClosure:
+         on_journal_storage_open: Callable[[JournalStore], None] | None = None,
+         imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
+         reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
++        snapshot_dependencies: Callable[
++            [HistoryJournalAnchor], AbstractContextManager[HistorySnapshotDependencies]
++        ]
++        | None = None,
+     ) -> None:
+         self.store = store
+         self.read_journal = read_journal
+@@ -401,6 +430,7 @@ class MemberHistoryClosure:
+         self.catalog = catalog
+         self._imported_primary_state = imported_primary_state
+         self._reference_anchor_resolver = reference_anchor
++        self._snapshot_dependencies_resolver = snapshot_dependencies
+         self._summaries: OrderedDict[bytes, JournalSummary] = OrderedDict()
+         self._summary_bytes = 0
+         self._connection_factory = connection_factory
+@@ -842,9 +872,36 @@ class MemberHistoryClosure:
+             if snapshot is None:
+                 return
+             identity, encoded = snapshot
+-            with self.summary_at(
+-                HistoryJournalAnchor.from_mapping(require_canonical_json(encoded))
+-            ) as summary:
++            anchor = HistoryJournalAnchor.from_mapping(require_canonical_json(encoded))
++            if self._snapshot_dependencies_resolver is not None:
++                inspected = False
++                with self._snapshot_dependencies_resolver(anchor) as dependencies:
++                    self._require_open()
++                    if not isinstance(dependencies, HistorySnapshotDependencies):
++                        raise TypeError("snapshot provider requires exact snapshot dependencies")
++                    if not isinstance(dependencies.anchor, HistoryJournalAnchor):
++                        raise TypeError("snapshot dependencies require an exact history anchor")
++                    if dependencies.anchor != anchor:
++                        raise ProvenanceValidationError(
++                            "snapshot provider changed its exact anchor"
++                        )
++                    if dependencies.fork_anchor is not None and not isinstance(
++                        dependencies.fork_anchor, HistoryJournalAnchor
++                    ):
++                        raise TypeError("snapshot dependencies require an exact fork anchor")
++                    for reference in dependencies.references:
++                        self._snapshot(self._reference_anchor(reference))
++                    if dependencies.fork_anchor is not None:
++                        self._snapshot(dependencies.fork_anchor)
++                    inspected = True
++                # Provider exit owns its final currentness fence and receiving.
++                if not inspected:
++                    raise ProvenanceValidationError(
++                        "snapshot provider suppressed an incomplete dependency traversal"
++                    )
++                self._execute("UPDATE snapshots SET done = 1 WHERE identity = ?", (identity,))
++                continue
++            with self.summary_at(anchor) as summary:
+                 # Inspect documentary assertions, including retracted rows. Required
+                 # preimages do not disappear when a later local correction retires a claim.
+                 for frame in summary.frames:
+diff --git a/packages/riverhog-provenance/tests/test_delivery_facts.py b/packages/riverhog-provenance/tests/test_delivery_facts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..da9d93cb7e049936d95c40bc8d24b8f6f40d8c0c
+--- /dev/null
++++ b/packages/riverhog-provenance/tests/test_delivery_facts.py
+@@ -0,0 +1,45 @@
++from __future__ import annotations
++
++import pytest
++from riverhog_provenance import (
++    CanonicalCorpusValidator,
++    ProvenanceValidationError,
++    external_reference,
++    selected_delivery_occurrence,
++    selected_delivery_occurrence_from_facts,
++)
++from test_corpus_delivery_support import delivery_source
++
++
++def test_selected_delivery_policy_agrees_for_summary_facts_and_historical_projection(
++    graph, who, catalog
++):
++    with delivery_source(graph, who, catalog) as (summary, arguments):
++        expected = selected_delivery_occurrence(summary, **arguments)
++        reads = []
++
++        def lookup(identity):
++            reads.append(identity)
++            return summary.graph_validation.objects.get(identity)
++
++        assert (
++            selected_delivery_occurrence_from_facts(summary.anchor, lookup, **arguments) == expected
++        )
++        assert len(reads) == 4
++        with CanonicalCorpusValidator() as corpus:
++            assert corpus.advance_source(summary).complete
++            support = corpus.selected_delivery_support(**arguments, metadata_byte_budget=4096)
++            assert support.state_reference == external_reference(summary, expected[0]["id"])
++            assert support.occurrence_reference == external_reference(summary, expected[1]["id"])
++    assert summary.storage_received
++
++
++def test_selected_delivery_facts_reject_another_anchor_before_reading_objects(graph, who, catalog):
++    with delivery_source(graph, who, catalog) as (summary, arguments):
++        changed = {**summary.anchor, "prefix_sha256": "0" * 64}
++
++        def forbidden(_identity):
++            pytest.fail("changed exact selection must fail before object lookup")
++
++        with pytest.raises(ProvenanceValidationError, match="binding differs"):
++            selected_delivery_occurrence_from_facts(changed, forbidden, **arguments)
+diff --git a/packages/riverhog-provenance/tests/test_history_snapshot_dependencies.py b/packages/riverhog-provenance/tests/test_history_snapshot_dependencies.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5052d7fa93bb8fa336d76827d6989e7c3396a0c6
+--- /dev/null
++++ b/packages/riverhog-provenance/tests/test_history_snapshot_dependencies.py
+@@ -0,0 +1,257 @@
++from __future__ import annotations
++
++from contextlib import ExitStack, contextmanager
++from dataclasses import replace
++
++import pytest
++from riverhog_archive_contracts import HistoryJournalAnchor, MemberHistoryStore
++from riverhog_canonical_json import require_canonical_json
++from riverhog_provenance import (
++    HistorySnapshotDependencies,
++    MemberHistoryClosure,
++    ProvenanceValidationError,
++    append_correction,
++    assertion,
++    assertion_reference,
++    create_journal,
++    external_reference,
++    new_id,
++    reference,
++    validate_journal,
++)
++from riverhog_provenance.history import _external_references
++
++
++def _pending(closure):
++    row = closure._pending_snapshot()
++    return (
++        None if row is None else HistoryJournalAnchor.from_mapping(require_canonical_json(row[1]))
++    )
++
++
++def _no_read(*_args):
++    pytest.fail("admitted dependency traversal must not read source payload")
++
++
++def test_admitted_dependencies_preserve_retired_references_and_original_fork(journal, catalog):
++    who = new_id()
++    parent_raw = create_journal(
++        {"agents": [assertion("agent", who, id=who, kind="software")]},
++        recorded_by_agent_id=who,
++        catalog=catalog,
++    )
++    with (
++        validate_journal(journal, catalog=catalog) as foreign,
++        validate_journal(parent_raw, catalog=catalog) as parent,
++    ):
++        documentary = external_reference(foreign, foreign.states[0]["id"])
++        claim = assertion(
++            "extension",
++            who,
++            subject=reference(who, "agent"),
++            property="urn:test:original-documentary-source",
++            value={"type": "text", "value": "withdrawn effective claim"},
++            evidence_items=[
++                {"basis": "imported_record", "asserted_by_agent_id": who, "source": documentary}
++            ],
++        )
++        prefix = create_journal(
++            {
++                "agents": [assertion("agent", who, id=who, kind="software")],
++                "extensions": [claim],
++            },
++            recorded_by_agent_id=who,
++            forked_from=parent.anchor,
++            catalog=catalog,
++        )
++    with validate_journal(prefix, catalog=catalog) as original:
++        target = assertion_reference(original, claim["assertion_id"])
++    corrected = append_correction(
++        prefix,
++        [target],
++        reason="withdraw effective claim while retaining original evidence",
++        recorded_by_agent_id=who,
++        catalog=catalog,
++    )
++
++    with ExitStack() as readers:
++        summaries = [
++            readers.enter_context(validate_journal(raw, catalog=catalog))
++            for raw in (journal, parent_raw, corrected)
++        ]
++        current = summaries[-1]
++        assert claim["assertion_id"] in current.retracted_assertion_ids
++        assert not current.graph_validation.external_references
++        anchor = HistoryJournalAnchor.from_mapping(current.anchor)
++        by_id = {summary.journal_id: summary for summary in summaries}
++        documents = dict(zip(by_id, (journal, parent_raw, corrected), strict=True))
++        reads, received = [], []
++
++        def read(identity, count):
++            reads.append((identity, count))
++            try:
++                yield documents[identity] if count is None else documents[identity][:count]
++            finally:
++                received.append((identity, count))
++
++        with MemberHistoryClosure(
++            MemberHistoryStore(_no_read), read, member_role="member", catalog=catalog
++        ) as baseline:
++            baseline.resolve_snapshot(anchor)
++            expected = tuple(baseline.journal_anchors())
++        assert reads and reads == received
++        assert baseline._connection_closed and baseline._directory_removed
++
++        # This test projection is built from admitted original Native frames.
++        # Current effective external maps omit the retired documentary reference.
++        facts = {}
++        for summary in summaries:
++            selected = HistoryJournalAnchor.from_mapping(summary.anchor)
++            refs = tuple(
++                item
++                for frame in summary.frames
++                for item in _external_references(frame.document["body"].get("assertions", {}))
++            )
++            fork = summary.fork_anchor()
++            facts[selected] = (
++                refs,
++                None if fork is None else HistoryJournalAnchor.from_mapping(fork),
++            )
++        assert facts[anchor][0] == (documentary,)
++        opened, closed, resolved = [], [], []
++
++        @contextmanager
++        def dependencies(selected):
++            opened.append(selected)
++            refs, fork = facts[selected]
++            try:
++                yield HistorySnapshotDependencies(selected, iter(refs), fork)
++                assert _pending(closure) == selected
++            finally:
++                closed.append(selected)
++
++        def resolve(selected):
++            resolved.append(selected)
++            return HistoryJournalAnchor.from_mapping(
++                by_id[selected["journal_id"]].reference_anchor(selected)
++            )
++
++        with MemberHistoryClosure(
++            MemberHistoryStore(_no_read),
++            _no_read,
++            member_role="member",
++            catalog=catalog,
++            reference_anchor=resolve,
++            snapshot_dependencies=dependencies,
++        ) as closure:
++            closure.resolve_snapshot(anchor)
++            assert tuple(closure.journal_anchors()) == expected
++            assert _pending(closure) is None
++        assert len(opened) == len(expected) == 3
++        assert opened == closed
++        assert resolved == [documentary]
++        assert closure._connection_closed and closure._directory_removed
++    assert all(summary.storage_received for summary in summaries)
++
++
++@pytest.mark.parametrize(
++    "fault", ("request-anchor", "result-anchor", "result-type", "anchor-type", "fork-type")
++)
++def test_snapshot_dependency_result_must_bind_the_exact_request(journal, catalog, fault):
++    with validate_journal(journal, catalog=catalog) as summary:
++        anchor = HistoryJournalAnchor.from_mapping(summary.anchor)
++    changed = replace(anchor, prefix_bytes=anchor.prefix_bytes + 1)
++    requested = changed if fault == "request-anchor" else anchor
++    selected = changed if fault == "result-anchor" else anchor
++    if fault == "anchor-type":
++        selected = anchor.to_mapping()
++    result = (
++        anchor.to_mapping()
++        if fault == "result-type"
++        else HistorySnapshotDependencies(
++            selected, (), anchor.to_mapping() if fault == "fork-type" else None
++        )
++    )
++    received = []
++
++    @contextmanager
++    def dependencies(actual):
++        assert actual == requested
++        try:
++            yield result
++        finally:
++            received.append(actual)
++
++    with MemberHistoryClosure(
++        MemberHistoryStore(_no_read),
++        _no_read,
++        member_role="member",
++        snapshot_dependencies=dependencies,
++    ) as closure:
++        error = ProvenanceValidationError if fault.endswith("-anchor") else TypeError
++        with pytest.raises(error):
++            closure.resolve_snapshot(requested)
++        assert _pending(closure) == requested
++    assert received == [requested]
++    assert closure._connection_closed and closure._directory_removed
++
++
++def test_snapshot_dependency_final_fence_failure_keeps_the_original_obligation(journal, catalog):
++    with validate_journal(journal, catalog=catalog) as summary:
++        anchor = HistoryJournalAnchor.from_mapping(summary.anchor)
++    opened, received = [], []
++    revoked = True
++
++    @contextmanager
++    def dependencies(selected):
++        opened.append(selected)
++        try:
++            yield HistorySnapshotDependencies(selected, ())
++            assert _pending(closure) == selected
++            if revoked:
++                raise PermissionError("current exact snapshot source revoked")
++        finally:
++            received.append(selected)
++
++    with MemberHistoryClosure(
++        MemberHistoryStore(_no_read),
++        _no_read,
++        member_role="member",
++        snapshot_dependencies=dependencies,
++    ) as closure:
++        with pytest.raises(PermissionError, match="source revoked"):
++            closure.resolve_snapshot(anchor)
++        assert _pending(closure) == anchor
++        assert opened == received == [anchor]
++        revoked = False
++        closure.resolve_snapshot(anchor)
++        assert _pending(closure) is None
++        assert opened == received == [anchor, anchor]
++    assert closure._connection_closed and closure._directory_removed
++
++
++def test_snapshot_dependency_context_cannot_suppress_incomplete_traversal(journal, catalog):
++    with validate_journal(journal, catalog=catalog) as summary:
++        anchor = HistoryJournalAnchor.from_mapping(summary.anchor)
++    received = []
++
++    @contextmanager
++    def dependencies(selected):
++        try:
++            yield selected.to_mapping()
++        except TypeError:
++            pass
++        finally:
++            received.append(selected)
++
++    with MemberHistoryClosure(
++        MemberHistoryStore(_no_read),
++        _no_read,
++        member_role="member",
++        snapshot_dependencies=dependencies,
++    ) as closure:
++        with pytest.raises(ProvenanceValidationError, match="incomplete dependency traversal"):
++            closure.resolve_snapshot(anchor)
++        assert _pending(closure) == anchor
++    assert received == [anchor]
++    assert closure._connection_closed and closure._directory_removed
+diff --git a/riverhog/src/riverhog_core/canonical_discovery_build.py b/riverhog/src/riverhog_core/canonical_discovery_build.py
+index 8ba217de684001c6431d4bdae97b3c833eae1013..9b9051546d41e30ba9ecf7b8b547c8d822e7457d 100644
+--- a/riverhog/src/riverhog_core/canonical_discovery_build.py
++++ b/riverhog/src/riverhog_core/canonical_discovery_build.py
+@@ -25,6 +25,7 @@ from riverhog_core.canonical_discovery_relevance import (
+     relevance_row_keys,
+     snapshots_for_relevance,
+ )
++from riverhog_core.canonical_discovery_relevance_facts import SnapshotFactsReader
+ from riverhog_core.canonical_discovery_rows import iter_index_assertions
+ from riverhog_core.catalog_provenance_index_models import CollectionProvenanceIndexSnapshotRecord
+ 
+@@ -35,31 +36,41 @@ def stage_relevant_member(
+     build_id: str,
+     member: ArtifactMemberIdentityDocument,
+     binding: CollectionArtifactProvenanceBindingDocument,
+-    primary: JournalSummary,
++    primary: JournalSummary | None,
+     relevance: MemberRelevance,
+-    corpus: Mapping[str, JournalSummary],
++    corpus: Mapping[str, JournalSummary] | None,
+     catalog: ContractCatalog,
++    snapshot_facts: SnapshotFactsReader | None = None,
+ ) -> int:
+-    for summary in snapshots_for_relevance(relevance, corpus=corpus, catalog=catalog):
+-        snapshot_key = (build_id, summary.journal_id, summary.journal_sha256)
+-        if session.get(CollectionProvenanceIndexSnapshotRecord, snapshot_key) is not None:
+-            continue
+-        stage_snapshot_header(session, build_id=build_id, summary=summary)
+-        session.flush()
+-        for start in range(0, len(summary.frames), 128):
+-            stage_entry_page(session, build_id=build_id, summary=summary, start=start)
+-        session.flush()
+-        rows = iter_index_assertions(summary)
+-        while batch := tuple(islice(rows, 2)):
+-            stage_assertion_page(session, build_id=build_id, rows=batch)
++    if snapshot_facts is None:
++        if primary is None or corpus is None:
++            raise TypeError("generic snapshot staging requires admitted source summaries")
++        for summary in snapshots_for_relevance(relevance, corpus=corpus, catalog=catalog):
++            snapshot_key = (build_id, summary.journal_id, summary.journal_sha256)
++            if session.get(CollectionProvenanceIndexSnapshotRecord, snapshot_key) is not None:
++                continue
++            stage_snapshot_header(session, build_id=build_id, summary=summary)
++            session.flush()
++            for start in range(0, len(summary.frames), 128):
++                stage_entry_page(session, build_id=build_id, summary=summary, start=start)
++            session.flush()
++            rows = iter_index_assertions(summary)
++            while batch := tuple(islice(rows, 2)):
++                stage_assertion_page(session, build_id=build_id, rows=batch)
++    else:
++        for anchor in relevance.anchors():
++            # The owned reader proves exact complete output and fresh source
++            # controls; it performs no payload work for a completed snapshot.
++            with snapshot_facts(anchor):
++                pass
+     stage_member(
+         session,
+         build_id=build_id,
+         artifact_id=member.artifact_id,
+         bytes=int(member.bytes),
+         sha256=member.sha256,
+-        journal_id=primary.journal_id,
+-        prefix_sha256=primary.journal_sha256,
++        journal_id=binding.journal.journal_id,
++        prefix_sha256=binding.journal.prefix_sha256,
+         delivery_association_id=binding.delivery_association_id,
+     )
+     session.flush()
+diff --git a/riverhog/src/riverhog_core/canonical_discovery_catalog_facts.py b/riverhog/src/riverhog_core/canonical_discovery_catalog_facts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c210dd523f733cbedff49b3d393b04cfb22254b1
+--- /dev/null
++++ b/riverhog/src/riverhog_core/canonical_discovery_catalog_facts.py
+@@ -0,0 +1,364 @@
++"""Complete exact-prefix query facts owned by the pending catalog generation.
++
++Canonical catalog output is still extracted by its existing owners. The narrow
++facts below avoid replaying opaque assertion payloads for each member or State.
++Their provider must fence the complete current source before and after use.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++from collections.abc import Iterator, Mapping
++from itertools import islice
++from typing import Any, cast
++
++from riverhog_canonical_json import canonical_json_bytes
++from riverhog_provenance import JournalSummary, inspect_documentary_node
++from riverhog_provenance_contracts import core_contract
++from sqlalchemy import and_, insert, select
++from sqlalchemy.engine import Result
++from sqlalchemy.orm import Session
++
++from riverhog_core.canonical_discovery_index import (
++    EXTRACTION_CONTRACT_SHA256,
++    StaleIndexBuild,
++    _require_pending,
++    stage_assertion_page,
++    stage_entry_page,
++    stage_snapshot_header,
++)
++from riverhog_core.canonical_discovery_relevance_facts import fact_keys, project_fact
++from riverhog_core.canonical_discovery_rows import iter_index_assertions
++from riverhog_core.catalog_provenance_index_models import (
++    CollectionProvenanceIndexSnapshotRecord as Snapshot,
++)
++from riverhog_core.catalog_provenance_support_models import (
++    CollectionProvenanceDocumentaryReferenceRecord as Dependency,
++)
++from riverhog_core.catalog_provenance_support_models import (
++    CollectionProvenanceRelevanceFactRecord as Fact,
++)
++from riverhog_core.catalog_provenance_support_models import (
++    CollectionProvenanceRelevanceKeyRecord as Key,
++)
++from riverhog_core.catalog_provenance_support_models import (
++    CollectionProvenanceSnapshotSupportRecord as Support,
++)
++
++
++def require_fact_build(session: Session, build_id: str) -> None:
++    build = _require_pending(session, build_id)
++    if (
++        build.core_contract_sha256 != core_contract().contract_sha256
++        or build.extraction_contract_sha256 != EXTRACTION_CONTRACT_SHA256
++    ):
++        raise StaleIndexBuild("snapshot facts lost their current interpretation contract")
++
++
++def _snapshot_anchor(snapshot: Snapshot) -> dict[str, Any]:
++    return {
++        "journal_id": snapshot.journal_id,
++        "prefix_sha256": snapshot.prefix_sha256,
++        "prefix_bytes": str(snapshot.prefix_bytes),
++        "through": {
++            "entry_id": snapshot.through_entry_id,
++            "sequence": str(snapshot.through_sequence),
++            "json_sha256": snapshot.through_json_sha256,
++        },
++    }
++
++
++def completed_snapshot_support(
++    session: Session,
++    *,
++    build_id: str,
++    anchor: Mapping[str, Any],
++    source_identity_json: str,
++    source_anchor: Mapping[str, Any],
++) -> Support | None:
++    """Admit an exact completed projection, never a snapshot-header shortcut."""
++    require_fact_build(session, build_id)
++    key = build_id, anchor["journal_id"], anchor["prefix_sha256"]
++    support = session.get(Support, key)
++    if support is None:
++        return None
++    snapshot = session.get(Snapshot, key)
++    if (
++        snapshot is None
++        or _snapshot_anchor(snapshot) != anchor
++        or support.source_identity_json != source_identity_json
++        or support.source_anchor_json != canonical_json_bytes(source_anchor).decode()
++        or support.facts_count != snapshot.assertion_count
++    ):
++        raise StaleIndexBuild("completed snapshot facts differ from current exact source")
++    return support
++
++
++def _documentary_references(value: object) -> Iterator[Mapping[str, Any]]:
++    # Interpretation, including opaque JSON stopping points, stays with Native.
++    pending = [iter((value,))]
++    while pending:
++        try:
++            selected = next(pending[-1])
++        except StopIteration:
++            pending.pop()
++            continue
++        node = inspect_documentary_node(selected)
++        if node.reference is not None:
++            yield node.reference
++        elif node.descend:
++            if isinstance(selected, dict):
++                pending.append(iter(selected.values()))
++            elif isinstance(selected, list):
++                pending.append(iter(selected))
++
++
++def prepare_catalog_snapshot(
++    session: Session,
++    *,
++    build_id: str,
++    summary: JournalSummary,
++    source_identity_json: str,
++    source_anchor: Mapping[str, Any],
++) -> Support:
++    """Stage exact output and its narrow facts atomically before publishing support.
++
++    A failed preparation rolls back its own pages. The surrounding catalog actor
++    still owns the final commit, member cursor, interrupted operation and receipt.
++    Every distinct prefix retains its existing complete public output.
++    """
++    old = completed_snapshot_support(
++        session,
++        build_id=build_id,
++        anchor=summary.anchor,
++        source_identity_json=source_identity_json,
++        source_anchor=source_anchor,
++    )
++    if old is not None:
++        return old
++    coordinates = {
++        "build_id": build_id,
++        "journal_id": summary.journal_id,
++        "prefix_sha256": summary.journal_sha256,
++    }
++    with session.begin_nested():
++        stage_snapshot_header(session, build_id=build_id, summary=summary)
++        session.flush()
++        for start in range(0, len(summary.frames), 128):
++            stage_entry_page(session, build_id=build_id, summary=summary, start=start)
++        session.flush()
++        output = iter_index_assertions(summary)
++        while batch := tuple(islice(output, 2)):
++            stage_assertion_page(session, build_id=build_id, rows=batch)
++        session.flush()
++        facts_count = dependency_count = 0
++        for sequence, frame in enumerate(summary.frames):
++            entry = summary.anchor_at(sequence)["through"]
++            for rows in frame.document["body"].get("assertions", {}).values():
++                for row in rows:
++                    fact = project_fact(
++                        row,
++                        effective=row["assertion_id"] not in summary.retracted_assertion_ids,
++                        entry=entry,
++                        position=facts_count,
++                    )
++                    session.execute(
++                        insert(Fact).values(
++                            **coordinates,
++                            assertion_id=fact.assertion_id,
++                            referent_id=fact.referent_id,
++                            kind=fact.kind,
++                            effective=fact.effective,
++                            position=fact.position,
++                            projection_json=fact.projection_json,
++                            entry_json=fact.entry_json,
++                            materialization_hint_json=fact.materialization_hint_json,
++                        )
++                    ).close()
++                    keys = [
++                        {
++                            **coordinates,
++                            "selector": selector,
++                            "target": target,
++                            "assertion_id": fact.assertion_id,
++                        }
++                        for selector, target in fact_keys(fact, summary.journal_id)
++                    ]
++                    if keys:
++                        session.execute(insert(Key), keys).close()
++                    facts_count += 1
++                    for reference in _documentary_references(row):
++                        encoded = canonical_json_bytes(reference)
++                        digest = hashlib.sha256(encoded).hexdigest()
++                        prior = session.get(Dependency, (*coordinates.values(), digest))
++                        if prior is None:
++                            session.execute(
++                                insert(Dependency).values(
++                                    **coordinates,
++                                    reference_sha256=digest,
++                                    reference_json=encoded,
++                                )
++                            ).close()
++                            dependency_count += 1
++                        elif prior.reference_json != encoded:
++                            raise StaleIndexBuild("documentary reference identity differs")
++        snapshot = session.get(Snapshot, tuple(coordinates.values()))
++        if snapshot is None or facts_count != snapshot.assertion_count:
++            raise StaleIndexBuild("complete snapshot facts omitted original assertions")
++        parent = summary.fork_anchor()
++        support = Support(
++            **coordinates,
++            source_identity_json=source_identity_json,
++            source_anchor_json=canonical_json_bytes(source_anchor).decode(),
++            fork_anchor_json=None if parent is None else canonical_json_bytes(parent).decode(),
++            facts_count=facts_count,
++            dependency_count=dependency_count,
++        )
++        session.add(support)
++        session.flush()
++    return support
++
++
++class _CatalogObjects(Mapping[str, dict[str, Any]]):
++    def __init__(self, facts: CatalogSnapshotFacts, *, binding: bool = False) -> None:
++        self.facts, self.binding = facts, binding
++
++    def __getitem__(self, identity: str) -> dict[str, Any]:
++        return self.facts.binding_object(identity) if self.binding else self.facts.object(identity)
++
++    def __iter__(self) -> Iterator[str]:
++        raise TypeError("snapshot objects support exact point access only")
++
++    def __len__(self) -> int:
++        raise TypeError("snapshot objects have no whole-graph census")
++
++
++class CatalogSnapshotFacts:
++    """Prefix-qualified metadata queries within one provider's current fence."""
++
++    def __init__(self, session: Session, build_id: str, anchor: Mapping[str, Any]) -> None:
++        self.session = session
++        self.build_id = build_id
++        self.anchor = json.loads(canonical_json_bytes(anchor))
++        self.objects: Mapping[str, dict[str, Any]] = _CatalogObjects(self)
++        self.binding_objects: Mapping[str, dict[str, Any]] = _CatalogObjects(self, binding=True)
++        self._results: set[Result[Any]] = set()
++        self._closed = False
++
++    def close(self) -> None:
++        for result in tuple(self._results):
++            result.close()
++            self._results.remove(result)
++        self._closed = True
++
++    def _where(self, model: Any) -> tuple[Any, ...]:
++        if self._closed:
++            raise RuntimeError("snapshot fact view is closed")
++        return (
++            model.build_id == self.build_id,
++            model.journal_id == self.anchor["journal_id"],
++            model.prefix_sha256 == self.anchor["prefix_sha256"],
++        )
++
++    def _rows(self, statement: Any) -> Iterator[Any]:
++        if self._closed:
++            raise RuntimeError("snapshot fact view is closed")
++        result = self.session.execute(statement.execution_options(yield_per=128))
++        self._results.add(result)
++        try:
++            yield from result
++        finally:
++            result.close()
++            self._results.discard(result)
++
++    def _one(self, statement: Any) -> Any:
++        with self.session.execute(statement) as rows:
++            return rows.one_or_none()
++
++    def object(self, identity: str) -> dict[str, Any]:
++        row = self._one(
++            select(Fact.projection_json).where(
++                *self._where(Fact),
++                Fact.referent_id == identity,
++                Fact.effective.is_(True),
++            )
++        )
++        if row is None:
++            raise KeyError(identity)
++        return cast(dict[str, Any], json.loads(row[0]))
++
++    def rows(self, selector: str, target: str) -> Iterator[dict[str, Any]]:
++        statement = (
++            select(Fact.projection_json)
++            .select_from(Key)
++            .join(
++                Fact,
++                and_(
++                    Fact.build_id == Key.build_id,
++                    Fact.journal_id == Key.journal_id,
++                    Fact.prefix_sha256 == Key.prefix_sha256,
++                    Fact.assertion_id == Key.assertion_id,
++                ),
++            )
++            .where(*self._where(Key), Key.selector == selector, Key.target == target)
++            .order_by(
++                Key.assertion_id,
++            )
++        )
++        for (encoded,) in self._rows(statement):
++            yield json.loads(encoded)
++
++    def binding_object(self, identity: str) -> dict[str, Any]:
++        row = self._one(
++            select(Fact.projection_json, Fact.materialization_hint_json).where(
++                *self._where(Fact),
++                Fact.referent_id == identity,
++                Fact.effective.is_(True),
++            )
++        )
++        if row is None:
++            raise KeyError(identity)
++        result = cast(dict[str, Any], json.loads(row[0]))
++        if row[1] is not None:
++            result["materialization_hint"] = json.loads(row[1])
++        return result
++
++    def assertion_ids(self) -> Iterator[str]:
++        for (identity,) in self._rows(
++            select(Fact.assertion_id)
++            .where(
++                *self._where(Fact),
++            )
++            .order_by(Fact.assertion_id)
++        ):
++            yield identity
++
++    def reference(self, object_id: str) -> dict[str, Any]:
++        row = self._one(
++            select(Fact.assertion_id, Fact.kind, Fact.entry_json).where(
++                *self._where(Fact),
++                Fact.referent_id == object_id,
++                Fact.effective.is_(True),
++            )
++        )
++        if row is None:
++            raise KeyError(object_id)
++        return {
++            "scope": "external",
++            "journal_id": self.anchor["journal_id"],
++            "entry": json.loads(row[2]),
++            "assertion_id": row[0],
++            "object_id": object_id,
++            "object_type": row[1],
++        }
++
++    def documentary_references(self) -> Iterator[Mapping[str, Any]]:
++        for (encoded,) in self._rows(
++            select(Dependency.reference_json)
++            .where(
++                *self._where(Dependency),
++            )
++            .order_by(Dependency.reference_sha256)
++        ):
++            yield json.loads(encoded)
+diff --git a/riverhog/src/riverhog_core/canonical_discovery_relevance.py b/riverhog/src/riverhog_core/canonical_discovery_relevance.py
+index cf169c159d32a3498c037f3eb27a36c900bbb1e7..48d9a3f0d51f38604cde9dda4e66186346fe9e80 100644
+--- a/riverhog/src/riverhog_core/canonical_discovery_relevance.py
++++ b/riverhog/src/riverhog_core/canonical_discovery_relevance.py
+@@ -18,6 +18,7 @@ from typing import Any, Self, cast
+ from riverhog_archive_contracts import (
+     BOUND_HISTORY_EXTENT,
+     RETAINED_HISTORY_EXTENT,
++    HistoryJournalAnchor,
+     MemberHistoryBinding,
+ )
+ from riverhog_canonical_json import canonical_json_bytes
+@@ -36,13 +37,21 @@ from riverhog_provenance import (
+     JournalSummary,
+     MemberHistoryClosure,
+     ProvenanceValidationError,
+-    external_reference,
+     validate_journal_chunks,
+ )
+ from riverhog_provenance_contracts import ContractCatalog
+ 
++from riverhog_core.canonical_discovery_relevance_facts import (
++    ReferenceAnchorResolver,
++    SnapshotFacts,
++    SnapshotFactsReader,
++    SqliteSnapshotFacts,
++    install_facts,
++    prepare_native_facts,
++    reference_key,
++)
+ from riverhog_core.canonical_discovery_rows import index_row_key
+-from riverhog_core.provenance_binding import verify_member_binding
++from riverhog_core.provenance_binding import verify_selected_member_binding
+ from riverhog_core.scratch_workspace import scratch_directory
+ 
+ type RelevanceKey = tuple[str, str, str]
+@@ -190,6 +199,7 @@ class MemberRelevance(Mapping[RelevanceKey, frozenset[str]]):
+                 "CREATE INDEX pending_views ON views(done) WHERE done = 0;"
+                 "COMMIT;"
+             )
++            install_facts(self.db)
+         except BaseException:
+             self._scratch.__exit__(*sys.exc_info())
+             raise
+@@ -236,18 +246,34 @@ class MemberRelevance(Mapping[RelevanceKey, frozenset[str]]):
+         )
+ 
+     def remember(self, summary: JournalSummary) -> None:
++        self.remember_anchor(summary.anchor)
++
++    def remember_anchor(self, anchor: Mapping[str, Any]) -> None:
+         self.db.execute(
+             "INSERT OR IGNORE INTO snapshots VALUES (?, ?, ?)",
+-            (summary.journal_id, summary.journal_sha256, canonical_json_bytes(summary.anchor)),
++            (anchor["journal_id"], anchor["prefix_sha256"], canonical_json_bytes(anchor)),
+         )
+ 
+     def mark(self, summary: JournalSummary, row: Mapping[str, Any], scope: str) -> None:
+-        self.remember(summary)
++        self.mark_anchor(summary.anchor, row["assertion_id"], scope)
++
++    def mark_anchor(self, anchor: Mapping[str, Any], assertion_id: str, scope: str) -> None:
++        self.remember_anchor(anchor)
+         self.db.execute(
+             "INSERT OR IGNORE INTO scopes VALUES (?, ?, ?, ?)",
+-            (summary.journal_id, summary.journal_sha256, row["assertion_id"], scope),
++            (anchor["journal_id"], anchor["prefix_sha256"], assertion_id, scope),
+         )
+ 
++    def expand(self, anchor: Mapping[str, Any], selector: str, target: str, scope: str) -> bool:
++        """Expand a shared target once per exact snapshot and attribution scope."""
++        with contextlib.closing(
++            self.db.execute(
++                "INSERT OR IGNORE INTO relevance_expanded VALUES(?,?,?,?,?)",
++                (anchor["journal_id"], anchor["prefix_sha256"], selector, target, scope),
++            )
++        ) as rows:
++            return rows.rowcount == 1
++
+     @declare_growth(_pending_declaration("state"))
+     def _pending_state(self) -> tuple[str, str, str, str, bytes] | None:
+         with contextlib.closing(
+@@ -317,88 +343,143 @@ def member_relevance(
+     *,
+     member: ArtifactMemberIdentityDocument,
+     binding: CollectionArtifactProvenanceBindingDocument,
+-    primary: JournalSummary,
+-    corpus: Mapping[str, JournalSummary],
++    primary: JournalSummary | None,
++    corpus: Mapping[str, JournalSummary] | None,
+     delivery_context_id: str,
+     history_binding: MemberHistoryBinding,
+     closure: MemberHistoryClosure,
+     catalog: ContractCatalog | None = None,
++    snapshot_facts: SnapshotFactsReader | None = None,
++    reference_anchor: ReferenceAnchorResolver | None = None,
+ ) -> MemberRelevance:
+-    """Return exact (journal,prefix,assertion) scopes for one bound member."""
++    """Return exact scopes through one metadata-only relevance traversal.
++
++    An optional reader supplies completely prepared exact-snapshot facts under
++    its current source/transaction authority. The default keeps the original
++    Native source reads and prefix validation, with one scratch preparation per
++    exact snapshot. Neither path grants a new source or history admission.
++    """
++    if (snapshot_facts is None) != (reference_anchor is None):
++        raise TypeError("snapshot facts and exact reference resolver must be supplied together")
++    if snapshot_facts is None:
++        if primary is None or corpus is None:
++            raise TypeError("default relevance requires primary and admitted corpus")
++        if primary.journal_id not in corpus:
++            raise ProvenanceValidationError("primary journal is outside the admitted corpus")
+ 
+-    verified = verify_member_binding(
+-        member=member,
+-        binding=binding,
+-        summary=primary,
+-        delivery_context_id=delivery_context_id,
+-    )
+-    if primary.journal_id not in corpus:
+-        raise ProvenanceValidationError("primary journal is outside the admitted corpus")
+     found = MemberRelevance()
+     try:
+-        found.remember(primary)
+ 
+-        def mark(summary: JournalSummary, row: Mapping[str, Any], scope: str) -> None:
+-            found.mark(summary, row, scope)
+-
+-        def resolve_anchor(anchor: Mapping[str, Any]) -> JournalSummary:
+-            full = corpus.get(anchor["journal_id"])
+-            if full is None:
+-                raise ProvenanceValidationError("referenced journal is outside the admitted corpus")
+-            return _anchored_snapshot(full, anchor, catalog=catalog)
+-
+-        def resolve_state(
+-            summary: JournalSummary, ref: Mapping[str, Any]
+-        ) -> tuple[JournalSummary, dict[str, Any]]:
+-            if ref["object_type"] != "state":
+-                raise ProvenanceValidationError("input history does not reference a State")
+-            if ref["scope"] == "local":
+-                row = summary.graph_validation.objects.get(ref["object_id"])
+-                target = summary.borrow()
+-            else:
+-                foreign = corpus.get(ref["journal_id"])
+-                if foreign is None:
+-                    raise ProvenanceValidationError("input history journal is outside the corpus")
+-                with foreign.borrow() as foreign:
+-                    through = ref["entry"]
+-                    try:
+-                        anchor = foreign.anchor_at(int(through["sequence"]))
+-                    except (IndexError, TypeError, ValueError) as error:
++        @contextlib.contextmanager
++        def read(
++            anchor: Mapping[str, Any], *, history_source: bool = False
++        ) -> Iterator[SnapshotFacts]:
++            if snapshot_facts is not None:
++                with snapshot_facts(anchor) as facts:
++                    if facts.anchor != anchor:
+                         raise ProvenanceValidationError(
+-                            "input history foreign entry is absent"
+-                        ) from error
+-                    if anchor["through"] != through:
+-                        raise ProvenanceValidationError("input history foreign entry is absent")
+-                target = resolve_anchor(anchor)
+-                row = target.graph_validation.objects.get(ref["object_id"])
+-                if row is None or row["assertion_id"] != ref["assertion_id"]:
+-                    target.close()
+-                    raise ProvenanceValidationError("input history foreign State is not exact")
+-            if row is None or row["type"] != "state":
+-                target.close()
+-                raise ProvenanceValidationError("input history State is unresolved")
+-            return target, row
+-
+-        def enqueue_state(summary: JournalSummary, state: Mapping[str, Any], scope: str) -> None:
+-            found.remember(summary)
++                            "relevance facts name another exact snapshot"
++                        )
++                    found.remember_anchor(facts.anchor)
++                    yield facts
++            else:
++                with contextlib.ExitStack() as readers:
++                    if history_source:
++                        # Preserve the generic history provider's fresh read/check
++                        # even when this operation already prepared the same facts.
++                        summary = readers.enter_context(
++                            closure.summary_at(HistoryJournalAnchor.from_mapping(anchor))
++                        )
++                    else:
++                        assert corpus is not None
++                        full = corpus.get(anchor["journal_id"])
++                        if full is None:
++                            raise ProvenanceValidationError(
++                                "referenced journal is outside the admitted corpus"
++                            )
++                        summary = readers.enter_context(
++                            _anchored_snapshot(full, anchor, catalog=catalog)
++                        )
++                    prepare_native_facts(found.db, summary)
++                    facts = SqliteSnapshotFacts(found.db, summary.anchor)
++                    found.remember_anchor(facts.anchor)
++                    yield facts
++
++        @contextlib.contextmanager
++        def initial() -> Iterator[SnapshotFacts]:
++            if snapshot_facts is not None:
++                with read(binding.journal.model_dump(mode="json")) as facts:
++                    yield facts
++            else:
++                assert primary is not None
++                with primary.borrow() as summary:
++                    prepare_native_facts(found.db, summary)
++                    facts = SqliteSnapshotFacts(found.db, summary.anchor)
++                    found.remember_anchor(facts.anchor)
++                    yield facts
++
++        def mark(facts: SnapshotFacts, row: Mapping[str, Any], scope: str) -> None:
++            found.mark_anchor(facts.anchor, row["assertion_id"], scope)
++
++        def enqueue_state(facts: SnapshotFacts, state: Mapping[str, Any], scope: str) -> None:
++            found.remember_anchor(facts.anchor)
+             found.db.execute(
+                 "INSERT OR IGNORE INTO states VALUES (?, ?, ?, ?, ?, 0)",
+                 (
+-                    summary.journal_id,
+-                    summary.journal_sha256,
++                    facts.anchor["journal_id"],
++                    facts.anchor["prefix_sha256"],
+                     state["id"],
+                     scope,
+                     canonical_json_bytes(state),
+                 ),
+-            )
++            ).close()
+             if scope in {"member", "input-history"}:
+                 found.db.execute(
+                     "INSERT OR IGNORE INTO causal VALUES (?)",
+-                    (canonical_json_bytes(external_reference(summary, state["id"])),),
+-                )
++                    (canonical_json_bytes(facts.reference(state["id"])),),
++                ).close()
+ 
+-        def state_history(summary: JournalSummary, state: Mapping[str, Any], scope: str) -> None:
+-            objects = summary.graph_validation.objects
++        def enqueue_reference(facts: SnapshotFacts, ref: Mapping[str, Any]) -> None:
++            if ref["object_type"] != "state":
++                raise ProvenanceValidationError("input history does not reference a State")
++            if ref["scope"] == "local":
++                row = facts.objects.get(ref["object_id"])
++                if row is None or row["type"] != "state":
++                    raise ProvenanceValidationError("input history State is unresolved")
++                enqueue_state(facts, row, "input-history")
++                return
++            if reference_anchor is not None:
++                anchor = reference_anchor(ref)
++            else:
++                assert corpus is not None
++                foreign = corpus.get(ref["journal_id"])
++                if foreign is None:
++                    raise ProvenanceValidationError("input history journal is outside the corpus")
++                with foreign.borrow() as source:
++                    anchor = source.reference_anchor(ref)
++            with read(anchor) as selected:
++                row = selected.objects.get(ref["object_id"])
++                if (
++                    row is None
++                    or row["type"] != "state"
++                    or row["assertion_id"] != ref["assertion_id"]
++                ):
++                    raise ProvenanceValidationError("input history foreign State is not exact")
++                if selected.reference(row["id"]) != ref:
++                    raise ProvenanceValidationError("input history foreign State address differs")
++                enqueue_state(selected, row, "input-history")
++
++        def matches(
++            facts: SnapshotFacts,
++            selector: str,
++            target: str,
++            scope: str,
++        ) -> Iterator[dict[str, Any]]:
++            if found.expand(facts.anchor, selector, target, scope):
++                yield from facts.rows(selector, target)
++
++        def state_history(facts: SnapshotFacts, state: Mapping[str, Any], scope: str) -> None:
++            objects = facts.objects
+             occurrence = objects[state["occurrence_id"]]
+             artifact = objects[occurrence["artifact_id"]]
+             own_ids = {state["id"], occurrence["id"], artifact["id"]}
+@@ -406,80 +487,86 @@ def member_relevance(
+             if "source_context_id" in occurrence:
+                 context_ids.add(occurrence["source_context_id"])
+             activities: set[str] = set()
+-            for row in objects.values():
+-                kind = row["type"]
+-                if kind in {"generation", "invalidation"} and _matches_local(
+-                    row.get("state"), {state["id"]}
+-                ):
+-                    mark(summary, row, scope)
++            for row in matches(facts, "relations", state["id"], scope):
++                mark(facts, row, scope)
++                if "activity_id" in row:
+                     activities.add(row["activity_id"])
+-                elif kind == "derivation" and _matches_local(
+-                    row.get("generated_state"), {state["id"]}
+-                ):
+-                    mark(summary, row, scope)
+-                    if "activity_id" in row:
+-                        activities.add(row["activity_id"])
++                if row["type"] == "derivation":
+                     for relation_id in (row.get("usage_id"), row.get("generation_id")):
+                         relation = (
+                             objects.get(relation_id) if isinstance(relation_id, str) else None
+                         )
+                         if relation is not None:
+-                            mark(summary, relation, scope)
+-                    target, source = resolve_state(summary, row["used_state"])
+-                    with target:
+-                        enqueue_state(target, source, "input-history")
++                            mark(facts, relation, scope)
++                    enqueue_reference(facts, row["used_state"])
+             for activity_id in activities:
+-                activity = objects.get(activity_id)
+-                if activity is not None:
+-                    mark(summary, activity, scope)
+-                    context_ids.update(item["context_id"] for item in activity.get("contexts", ()))
++                if found.expand(facts.anchor, "activity-contexts", activity_id, scope):
++                    activity = objects.get(activity_id)
++                    if activity is not None:
++                        mark(facts, activity, scope)
++                        context_ids.update(
++                            item["context_id"] for item in activity.get("contexts", ())
++                        )
+             own_ids.update(activities)
+-            for row in _assertions(summary):
+-                kind = row["type"]
+-                direct = row["id"] in own_ids
+-                attached = _matches_local(row.get("subject", row.get("target")), own_ids)
+-                if kind == "journal_subject":
+-                    attached = attached or _matches_local(row.get("artifact"), {artifact["id"]})
+-                observed = kind in {"observation", "reported_description"} and _matches_local(
+-                    row.get("state"), {state["id"]}
+-                )
+-                if direct or attached or observed:
+-                    mark(summary, row, scope)
++
++            def documentary(selector: str, target: str) -> None:
++                for row in matches(facts, selector, target, scope):
++                    mark(facts, row, scope)
+                     if (
+-                        kind in {"observation", "reported_description"}
++                        row["type"] in {"observation", "reported_description"}
+                         and "source_context_id" in row
+                     ):
+                         context_ids.add(row["source_context_id"])
++
++            for identity in own_ids:
++                documentary("own", identity)
++                documentary("attached", identity)
++            documentary("journal-artifact", artifact["id"])
++            documentary("observed", state["id"])
+             for context_id in context_ids:
+-                context = objects.get(context_id)
+-                if context is not None:
+-                    mark(summary, context, scope)
+-
+-        objects = primary.graph_validation.objects
+-        association = objects[binding.delivery_association_id]
+-        state = objects[association["state"]["object_id"]]
+-        if objects[state["occurrence_id"]]["id"] != verified.occurrence_id:
+-            raise ProvenanceValidationError("member relevance selected a different Occurrence")
+-        enqueue_state(primary, state, "member")
+-        mark(primary, association, "member")
+-        context = objects.get(delivery_context_id)
+-        if context is not None:
+-            mark(primary, context, "collection")
+-        for row in _assertions(primary):
+-            if row["type"] == "extension" and _matches_local(
+-                row.get("subject"), {delivery_context_id}
+-            ):
+-                mark(primary, row, "collection")
+-
+-        # Recorded history extends to other States of the same declared continuity
+-        # Artifact; physical co-residence alone never adds a sibling's attributes.
+-        selected_artifact_id = objects[state["occurrence_id"]]["artifact_id"]
+-        for candidate in objects.values():
+-            if candidate["type"] != "state" or candidate["id"] == state["id"]:
+-                continue
+-            occurrence = objects.get(candidate["occurrence_id"])
+-            if occurrence is not None and occurrence["artifact_id"] == selected_artifact_id:
+-                enqueue_state(primary, candidate, "recorded-history")
++                if found.expand(facts.anchor, "context", context_id, scope):
++                    context = objects.get(context_id)
++                    if context is not None:
++                        mark(facts, context, scope)
++
++        with initial() as selected:
++
++            def has_member_history(artifact_id: str) -> bool:
++                rows = selected.rows("history-artifact", artifact_id)
++                try:
++                    return next(rows, None) is not None
++                finally:
++                    close = getattr(rows, "close", None)
++                    if close is not None:
++                        close()
++
++            verified = verify_selected_member_binding(
++                member=member,
++                binding=binding,
++                journal_id=selected.anchor["journal_id"],
++                anchor=selected.anchor,
++                objects=selected.binding_objects,
++                has_member_history=has_member_history,
++                delivery_context_id=delivery_context_id,
++            )
++            objects = selected.objects
++            association = objects[binding.delivery_association_id]
++            state = objects[association["state"]["object_id"]]
++            if objects[state["occurrence_id"]]["id"] != verified.occurrence_id:
++                raise ProvenanceValidationError("member relevance selected a different Occurrence")
++            enqueue_state(selected, state, "member")
++            mark(selected, association, "member")
++            context = objects.get(delivery_context_id)
++            if context is not None:
++                mark(selected, context, "collection")
++            for row in matches(selected, "collection", delivery_context_id, "collection"):
++                mark(selected, row, "collection")
++
++            artifact_id = objects[state["occurrence_id"]]["artifact_id"]
++            for occurrence in selected.rows("occurrence-artifact", artifact_id):
++                for candidate in selected.rows("state-occurrence", occurrence["id"]):
++                    if candidate["id"] != state["id"]:
++                        enqueue_state(selected, candidate, "recorded-history")
+ 
+         while pending_state := found._pending_state():
+             journal_id, prefix_sha256, state_id, scope, encoded = pending_state
+@@ -487,13 +574,13 @@ def member_relevance(
+                 "SELECT anchor FROM snapshots WHERE journal = ? AND prefix = ?",
+                 (journal_id, prefix_sha256),
+             ).fetchone()
+-            with resolve_anchor(json.loads(anchor)) as snapshot:
++            with read(json.loads(anchor)) as snapshot:
+                 state_history(snapshot, json.loads(encoded), scope)
+             found.db.execute(
+                 "UPDATE states SET done = 1 WHERE journal = ? AND prefix = ? "
+                 "AND state = ? AND scope = ?",
+                 (journal_id, prefix_sha256, state_id, scope),
+-            )
++            ).close()
+ 
+         history = closure.store.descriptor(history_binding)
+         if (history.artifact_id, history.bytes, history.sha256) != (
+@@ -515,32 +602,26 @@ def member_relevance(
+                 RETAINED_HISTORY_EXTENT,
+                 canonical_json_bytes(history_binding.to_mapping()),
+             ),
+-        )
++        ).close()
+         while pending_view := found._pending_view():
+             history_id, extent, encoded, own = pending_view
+             selected_binding = MemberHistoryBinding.from_mapping(json.loads(encoded))
+             selected_history = closure.store.descriptor(selected_binding)
+-            with closure.summary_at(selected_history.primary.journal) as selected_primary:
+-                selected_state = selected_primary.graph_validation.objects[
+-                    selected_primary.graph_validation.objects[
+-                        selected_history.primary.delivery_association_id
+-                    ]["state"]["object_id"]
+-                ]
+-                endpoints = [external_reference(selected_primary, selected_state["id"])]
+-                occurrence = selected_primary.graph_validation.objects[
+-                    selected_state["occurrence_id"]
++            with read(
++                selected_history.primary.journal.to_mapping(), history_source=True
++            ) as selected_primary:
++                objects = selected_primary.objects
++                selected_state = objects[
++                    objects[selected_history.primary.delivery_association_id]["state"]["object_id"]
+                 ]
++                endpoints = [selected_primary.reference(selected_state["id"])]
++                occurrence = objects[selected_state["occurrence_id"]]
+                 endpoints.extend(
+-                    external_reference(selected_primary, identity)
++                    selected_primary.reference(identity)
+                     for identity in (occurrence["id"], occurrence["artifact_id"])
+                 )
+-                for row in selected_primary.graph_validation.view.get("relations", ()):
+-                    if row["type"] == "generation" and row["state"] == {
+-                        "scope": "local",
+-                        "object_id": selected_state["id"],
+-                        "object_type": "state",
+-                    }:
+-                        endpoints.append(external_reference(selected_primary, row["activity_id"]))
++                for row in selected_primary.rows("generation", selected_state["id"]):
++                    endpoints.append(selected_primary.reference(row["activity_id"]))
+                 applicable = (
+                     bool(own)
+                     or found.db.execute(
+@@ -551,16 +632,30 @@ def member_relevance(
+                 )
+                 if applicable:
+                     for root in closure.store.roots(selected_binding, extent=BOUND_HISTORY_EXTENT):
+-                        with closure.summary_at(root.journal) as selected:
+-                            for row in selected.graph_validation.view.get("extensions", ()):
+-                                subject = row["subject"]
+-                                exact = (
+-                                    subject
+-                                    if subject["scope"] == "external"
+-                                    else external_reference(selected, subject["object_id"])
+-                                )
+-                                if exact in endpoints:
+-                                    mark(selected, row, "member" if own else "input-history")
++                        with read(root.journal.to_mapping(), history_source=True) as selected:
++                            scope = "member" if own else "input-history"
++                            for endpoint in endpoints:
++                                targets = [reference_key(endpoint)]
++                                if endpoint["journal_id"] == selected.anchor["journal_id"]:
++                                    local = selected.objects.get(endpoint["object_id"])
++                                    if (
++                                        local is not None
++                                        and selected.reference(local["id"]) == endpoint
++                                    ):
++                                        targets.append(
++                                            reference_key(
++                                                {
++                                                    "scope": "local",
++                                                    "object_id": local["id"],
++                                                    "object_type": local["type"],
++                                                }
++                                            )
++                                        )
++                                for target in targets:
++                                    for row in matches(
++                                        selected, "extension-subject", target, scope
++                                    ):
++                                        mark(selected, row, scope)
+             for imported in closure.store.imports(selected_binding):
+                 source = closure.store.source_proof(imported).binding
+                 found.db.execute(
+@@ -570,17 +665,17 @@ def member_relevance(
+                         imported.extent,
+                         canonical_json_bytes(source.to_mapping()),
+                     ),
+-                )
++                ).close()
+             found.db.execute(
+-                "UPDATE views SET done = 1 WHERE history = ? AND extent = ?", (history_id, extent)
+-            )
++                "UPDATE views SET done = 1 WHERE history = ? AND extent = ?",
++                (history_id, extent),
++            ).close()
+ 
+         for anchor in closure.snapshots():
+-            with closure.summary_at(anchor) as snapshot:
+-                for row in _assertions(snapshot):
+-                    mark(snapshot, row, "recorded-history")
++            with read(anchor.to_mapping(), history_source=True) as snapshot:
++                for assertion_id in snapshot.assertion_ids():
++                    found.mark_anchor(snapshot.anchor, assertion_id, "recorded-history")
+         return found
+-
+     except BaseException:
+         found.close()
+         raise
+diff --git a/riverhog/src/riverhog_core/canonical_discovery_relevance_facts.py b/riverhog/src/riverhog_core/canonical_discovery_relevance_facts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..89fb5510a4e97538d19226c4637638e06e994636
+--- /dev/null
++++ b/riverhog/src/riverhog_core/canonical_discovery_relevance_facts.py
+@@ -0,0 +1,349 @@
++"""Narrow exact-snapshot facts consumed by member relevance.
++
++These projections are neither Native journals nor independent source authority.
++The reader owns current admission and its exact snapshot's complete preparation.
++The default adapter uses the existing MemberRelevance scratch connection only.
++"""
++
++from __future__ import annotations
++
++import json
++import sqlite3
++from collections.abc import Callable, Iterator, Mapping
++from contextlib import AbstractContextManager, closing
++from dataclasses import dataclass
++from typing import Any, Protocol
++
++from riverhog_canonical_json import canonical_json_bytes
++from riverhog_provenance import JournalSummary, ProvenanceValidationError
++from riverhog_provenance_contracts import PROFILE
++
++_MEMBER_HISTORY_ROLE = PROFILE + "/profiles/collection-production/member-history"
++
++
++class SnapshotFacts(Protocol):
++    """Metadata-only queries under a reader-owned exact source admission."""
++
++    anchor: Mapping[str, Any]
++    objects: Mapping[str, dict[str, Any]]
++    binding_objects: Mapping[str, dict[str, Any]]
++
++    def rows(self, selector: str, target: str) -> Iterator[dict[str, Any]]: ...
++
++    def assertion_ids(self) -> Iterator[str]: ...
++
++    def reference(self, object_id: str) -> dict[str, Any]: ...
++
++
++type SnapshotFactsReader = Callable[[Mapping[str, Any]], AbstractContextManager[SnapshotFacts]]
++type ReferenceAnchorResolver = Callable[[Mapping[str, Any]], Mapping[str, Any]]
++
++
++@dataclass(frozen=True, slots=True)
++class RelevanceFact:
++    assertion_id: str
++    referent_id: str
++    kind: str
++    effective: bool
++    position: int
++    projection_json: bytes
++    entry_json: bytes
++    materialization_hint_json: bytes | None
++
++
++def project_fact(
++    row: Mapping[str, Any], *, effective: bool, entry: Mapping[str, Any], position: int
++) -> RelevanceFact:
++    """Detach only fields consumed by relevance and selected-member verification."""
++    value = {name: row[name] for name in ("id", "assertion_id", "type")}
++    for name in (
++        "occurrence_id",
++        "artifact_id",
++        "source_context_id",
++        "activity_id",
++        "usage_id",
++        "generation_id",
++        "state",
++        "used_state",
++        "generated_state",
++        "subject",
++        "target",
++        "artifact",
++        "journal_id",
++        "role",
++        "slot",
++        "delivery_context_id",
++        "verification_observation_id",
++    ):
++        if name in row:
++            value[name] = row[name]
++    if row["type"] == "activity":
++        value["contexts"] = [{"context_id": item["context_id"]} for item in row.get("contexts", ())]
++    if row["type"] == "observation":
++        value["content"] = {
++            "size_bytes": row["content"]["size_bytes"],
++            "digests": [
++                item for item in row["content"]["digests"] if item["algorithm"] == "sha-256"
++            ],
++        }
++        value["evidence"] = (
++            [{"basis": "direct_measurement"}]
++            if any(item["basis"] == "direct_measurement" for item in row["evidence"])
++            else []
++        )
++    return RelevanceFact(
++        row["assertion_id"],
++        row["id"],
++        row["type"],
++        effective,
++        position,
++        canonical_json_bytes(value),
++        canonical_json_bytes(entry),
++        canonical_json_bytes(row["materialization_hint"])
++        if "materialization_hint" in row
++        else None,
++    )
++
++
++def reference_key(value: Mapping[str, Any]) -> str:
++    return canonical_json_bytes(value).decode()
++
++
++def fact_keys(fact: RelevanceFact, journal_id: str) -> tuple[tuple[str, str], ...]:
++    """Fixed indexed predicates; opaque assertion fields never become keys."""
++    row = json.loads(fact.projection_json)
++    keys = {("own", fact.referent_id)}
++
++    def local(selector: str, value: object) -> None:
++        if isinstance(value, dict) and value.get("scope") == "local":
++            keys.add((selector, value["object_id"]))
++
++    local("attached", row.get("subject", row.get("target")))
++    if fact.kind in {"observation", "reported_description"}:
++        local("observed", row.get("state"))
++    if fact.kind == "journal_subject":
++        local("journal-artifact", row.get("artifact"))
++        if (
++            fact.effective
++            and row["journal_id"] == journal_id
++            and row["role"] == _MEMBER_HISTORY_ROLE
++        ):
++            local("history-artifact", row["artifact"])
++    if fact.kind == "extension":
++        local("collection", row["subject"])
++    if fact.effective:
++        if fact.kind in {"generation", "invalidation"}:
++            local("relations", row.get("state"))
++        elif fact.kind == "derivation":
++            local("relations", row.get("generated_state"))
++        if fact.kind == "generation":
++            local("generation", row.get("state"))
++        elif fact.kind == "state":
++            keys.add(("state-occurrence", row["occurrence_id"]))
++        elif fact.kind == "occurrence":
++            keys.add(("occurrence-artifact", row["artifact_id"]))
++        elif fact.kind == "extension":
++            keys.add(("extension-subject", reference_key(row["subject"])))
++    return tuple(sorted(keys))
++
++
++def iter_native_facts(summary: JournalSummary) -> Iterator[RelevanceFact]:
++    """One original-assertion preparation pass, including later-retired claims."""
++    position = 0
++    for sequence, frame in enumerate(summary.frames):
++        entry = summary.anchor_at(sequence)["through"]
++        for rows in frame.document["body"].get("assertions", {}).values():
++            for row in rows:
++                yield project_fact(
++                    row,
++                    effective=row["assertion_id"] not in summary.retracted_assertion_ids,
++                    entry=entry,
++                    position=position,
++                )
++                position += 1
++
++
++def install_facts(db: sqlite3.Connection) -> None:
++    """Install narrow projections in the relevance owner's existing scratch."""
++    db.executescript(
++        "CREATE TABLE relevance_fact_snapshots(journal TEXT, prefix TEXT, anchor BLOB, "
++        "PRIMARY KEY(journal,prefix));"
++        "CREATE TABLE relevance_facts(journal TEXT,prefix TEXT,assertion TEXT,referent TEXT, "
++        "kind TEXT,effective INTEGER,position INTEGER,projection BLOB,entry BLOB,hint BLOB, "
++        "PRIMARY KEY(journal,prefix,assertion));"
++        "CREATE UNIQUE INDEX relevance_effective_objects "
++        "ON relevance_facts(journal,prefix,referent) "
++        "WHERE effective=1;"
++        "CREATE TABLE relevance_fact_keys(journal TEXT,prefix TEXT,selector TEXT,target TEXT, "
++        "assertion TEXT,PRIMARY KEY(journal,prefix,selector,target,assertion));"
++        "CREATE TABLE relevance_expanded(journal TEXT,prefix TEXT,selector TEXT,target TEXT, "
++        "scope TEXT,PRIMARY KEY(journal,prefix,selector,target,scope));"
++    )
++
++
++def prepare_native_facts(db: sqlite3.Connection, summary: JournalSummary) -> None:
++    """Prepare exactly once in this operation, without taking another source lease."""
++    coordinates = summary.journal_id, summary.journal_sha256
++    encoded = canonical_json_bytes(summary.anchor)
++    with closing(
++        db.execute(
++            "SELECT anchor FROM relevance_fact_snapshots WHERE journal=? AND prefix=?",
++            coordinates,
++        )
++    ) as rows:
++        old = rows.fetchone()
++    if old is not None:
++        if old != (encoded,):
++            raise ProvenanceValidationError("relevance snapshot coordinates changed")
++        return
++    # BEGIN keeps release of this savepoint from committing the owning operation.
++    if not db.in_transaction:
++        db.execute("BEGIN").close()
++    db.execute("SAVEPOINT relevance_fact_preparation").close()
++    try:
++        for fact in iter_native_facts(summary):
++            db.execute(
++                "INSERT INTO relevance_facts VALUES(?,?,?,?,?,?,?,?,?,?)",
++                (
++                    *coordinates,
++                    fact.assertion_id,
++                    fact.referent_id,
++                    fact.kind,
++                    int(fact.effective),
++                    fact.position,
++                    fact.projection_json,
++                    fact.entry_json,
++                    fact.materialization_hint_json,
++                ),
++            ).close()
++            db.executemany(
++                "INSERT INTO relevance_fact_keys VALUES(?,?,?,?,?)",
++                (
++                    (*coordinates, selector, target, fact.assertion_id)
++                    for selector, target in fact_keys(fact, summary.journal_id)
++                ),
++            ).close()
++        db.execute(
++            "INSERT INTO relevance_fact_snapshots VALUES(?,?,?)", (*coordinates, encoded)
++        ).close()
++    except BaseException:
++        db.execute("ROLLBACK TO relevance_fact_preparation").close()
++        db.execute("RELEASE relevance_fact_preparation").close()
++        raise
++    db.execute("RELEASE relevance_fact_preparation").close()
++
++
++class _FactObjects(Mapping[str, dict[str, Any]]):
++    def __init__(self, facts: SqliteSnapshotFacts, *, binding: bool = False) -> None:
++        self.facts = facts
++        self.binding = binding
++
++    def __getitem__(self, identity: str) -> dict[str, Any]:
++        return self.facts.binding_object(identity) if self.binding else self.facts.object(identity)
++
++    def __iter__(self) -> Iterator[str]:
++        raise TypeError("relevance objects support exact point access only")
++
++    def __len__(self) -> int:
++        raise TypeError("relevance objects have no whole-graph census")
++
++
++class SqliteSnapshotFacts:
++    """Default query adapter; its connection belongs to MemberRelevance."""
++
++    def __init__(self, db: sqlite3.Connection, anchor: Mapping[str, Any]) -> None:
++        self.db = db
++        self.anchor = json.loads(canonical_json_bytes(anchor))
++        self.coordinates = self.anchor["journal_id"], self.anchor["prefix_sha256"]
++        self.objects: Mapping[str, dict[str, Any]] = _FactObjects(self)
++        self.binding_objects: Mapping[str, dict[str, Any]] = _FactObjects(self, binding=True)
++
++    def binding_object(self, identity: str) -> dict[str, Any]:
++        """Only member binding consumes an Occurrence's exact materialization hint."""
++        with closing(
++            self.db.execute(
++                "SELECT projection,hint FROM relevance_facts WHERE journal=? AND prefix=? "
++                "AND referent=? AND effective=1",
++                (*self.coordinates, identity),
++            )
++        ) as rows:
++            row = rows.fetchone()
++        if row is None:
++            raise KeyError(identity)
++        value: dict[str, Any] = json.loads(row[0])
++        if row[1] is not None:
++            value["materialization_hint"] = json.loads(row[1])
++        return value
++
++    def object(self, identity: str) -> dict[str, Any]:
++        with closing(
++            self.db.execute(
++                "SELECT projection FROM relevance_facts WHERE journal=? AND prefix=? "
++                "AND referent=? AND effective=1",
++                (*self.coordinates, identity),
++            )
++        ) as rows:
++            row = rows.fetchone()
++        if row is None:
++            raise KeyError(identity)
++        value: dict[str, Any] = json.loads(row[0])
++        return value
++
++    def rows(self, selector: str, target: str) -> Iterator[dict[str, Any]]:
++        with closing(
++            self.db.execute(
++                "SELECT f.projection FROM relevance_fact_keys k JOIN relevance_facts f "
++                "ON f.journal=k.journal AND f.prefix=k.prefix AND f.assertion=k.assertion "
++                "WHERE k.journal=? AND k.prefix=? AND k.selector=? AND k.target=? "
++                "ORDER BY k.assertion",
++                (*self.coordinates, selector, target),
++            )
++        ) as rows:
++            for (value,) in rows:
++                yield json.loads(value)
++
++    def assertion_ids(self) -> Iterator[str]:
++        with closing(
++            self.db.execute(
++                "SELECT assertion FROM relevance_facts WHERE journal=? AND prefix=? "
++                "ORDER BY assertion",
++                self.coordinates,
++            )
++        ) as rows:
++            for (identity,) in rows:
++                yield identity
++
++    def reference(self, object_id: str) -> dict[str, Any]:
++        with closing(
++            self.db.execute(
++                "SELECT assertion,kind,entry FROM relevance_facts WHERE journal=? AND prefix=? "
++                "AND referent=? AND effective=1",
++                (*self.coordinates, object_id),
++            )
++        ) as rows:
++            row = rows.fetchone()
++        if row is None:
++            raise KeyError(object_id)
++        return {
++            "scope": "external",
++            "journal_id": self.anchor["journal_id"],
++            "entry": json.loads(row[2]),
++            "assertion_id": row[0],
++            "object_id": object_id,
++            "object_type": row[1],
++        }
++
++
++__all__ = [
++    "ReferenceAnchorResolver",
++    "RelevanceFact",
++    "SnapshotFacts",
++    "SnapshotFactsReader",
++    "SqliteSnapshotFacts",
++    "fact_keys",
++    "install_facts",
++    "iter_native_facts",
++    "prepare_native_facts",
++    "project_fact",
++    "reference_key",
++]
+diff --git a/riverhog/src/riverhog_core/catalog_db.py b/riverhog/src/riverhog_core/catalog_db.py
+index fae03621048c7ee59f4600e5107cc84b1c9837f4..15183b2b6b2144e190c9603663eceaf06be41c20 100644
+--- a/riverhog/src/riverhog_core/catalog_db.py
++++ b/riverhog/src/riverhog_core/catalog_db.py
+@@ -49,6 +49,9 @@ from riverhog_core import (
+ from riverhog_core import (
+     catalog_provenance_publication_models as _catalog_provenance_publication_models,  # noqa: E402,F401
+ )
++from riverhog_core import (
++    catalog_provenance_support_models as _catalog_provenance_support_models,  # noqa: E402,F401
++)
+ from riverhog_core import (
+     catalog_registration_models as _catalog_registration_models,  # noqa: E402,F401
+ )
+diff --git a/riverhog/src/riverhog_core/catalog_provenance_support_models.py b/riverhog/src/riverhog_core/catalog_provenance_support_models.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..36f580aa53a727a1c4761a2dba10d9bb1244ca48
+--- /dev/null
++++ b/riverhog/src/riverhog_core/catalog_provenance_support_models.py
+@@ -0,0 +1,105 @@
++"""Exact completed snapshot facts inside the owning discovery generation.
++
++These rows are rebuildable application projections. They are neither archive
++authority nor a retained Native workspace, and carry no process or lease handle.
++The support row is inserted only after all exact output and query rows are staged
++in the same transaction. A public snapshot header alone does not establish that.
++"""
++
++from __future__ import annotations
++
++from sqlalchemy import BigInteger, Boolean, ForeignKeyConstraint, Index, LargeBinary, String, Text
++from sqlalchemy.orm import Mapped, mapped_column
++
++from riverhog_core.catalog_base import Base
++
++
++def _snapshot_foreign_key() -> ForeignKeyConstraint:
++    return ForeignKeyConstraint(
++        ["build_id", "journal_id", "prefix_sha256"],
++        [
++            "collection_provenance_index_snapshots.build_id",
++            "collection_provenance_index_snapshots.journal_id",
++            "collection_provenance_index_snapshots.prefix_sha256",
++        ],
++        ondelete="CASCADE",
++    )
++
++
++class CollectionProvenanceSnapshotSupportRecord(Base):
++    __tablename__ = "collection_provenance_snapshot_support"
++
++    build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    journal_id: Mapped[str] = mapped_column(String(45), primary_key=True)
++    prefix_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
++    source_identity_json: Mapped[str] = mapped_column(Text, nullable=False)
++    source_anchor_json: Mapped[str] = mapped_column(Text, nullable=False)
++    fork_anchor_json: Mapped[str | None] = mapped_column(Text, nullable=True)
++    facts_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
++    dependency_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
++
++    __table_args__ = (_snapshot_foreign_key(),)
++
++
++class CollectionProvenanceRelevanceFactRecord(Base):
++    __tablename__ = "collection_provenance_relevance_facts"
++
++    build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    journal_id: Mapped[str] = mapped_column(String(45), primary_key=True)
++    prefix_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
++    assertion_id: Mapped[str] = mapped_column(String(45), primary_key=True)
++    referent_id: Mapped[str] = mapped_column(String(45), nullable=False)
++    kind: Mapped[str] = mapped_column(String(160), nullable=False)
++    effective: Mapped[bool] = mapped_column(Boolean, nullable=False)
++    position: Mapped[int] = mapped_column(BigInteger, nullable=False)
++    projection_json: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
++    entry_json: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
++    materialization_hint_json: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
++
++    __table_args__ = (
++        _snapshot_foreign_key(),
++        Index(
++            "ix_provenance_relevance_object",
++            "build_id",
++            "journal_id",
++            "prefix_sha256",
++            "referent_id",
++            "effective",
++        ),
++    )
++
++
++class CollectionProvenanceRelevanceKeyRecord(Base):
++    __tablename__ = "collection_provenance_relevance_keys"
++
++    build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    journal_id: Mapped[str] = mapped_column(String(45), primary_key=True)
++    prefix_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
++    selector: Mapped[str] = mapped_column(String(32), primary_key=True)
++    target: Mapped[str] = mapped_column(Text, primary_key=True)
++    assertion_id: Mapped[str] = mapped_column(String(45), primary_key=True)
++
++    __table_args__ = (
++        ForeignKeyConstraint(
++            ["build_id", "journal_id", "prefix_sha256", "assertion_id"],
++            [
++                "collection_provenance_relevance_facts.build_id",
++                "collection_provenance_relevance_facts.journal_id",
++                "collection_provenance_relevance_facts.prefix_sha256",
++                "collection_provenance_relevance_facts.assertion_id",
++            ],
++            ondelete="CASCADE",
++        ),
++    )
++
++
++class CollectionProvenanceDocumentaryReferenceRecord(Base):
++    __tablename__ = "collection_provenance_documentary_references"
++
++    build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    journal_id: Mapped[str] = mapped_column(String(45), primary_key=True)
++    prefix_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
++    reference_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
++    reference_json: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
++
++    __table_args__ = (_snapshot_foreign_key(),)
+diff --git a/riverhog/src/riverhog_core/services/archive_upload_projection_cleanup.py b/riverhog/src/riverhog_core/services/archive_upload_projection_cleanup.py
+index 1e2a973c87c16c514baae38dcca137fef925681a..276c91d13fef8038a967125d0d9fb369dca0038f 100644
+--- a/riverhog/src/riverhog_core/services/archive_upload_projection_cleanup.py
++++ b/riverhog/src/riverhog_core/services/archive_upload_projection_cleanup.py
+@@ -56,6 +56,10 @@ PROJECTION_TABLES = (
+     "collection_provenance_index_state",
+ )
+ BUILD_TABLES = (
++    "collection_provenance_relevance_keys",
++    "collection_provenance_relevance_facts",
++    "collection_provenance_documentary_references",
++    "collection_provenance_snapshot_support",
+     "collection_provenance_index_text_chunks",
+     "collection_provenance_index_values",
+     "collection_provenance_index_profiles",
+diff --git a/riverhog/src/riverhog_core/services/collection_uploads.py b/riverhog/src/riverhog_core/services/collection_uploads.py
+index ef22b79cca60c95bcb9eb1b036cc06e868e29e8b..3005c2fd6feb86efdde67a53fffda529dc787583 100644
+--- a/riverhog/src/riverhog_core/services/collection_uploads.py
++++ b/riverhog/src/riverhog_core/services/collection_uploads.py
+@@ -8,7 +8,7 @@ import secrets
+ import uuid
+ from collections import OrderedDict
+ from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+-from contextlib import contextmanager
++from contextlib import AbstractContextManager, contextmanager
+ from dataclasses import dataclass, replace
+ from datetime import timedelta
+ from functools import partial
+@@ -127,6 +127,7 @@ from riverhog_protocol.transport import (
+ from riverhog_provenance import (
+     JOURNAL_FRAMING_ALGORITHM,
+     CanonicalCorpusValidator,
++    HistorySnapshotDependencies,
+     JournalFramingAdvance,
+     JournalFramingCursor,
+     JournalSummary,
+@@ -6079,6 +6080,8 @@ def _advance_catalog_canonical_index(
+ ) -> None:
+     """Stage one member's exact canonical discovery support before publication."""
+ 
++    from .upload_catalog_facts import UploadCatalogFacts
++
+     cursor = _catalog_cursor(upload)
+     build_id = cursor.get("build_id")
+     if build_id is None:
+@@ -6147,79 +6150,74 @@ def _advance_catalog_canonical_index(
+     binding = CollectionArtifactProvenanceBindingDocument.model_validate(
+         _provenance_binding_row(binding_record)
+     )
+-    with (
+-        _StagedCanonicalCorpus(
++    catalog = admission_provenance_catalog()
++    with _StagedCanonicalCorpus(
++        session,
++        upload.collection_id,
++        open_summary=open_summary,
++        result_resources=result_resources,
++    ) as corpus:
++        facts = UploadCatalogFacts(
+             session,
+-            upload.collection_id,
+-            open_summary=open_summary,
+-            result_resources=result_resources,
+-        ) as corpus,
+-        corpus[binding.journal.journal_id].borrow() as full_primary,
+-    ):
+-        expected_primary = binding.journal.model_dump(mode="json")
++            collection_id=upload.collection_id,
++            build_id=build_id,
++            corpus=corpus,
++            catalog=catalog,
++        )
++        member = ArtifactMemberIdentityDocument.model_validate(
++            {
++                "artifact_id": member_record.artifact_id,
++                "bytes": format_scalar("sequence63", member_record.bytes),
++                "sha256": member_record.sha256,
++            }
++        )
++        history_record = session.get(
++            CollectionUploadMemberHistoryRecord,
++            (upload.collection_id, member_record.artifact_id),
++        )
++        if history_record is None:
++            raise RuntimeError("canonical discovery member has no exact final history selection")
+         with (
+-            full_primary.borrow()
+-            if full_primary.anchor == expected_primary
+-            else validate_journal_chunks(
+-                (
+-                    frame.encoded
+-                    for frame in full_primary.frames[: int(binding.journal.through.sequence) + 1]
+-                ),
+-                catalog=admission_provenance_catalog(),
+-                expected_anchor=expected_primary,
+-                require_exact_tail=True,
+-                require_profiles=False,
++            _staged_history_closure(
++                session,
++                upload.collection_id,
++                imported_primary_state=facts.imported_primary_state,
++                reference_anchor=facts.history_reference_anchor,
++                snapshot_dependencies=facts.snapshot_dependencies,
++            ) as closure,
++            member_relevance(
++                member=member,
++                binding=binding,
++                primary=None,
++                corpus=None,
++                delivery_context_id=upload.delivery_context_id,
++                history_binding=provenance_volume_source.member_history_binding_row(history_record),
++                closure=closure,
++                catalog=catalog,
++                snapshot_facts=facts.snapshot_facts,
++                reference_anchor=facts.reference_anchor,
++            ) as relevance,
++        ):
++            memberships_indexed += stage_relevant_member(
++                session,
++                build_id=build_id,
++                member=member,
++                binding=binding,
++                primary=None,
++                relevance=relevance,
++                corpus=None,
++                catalog=catalog,
++                snapshot_facts=facts.snapshot_facts,
+             )
+-        ) as primary:
+-            member = ArtifactMemberIdentityDocument.model_validate(
++            _set_catalog_cursor(
++                upload,
+                 {
+-                    "artifact_id": member_record.artifact_id,
+-                    "bytes": format_scalar("sequence63", member_record.bytes),
+-                    "sha256": member_record.sha256,
+-                }
+-            )
+-            history_record = session.get(
+-                CollectionUploadMemberHistoryRecord,
+-                (upload.collection_id, member_record.artifact_id),
++                    "build_id": build_id,
++                    "after_artifact_id": member_record.artifact_id,
++                    "members_indexed": indexed + 1,
++                    "memberships_indexed": memberships_indexed,
++                },
+             )
+-            if history_record is None:
+-                raise RuntimeError(
+-                    "canonical discovery member has no exact final history selection"
+-                )
+-            with (
+-                _staged_history_closure(session, upload.collection_id) as closure,
+-                member_relevance(
+-                    member=member,
+-                    binding=binding,
+-                    primary=primary,
+-                    corpus=corpus,
+-                    delivery_context_id=upload.delivery_context_id,
+-                    history_binding=provenance_volume_source.member_history_binding_row(
+-                        history_record
+-                    ),
+-                    closure=closure,
+-                    catalog=admission_provenance_catalog(),
+-                ) as relevance,
+-            ):
+-                memberships_indexed += stage_relevant_member(
+-                    session,
+-                    build_id=build_id,
+-                    member=member,
+-                    binding=binding,
+-                    primary=primary,
+-                    relevance=relevance,
+-                    corpus=corpus,
+-                    catalog=admission_provenance_catalog(),
+-                )
+-                _set_catalog_cursor(
+-                    upload,
+-                    {
+-                        "build_id": build_id,
+-                        "after_artifact_id": member_record.artifact_id,
+-                        "members_indexed": indexed + 1,
+-                        "memberships_indexed": memberships_indexed,
+-                    },
+-                )
+ 
+ 
+ def _collection_id(value: int) -> int:
+@@ -6613,6 +6611,10 @@ def _staged_history_closure(
+     catalog: ContractCatalog | None = None,
+     imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
+     reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
++    snapshot_dependencies: Callable[
++        [HistoryJournalAnchor], AbstractContextManager[HistorySnapshotDependencies]
++    ]
++    | None = None,
+ ) -> MemberHistoryClosure:
+     def read_structure(path: str) -> Iterator[bytes]:
+         row = session.get(
+@@ -6636,6 +6638,7 @@ def _staged_history_closure(
+         catalog=admission_provenance_catalog() if catalog is None else catalog,
+         imported_primary_state=imported_primary_state,
+         reference_anchor=reference_anchor,
++        snapshot_dependencies=snapshot_dependencies,
+     )
+ 
+ 
+diff --git a/riverhog/src/riverhog_core/services/upload_catalog_facts.py b/riverhog/src/riverhog_core/services/upload_catalog_facts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..73be6e0f29fe55ec06a82c280a69ae2788fb9e1d
+--- /dev/null
++++ b/riverhog/src/riverhog_core/services/upload_catalog_facts.py
+@@ -0,0 +1,154 @@
++"""Reuse completed catalog facts under fresh, transaction-local source admission."""
++
++from __future__ import annotations
++
++import json
++from collections.abc import Iterator, Mapping
++from contextlib import contextmanager
++from typing import Any
++
++from riverhog_archive_contracts import HistoryJournalAnchor, MemberHistoryDocument
++from riverhog_protocol.collection_production_provenance import COLLECTION_MEMBER_ROLE
++from riverhog_provenance import (
++    HistorySnapshotDependencies,
++    JournalSummary,
++    selected_delivery_occurrence_from_facts,
++)
++from riverhog_provenance_contracts import ContractCatalog
++from sqlalchemy.orm import Session
++
++from riverhog_core.canonical_discovery_catalog_facts import (
++    CatalogSnapshotFacts,
++    completed_snapshot_support,
++    prepare_catalog_snapshot,
++    require_fact_build,
++)
++from riverhog_core.canonical_discovery_index import StaleIndexBuild
++from riverhog_core.canonical_discovery_relevance import _anchored_snapshot
++from riverhog_core.services.upload_journal_result import (
++    SealedJournalResultAdmission,
++    prepare_upload_journal_result,
++)
++
++
++class UploadCatalogFacts:
++    """No source handle or successful flag survives the original catalog turn.
++
++    Committed facts belong to their exact pending generation and immutable source
++    completion. Missing facts are prepared from the original retained Native
++    reader. Reuse still freshly admits the complete sealed source and job and
++    checks the same controls after query/cursor receiving. A changed source never
++    silently replaces an existing projection, even if one old prefix matches.
++    """
++
++    def __init__(
++        self,
++        session: Session,
++        *,
++        collection_id: int,
++        build_id: str,
++        corpus: Mapping[str, JournalSummary],
++        catalog: ContractCatalog,
++    ) -> None:
++        self.session, self.collection_id, self.build_id = session, collection_id, build_id
++        self.corpus, self.catalog = corpus, catalog
++
++    def _admit(self, journal_id: str) -> SealedJournalResultAdmission:
++        require_fact_build(self.session, self.build_id)
++        return prepare_upload_journal_result(
++            self.session,
++            self.collection_id,
++            journal_id,
++            catalog=self.catalog,
++        )
++
++    def _current(self, admitted: SealedJournalResultAdmission) -> None:
++        require_fact_build(self.session, self.build_id)
++        if not admitted.verify_current(self.session):
++            raise StaleIndexBuild("catalog fact query lost its original sealed source or job")
++
++    @contextmanager
++    def snapshot_facts(self, anchor: Mapping[str, Any]) -> Iterator[CatalogSnapshotFacts]:
++        selected_anchor = HistoryJournalAnchor.from_mapping(anchor)
++        expected = selected_anchor.to_mapping()
++        admitted = self._admit(selected_anchor.journal_id)
++        source_identity = admitted.projection_identity_json()
++        support = completed_snapshot_support(
++            self.session,
++            build_id=self.build_id,
++            anchor=expected,
++            source_identity_json=source_identity,
++            source_anchor=admitted.anchor,
++        )
++        if support is None:
++            with self.corpus[selected_anchor.journal_id].borrow() as full:
++                if full.anchor != admitted.anchor:
++                    raise StaleIndexBuild("catalog preparation opened another complete source")
++                with _anchored_snapshot(full, expected, catalog=self.catalog) as selected:
++                    support = prepare_catalog_snapshot(
++                        self.session,
++                        build_id=self.build_id,
++                        summary=selected,
++                        source_identity_json=source_identity,
++                        source_anchor=admitted.anchor,
++                    )
++        self._current(admitted)
++        facts = CatalogSnapshotFacts(self.session, self.build_id, expected)
++        try:
++            yield facts
++        finally:
++            # Receive every original result before the final authority check.
++            facts.close()
++        self._current(admitted)
++
++    @contextmanager
++    def snapshot_dependencies(
++        self,
++        anchor: HistoryJournalAnchor,
++    ) -> Iterator[HistorySnapshotDependencies]:
++        with self.snapshot_facts(anchor.to_mapping()) as facts:
++            admitted = self._admit(anchor.journal_id)
++            support = completed_snapshot_support(
++                self.session,
++                build_id=self.build_id,
++                anchor=anchor.to_mapping(),
++                source_identity_json=admitted.projection_identity_json(),
++                source_anchor=admitted.anchor,
++            )
++            if support is None:
++                raise StaleIndexBuild("documentary query lost completed snapshot support")
++            yield HistorySnapshotDependencies(
++                anchor=anchor,
++                references=facts.documentary_references(),
++                fork_anchor=(
++                    None
++                    if support.fork_anchor_json is None
++                    else HistoryJournalAnchor.from_mapping(json.loads(support.fork_anchor_json))
++                ),
++            )
++            self._current(admitted)
++
++    def reference_anchor(self, reference: Mapping[str, Any]) -> Mapping[str, Any]:
++        admitted = self._admit(reference["journal_id"])
++        with self.corpus[reference["journal_id"]].borrow() as full:
++            if full.anchor != admitted.anchor:
++                raise StaleIndexBuild("documentary point opened another complete source")
++            result = full.reference_anchor(reference)
++        self._current(admitted)
++        return result
++
++    def history_reference_anchor(self, reference: Mapping[str, Any]) -> HistoryJournalAnchor:
++        return HistoryJournalAnchor.from_mapping(self.reference_anchor(reference))
++
++    def imported_primary_state(self, source: MemberHistoryDocument) -> Mapping[str, Any]:
++        with self.snapshot_facts(source.primary.journal.to_mapping()) as facts:
++            state, _occurrence = selected_delivery_occurrence_from_facts(
++                facts.anchor,
++                facts.objects.get,
++                binding={"artifact_id": source.artifact_id, **source.primary.to_mapping()},
++                artifact_id=source.artifact_id,
++                byte_count=source.bytes,
++                sha256=source.sha256,
++                member_role=COLLECTION_MEMBER_ROLE,
++            )
++            return facts.reference(state["id"])
+diff --git a/riverhog/src/riverhog_core/services/upload_journal_result.py b/riverhog/src/riverhog_core/services/upload_journal_result.py
+index 5911ac8d595c9bd2dc746b5614e0b90fc1415b58..ae9ae27edc8b9e967b70fb5f7f34540eccfafa9b 100644
+--- a/riverhog/src/riverhog_core/services/upload_journal_result.py
++++ b/riverhog/src/riverhog_core/services/upload_journal_result.py
+@@ -4,10 +4,11 @@ from __future__ import annotations
+ 
+ import sqlite3
+ from collections.abc import Mapping
+-from dataclasses import dataclass
++from dataclasses import asdict, dataclass
+ from pathlib import Path
+ from typing import Any
+ 
++from riverhog_canonical_json import canonical_json_bytes
+ from riverhog_growth_contracts import (
+     COUNT,
+     OCTETS,
+@@ -200,6 +201,26 @@ class SealedJournalResultAdmission:
+         """Point-check the exact immutable source/job in this short transaction."""
+         return _SealedSource(session, dict(self._source), self.job, self.binding).verify_current()
+ 
++    def projection_identity_json(self) -> str:
++        """Bind completed application facts to these exact source and job controls.
++
++        This detached identity is not currentness or Native custody. Reusing its
++        facts requires a fresh admission and a final verify_current in the
++        original owning transaction.
++        """
++
++        def controls(values: Mapping[str, Any]) -> dict[str, Any]:
++            return {
++                name: str(value) if type(value) is int else value for name, value in values.items()
++            }
++
++        return canonical_json_bytes(
++            {
++                "source": controls(dict(self._source)),
++                "job": controls(asdict(self.job)),
++            }
++        ).decode()
++
+ 
+ def prepare_upload_journal_result(
+     session: Session,
+diff --git a/riverhog/src/riverhog_core/state_migrations/v1_ddl.py b/riverhog/src/riverhog_core/state_migrations/v1_ddl.py
+index d41313b1779cd1222164b5c91136d55613a0c6fb..b6262ebd1653bc5905cb5a0655f1f2f10239c754 100644
+--- a/riverhog/src/riverhog_core/state_migrations/v1_ddl.py
++++ b/riverhog/src/riverhog_core/state_migrations/v1_ddl.py
+@@ -2725,6 +2725,68 @@ CREATE INDEX ix_upload_members_custody_history ON collection_upload_artifacts (c
+     """
+ CREATE INDEX ix_upload_members_custody_primary ON collection_upload_artifacts (collection_id, artifact_id) WHERE custody_schedule_stage >= 1
+     """.strip(),
++    """
++CREATE TABLE collection_provenance_documentary_references (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	reference_sha256 VARCHAR(64) NOT NULL,
++	reference_json BLOB NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, reference_sha256),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_sha256_f7e9f33ec663ef04 CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
++	CONSTRAINT ck_sha256_7145d7564a9aaa6f CHECK (length(reference_sha256) = 64 AND lower(reference_sha256) = reference_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(reference_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++)
++    """.strip(),
++    """
++CREATE TABLE collection_provenance_relevance_facts (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	assertion_id VARCHAR(45) NOT NULL,
++	referent_id VARCHAR(45) NOT NULL,
++	kind VARCHAR(160) NOT NULL,
++	effective BOOLEAN NOT NULL,
++	position BIGINT NOT NULL,
++	projection_json BLOB NOT NULL,
++	entry_json BLOB NOT NULL,
++	materialization_hint_json BLOB,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, assertion_id),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_relevance_facts_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++)
++    """.strip(),
++    """
++CREATE INDEX ix_provenance_relevance_object ON collection_provenance_relevance_facts (build_id, journal_id, prefix_sha256, referent_id, effective)
++    """.strip(),
++    """
++CREATE TABLE collection_provenance_snapshot_support (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	source_identity_json TEXT NOT NULL,
++	source_anchor_json TEXT NOT NULL,
++	fork_anchor_json TEXT,
++	facts_count BIGINT NOT NULL,
++	dependency_count BIGINT NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_snapshot_support_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++)
++    """.strip(),
++    """
++CREATE TABLE collection_provenance_relevance_keys (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	selector VARCHAR(32) NOT NULL,
++	target TEXT NOT NULL,
++	assertion_id VARCHAR(45) NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, selector, target, assertion_id),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256, assertion_id) REFERENCES collection_provenance_relevance_facts (build_id, journal_id, prefix_sha256, assertion_id) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_relevance_keys_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++)
++    """.strip(),
+ )
+ 
+ POSTGRESQL_DDL: tuple[str, ...] = (
+@@ -5449,6 +5511,68 @@ CREATE INDEX ix_upload_members_custody_history ON collection_upload_artifacts (c
+     """
+ CREATE INDEX ix_upload_members_custody_primary ON collection_upload_artifacts (collection_id, artifact_id) WHERE custody_schedule_stage >= 1
+     """.strip(),
++    """
++CREATE TABLE collection_provenance_documentary_references (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	reference_sha256 VARCHAR(64) NOT NULL,
++	reference_json BYTEA NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, reference_sha256),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_sha256_f7e9f33ec663ef04 CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
++	CONSTRAINT ck_sha256_7145d7564a9aaa6f CHECK (length(reference_sha256) = 64 AND lower(reference_sha256) = reference_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(reference_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++)
++    """.strip(),
++    """
++CREATE TABLE collection_provenance_relevance_facts (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	assertion_id VARCHAR(45) NOT NULL,
++	referent_id VARCHAR(45) NOT NULL,
++	kind VARCHAR(160) NOT NULL,
++	effective BOOLEAN NOT NULL,
++	position BIGINT NOT NULL,
++	projection_json BYTEA NOT NULL,
++	entry_json BYTEA NOT NULL,
++	materialization_hint_json BYTEA,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, assertion_id),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_relevance_facts_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++)
++    """.strip(),
++    """
++CREATE INDEX ix_provenance_relevance_object ON collection_provenance_relevance_facts (build_id, journal_id, prefix_sha256, referent_id, effective)
++    """.strip(),
++    """
++CREATE TABLE collection_provenance_snapshot_support (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	source_identity_json TEXT NOT NULL,
++	source_anchor_json TEXT NOT NULL,
++	fork_anchor_json TEXT,
++	facts_count BIGINT NOT NULL,
++	dependency_count BIGINT NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_snapshot_support_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++)
++    """.strip(),
++    """
++CREATE TABLE collection_provenance_relevance_keys (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	selector VARCHAR(32) NOT NULL,
++	target TEXT NOT NULL,
++	assertion_id VARCHAR(45) NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, selector, target, assertion_id),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256, assertion_id) REFERENCES collection_provenance_relevance_facts (build_id, journal_id, prefix_sha256, assertion_id) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_relevance_keys_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++)
++    """.strip(),
+ )
+ 
+ SQLITE_DDL += (
+@@ -5932,26 +6056,26 @@ CREATE TABLE collection_upload_provenance_retired_preparations (
+ SQLITE_DDL += (
+     """
+ CREATE TABLE journal_validation_jobs (
+-	workspace_id VARCHAR(32) NOT NULL, 
+-	collection_id INTEGER, 
+-	journal_id VARCHAR(45), 
+-	attempt_id VARCHAR NOT NULL, 
+-	source_binding_json TEXT NOT NULL, 
+-	certificate_binding_json TEXT NOT NULL, 
+-	worker_epoch BIGINT NOT NULL, 
+-	version VARCHAR(64) NOT NULL, 
+-	state VARCHAR NOT NULL, 
+-	progress_json TEXT, 
+-	outcome_json TEXT, 
+-	failure TEXT, 
+-	PRIMARY KEY (workspace_id), 
+-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE SET NULL, 
+-	CONSTRAINT ck_journal_validation_source_link CHECK ((collection_id IS NULL) = (journal_id IS NULL)), 
+-	CONSTRAINT ck_journal_validation_retired_source CHECK (state NOT IN ('retiring','directory') OR collection_id IS NULL), 
+-	CONSTRAINT ck_journal_validation_worker_epoch CHECK (worker_epoch >= 0), 
+-	CONSTRAINT ck_journal_validation_state CHECK (state IN ('opening','active','complete','failed','lost','retiring','directory')), 
+-	CONSTRAINT ck_journal_validation_workspace CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id, '0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0), 
+-	CONSTRAINT ck_journal_validation_outcome CHECK (state NOT IN ('complete','failed') OR outcome_json IS NOT NULL), 
++	workspace_id VARCHAR(32) NOT NULL,
++	collection_id INTEGER,
++	journal_id VARCHAR(45),
++	attempt_id VARCHAR NOT NULL,
++	source_binding_json TEXT NOT NULL,
++	certificate_binding_json TEXT NOT NULL,
++	worker_epoch BIGINT NOT NULL,
++	version VARCHAR(64) NOT NULL,
++	state VARCHAR NOT NULL,
++	progress_json TEXT,
++	outcome_json TEXT,
++	failure TEXT,
++	PRIMARY KEY (workspace_id),
++	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE SET NULL,
++	CONSTRAINT ck_journal_validation_source_link CHECK ((collection_id IS NULL) = (journal_id IS NULL)),
++	CONSTRAINT ck_journal_validation_retired_source CHECK (state NOT IN ('retiring','directory') OR collection_id IS NULL),
++	CONSTRAINT ck_journal_validation_worker_epoch CHECK (worker_epoch >= 0),
++	CONSTRAINT ck_journal_validation_state CHECK (state IN ('opening','active','complete','failed','lost','retiring','directory')),
++	CONSTRAINT ck_journal_validation_workspace CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id, '0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
++	CONSTRAINT ck_journal_validation_outcome CHECK (state NOT IN ('complete','failed') OR outcome_json IS NOT NULL),
+ 	CONSTRAINT ck_journal_validation_jobs_version_hex CHECK (length(version) = 64 AND lower(version) = version AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+ )
+     """.strip(),
+@@ -5969,26 +6093,26 @@ CREATE UNIQUE INDEX uq_journal_validation_source ON journal_validation_jobs (col
+ POSTGRESQL_DDL += (
+     """
+ CREATE TABLE journal_validation_jobs (
+-	workspace_id VARCHAR(32) NOT NULL, 
+-	collection_id BIGINT, 
+-	journal_id VARCHAR(45), 
+-	attempt_id VARCHAR NOT NULL, 
+-	source_binding_json TEXT NOT NULL, 
+-	certificate_binding_json TEXT NOT NULL, 
+-	worker_epoch BIGINT NOT NULL, 
+-	version VARCHAR(64) NOT NULL, 
+-	state VARCHAR NOT NULL, 
+-	progress_json TEXT, 
+-	outcome_json TEXT, 
+-	failure TEXT, 
+-	PRIMARY KEY (workspace_id), 
+-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE SET NULL, 
+-	CONSTRAINT ck_journal_validation_source_link CHECK ((collection_id IS NULL) = (journal_id IS NULL)), 
+-	CONSTRAINT ck_journal_validation_retired_source CHECK (state NOT IN ('retiring','directory') OR collection_id IS NULL), 
+-	CONSTRAINT ck_journal_validation_worker_epoch CHECK (worker_epoch >= 0), 
+-	CONSTRAINT ck_journal_validation_state CHECK (state IN ('opening','active','complete','failed','lost','retiring','directory')), 
+-	CONSTRAINT ck_journal_validation_workspace CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id, '0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0), 
+-	CONSTRAINT ck_journal_validation_outcome CHECK (state NOT IN ('complete','failed') OR outcome_json IS NOT NULL), 
++	workspace_id VARCHAR(32) NOT NULL,
++	collection_id BIGINT,
++	journal_id VARCHAR(45),
++	attempt_id VARCHAR NOT NULL,
++	source_binding_json TEXT NOT NULL,
++	certificate_binding_json TEXT NOT NULL,
++	worker_epoch BIGINT NOT NULL,
++	version VARCHAR(64) NOT NULL,
++	state VARCHAR NOT NULL,
++	progress_json TEXT,
++	outcome_json TEXT,
++	failure TEXT,
++	PRIMARY KEY (workspace_id),
++	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE SET NULL,
++	CONSTRAINT ck_journal_validation_source_link CHECK ((collection_id IS NULL) = (journal_id IS NULL)),
++	CONSTRAINT ck_journal_validation_retired_source CHECK (state NOT IN ('retiring','directory') OR collection_id IS NULL),
++	CONSTRAINT ck_journal_validation_worker_epoch CHECK (worker_epoch >= 0),
++	CONSTRAINT ck_journal_validation_state CHECK (state IN ('opening','active','complete','failed','lost','retiring','directory')),
++	CONSTRAINT ck_journal_validation_workspace CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id, '0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
++	CONSTRAINT ck_journal_validation_outcome CHECK (state NOT IN ('complete','failed') OR outcome_json IS NOT NULL),
+ 	CONSTRAINT ck_journal_validation_jobs_version_hex CHECK (length(version) = 64 AND lower(version) = version AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+ )
+     """.strip(),
+diff --git a/tests/fixtures/state/v1_0001/riverhog.postgresql.sql b/tests/fixtures/state/v1_0001/riverhog.postgresql.sql
+index 9eb7acbc4fab94d613219b57a81126f5ce57edbc..b999a3c2d0b951f470f4fbcece62c37d2f4b8c0b 100644
+--- a/tests/fixtures/state/v1_0001/riverhog.postgresql.sql
++++ b/tests/fixtures/state/v1_0001/riverhog.postgresql.sql
+@@ -2531,6 +2531,63 @@ CREATE INDEX ix_upload_members_custody_history ON collection_upload_artifacts (c
+ 
+ CREATE INDEX ix_upload_members_custody_primary ON collection_upload_artifacts (collection_id, artifact_id) WHERE custody_schedule_stage >= 1;
+ 
++CREATE TABLE collection_provenance_documentary_references (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	reference_sha256 VARCHAR(64) NOT NULL,
++	reference_json BYTEA NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, reference_sha256),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_sha256_f7e9f33ec663ef04 CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
++	CONSTRAINT ck_sha256_7145d7564a9aaa6f CHECK (length(reference_sha256) = 64 AND lower(reference_sha256) = reference_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(reference_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++);
++
++CREATE TABLE collection_provenance_relevance_facts (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	assertion_id VARCHAR(45) NOT NULL,
++	referent_id VARCHAR(45) NOT NULL,
++	kind VARCHAR(160) NOT NULL,
++	effective BOOLEAN NOT NULL,
++	position BIGINT NOT NULL,
++	projection_json BYTEA NOT NULL,
++	entry_json BYTEA NOT NULL,
++	materialization_hint_json BYTEA,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, assertion_id),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_relevance_facts_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++);
++
++CREATE INDEX ix_provenance_relevance_object ON collection_provenance_relevance_facts (build_id, journal_id, prefix_sha256, referent_id, effective);
++
++CREATE TABLE collection_provenance_snapshot_support (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	source_identity_json TEXT NOT NULL,
++	source_anchor_json TEXT NOT NULL,
++	fork_anchor_json TEXT,
++	facts_count BIGINT NOT NULL,
++	dependency_count BIGINT NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_snapshot_support_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++);
++
++CREATE TABLE collection_provenance_relevance_keys (
++	build_id VARCHAR(36) NOT NULL,
++	journal_id VARCHAR(45) NOT NULL,
++	prefix_sha256 VARCHAR(64) NOT NULL,
++	selector VARCHAR(32) NOT NULL,
++	target TEXT NOT NULL,
++	assertion_id VARCHAR(45) NOT NULL,
++	PRIMARY KEY (build_id, journal_id, prefix_sha256, selector, target, assertion_id),
++	FOREIGN KEY(build_id, journal_id, prefix_sha256, assertion_id) REFERENCES collection_provenance_relevance_facts (build_id, journal_id, prefix_sha256, assertion_id) ON DELETE CASCADE,
++	CONSTRAINT ck_collection_provenance_relevance_keys_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
++);
++
+ CREATE INDEX ix_collection_processing_capability_scope_owner ON collection_processing_capabilities (artifact_scope_capability_id, id);
+ 
+ CREATE TABLE collection_upload_provenance_capture_segments (
+@@ -2736,26 +2793,26 @@ CREATE TABLE collection_upload_provenance_retired_preparations (
+ );
+ 
+ CREATE TABLE journal_validation_jobs (
+-	workspace_id VARCHAR(32) NOT NULL, 
+-	collection_id BIGINT, 
+-	journal_id VARCHAR(45), 
+-	attempt_id VARCHAR NOT NULL, 
+-	source_binding_json TEXT NOT NULL, 
+-	certificate_binding_json TEXT NOT NULL, 
+-	worker_epoch BIGINT NOT NULL, 
+-	version VARCHAR(64) NOT NULL, 
+-	state VARCHAR NOT NULL, 
+-	progress_json TEXT, 
+-	outcome_json TEXT, 
+-	failure TEXT, 
+-	PRIMARY KEY (workspace_id), 
+-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE SET NULL, 
+-	CONSTRAINT ck_journal_validation_source_link CHECK ((collection_id IS NULL) = (journal_id IS NULL)), 
+-	CONSTRAINT ck_journal_validation_retired_source CHECK (state NOT IN ('retiring','directory') OR collection_id IS NULL), 
+-	CONSTRAINT ck_journal_validation_worker_epoch CHECK (worker_epoch >= 0), 
+-	CONSTRAINT ck_journal_validation_state CHECK (state IN ('opening','active','complete','failed','lost','retiring','directory')), 
+-	CONSTRAINT ck_journal_validation_workspace CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id, '0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0), 
+-	CONSTRAINT ck_journal_validation_outcome CHECK (state NOT IN ('complete','failed') OR outcome_json IS NOT NULL), 
++	workspace_id VARCHAR(32) NOT NULL,
++	collection_id BIGINT,
++	journal_id VARCHAR(45),
++	attempt_id VARCHAR NOT NULL,
++	source_binding_json TEXT NOT NULL,
++	certificate_binding_json TEXT NOT NULL,
++	worker_epoch BIGINT NOT NULL,
++	version VARCHAR(64) NOT NULL,
++	state VARCHAR NOT NULL,
++	progress_json TEXT,
++	outcome_json TEXT,
++	failure TEXT,
++	PRIMARY KEY (workspace_id),
++	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE SET NULL,
++	CONSTRAINT ck_journal_validation_source_link CHECK ((collection_id IS NULL) = (journal_id IS NULL)),
++	CONSTRAINT ck_journal_validation_retired_source CHECK (state NOT IN ('retiring','directory') OR collection_id IS NULL),
++	CONSTRAINT ck_journal_validation_worker_epoch CHECK (worker_epoch >= 0),
++	CONSTRAINT ck_journal_validation_state CHECK (state IN ('opening','active','complete','failed','lost','retiring','directory')),
++	CONSTRAINT ck_journal_validation_workspace CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id, '0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
++	CONSTRAINT ck_journal_validation_outcome CHECK (state NOT IN ('complete','failed') OR outcome_json IS NOT NULL),
+ 	CONSTRAINT ck_journal_validation_jobs_version_hex CHECK (length(version) = 64 AND lower(version) = version AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+ );
+ 
+diff --git a/tests/unit/test_canonical_discovery_index.py b/tests/unit/test_canonical_discovery_index.py
+index bc1883a8fc3ae6c9a0e880fbf4e2b68acba225c0..97397ed6a3f253b7ce69dfdbda34ac880aa1eb70 100644
+--- a/tests/unit/test_canonical_discovery_index.py
++++ b/tests/unit/test_canonical_discovery_index.py
+@@ -1,10 +1,7 @@
+ from __future__ import annotations
+ 
+ import hashlib
+-import uuid
+ 
+-from riverhog_archive_contracts import provenance_structure_identity
+-from riverhog_canonical_json import canonical_json_bytes
+ from riverhog_client.canonical_production import ProducerAttribution, build_member_journal
+ from riverhog_core.canonical_discovery_index import (
+     StaleIndexBuild,
+@@ -22,14 +19,7 @@ from riverhog_core.canonical_discovery_rows import iter_index_assertions
+ from riverhog_core.catalog_db import Base, create_catalog_engine
+ from riverhog_core.catalog_models import (
+     CollectionRecord,
+-    CollectionUploadArtifactProvenanceBindingRecord,
+-    CollectionUploadArtifactRecord,
+-    CollectionUploadMemberHistoryRecord,
+-    CollectionUploadProvenanceJournalChunkRecord,
+-    CollectionUploadProvenanceJournalRecord,
+-    CollectionUploadProvenanceStructureRecord,
+     CollectionUploadRecord,
+-    StorageIncarnationRecord,
+ )
+ from riverhog_core.catalog_provenance_index_models import (
+     CollectionProvenanceIndexAssertionRecord,
+@@ -38,9 +28,7 @@ from riverhog_core.catalog_provenance_index_models import (
+     CollectionProvenanceIndexTextChunkRecord,
+     CollectionProvenanceIndexValueRecord,
+ )
+-from riverhog_core.services.collection_uploads import _advance_catalog_canonical_index
+-from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
+-from riverhog_protocol import ArtifactMemberIdentityDocument, collection_tag_set_identity
++from riverhog_protocol import ArtifactMemberIdentityDocument
+ from riverhog_protocol.collection_production_provenance import collection_production_contract
+ from riverhog_provenance import BoundedSourceObserver, BytesSource, create_journal, validate_journal
+ from riverhog_provenance_contracts import ContractCatalog
+@@ -197,157 +185,47 @@ def test_complete_generation_requires_every_snapshot_row_and_has_content_identit
+     engine.dispose()
+ 
+ 
+-def test_initial_catalog_publication_waits_for_exact_canonical_index(
+-    *, journal_constructions
+-) -> None:
+-    engine = create_catalog_engine("sqlite:///:memory:")
+-    Base.metadata.create_all(engine)
+-    payload = b"indexed opaque member"
+-    member = ArtifactMemberIdentityDocument(
+-        artifact_id="ab" * 32, bytes=str(len(payload)), sha256=hashlib.sha256(payload).hexdigest()
+-    )
+-    collection = _collection()
+-    collection.is_published = False
+-    produced = build_member_journal(
+-        member=member,
+-        observation=BoundedSourceObserver().observe(BytesSource(payload)),
+-        delivery_context_id=collection.delivery_context_id,
+-        attribution=ProducerAttribution("example", "bytes", "v1", "event", "test", {}, "a1" * 32),
+-        materialization_hint=None,
+-    )
+-    anchor = produced.binding.journal
+-    with Session(engine) as session:
+-        session.add(collection)
+-        incarnation_id = str(uuid.uuid4())
+-        session.add(
+-            StorageIncarnationRecord(
+-                id=incarnation_id,
+-                kind="archive",
+-                name="archive",
+-                state="bound",
+-                created_at="2026-01-01T00:00:00Z",
+-            )
+-        )
+-        session.flush()
+-        upload = CollectionUploadRecord(
+-            collection_id=collection.id,
+-            idempotency_key="indexed-upload",
+-            creation_identity_sha256="a" * 64,
+-            initial_tag_set_identity=collection_tag_set_identity(None),
+-            archive_generation=collection.archive_generation,
+-            encryption_format="age-v1-scrypt",
+-            passphrase_id="test-key",
+-            archive_store="archive",
+-            archive_incarnation_id=incarnation_id,
+-            opened_at="2026-01-01T00:00:00Z",
+-            last_activity_at="2026-01-01T00:00:00Z",
+-            archive_phase_updated_at="2026-01-01T00:00:00Z",
+-            archive_storage_prefix="collections/1",
+-            delivery_context_id=collection.delivery_context_id,
+-            planner_checkpoint_json="{}",
+-            catalog_phase="index",
+-            artifact_count=1,
+-        )
+-        session.add(upload)
+-        session.flush()
+-        session.add(
+-            CollectionUploadArtifactRecord(
+-                collection_id=1,
+-                artifact_id=member.artifact_id,
+-                artifact_order=0,
+-                bytes=int(member.bytes),
+-                sha256=member.sha256,
+-            )
+-        )
+-        session.add(
+-            CollectionUploadProvenanceJournalRecord(
+-                collection_id=1,
+-                journal_id=produced.journal_id,
+-                bytes=len(produced.content),
+-                sha256=hashlib.sha256(produced.content).hexdigest(),
+-                state="sealed",
+-                accepted_bytes=len(produced.content),
+-                content_hash_state="{}",
+-            )
+-        )
+-        session.flush()
+-        session.add(
+-            CollectionUploadProvenanceJournalChunkRecord(
+-                collection_id=1,
+-                journal_id=produced.journal_id,
+-                ordinal=0,
+-                byte_offset=0,
+-                content=produced.content,
+-            )
+-        )
+-        session.add(
+-            CollectionUploadArtifactProvenanceBindingRecord(
+-                collection_id=1,
+-                artifact_id=member.artifact_id,
+-                journal_id=anchor.journal_id,
+-                through_entry_id=anchor.through.entry_id,
+-                through_sequence=int(anchor.through.sequence),
+-                through_json_sha256=anchor.through.json_sha256,
+-                prefix_sha256=anchor.prefix_sha256,
+-                prefix_bytes=int(anchor.prefix_bytes),
+-                delivery_association_id=produced.binding.delivery_association_id,
+-            )
+-        )
+-        selected, history_closure, structures = member_history_selection_fixture(
+-            member,
+-            produced.binding,
+-            {
+-                produced.journal_id: validate_journal(
+-                    produced.content, catalog=ContractCatalog((collection_production_contract(),))
+-                )
+-            },
+-        )
+-        with history_closure:
+-            pass
+-        for path, content in structures.items():
+-            identity = provenance_structure_identity(content)
+-            session.add(
+-                CollectionUploadProvenanceStructureRecord(
+-                    collection_id=1,
+-                    object_id=identity.object_id,
+-                    kind=identity.kind,
+-                    relative_path=path,
+-                    content=content,
+-                )
+-            )
+-        session.add(
+-            CollectionUploadMemberHistoryRecord(
+-                collection_id=1,
+-                artifact_id=member.artifact_id,
+-                history_sha256=selected.history_sha256,
+-                history_bytes=selected.history_bytes,
+-                binding_json=canonical_json_bytes(selected.to_mapping()).decode(),
+-            )
+-        )
+-        session.commit()
+-        for _ in range(3):
+-            _advance_catalog_canonical_index(
+-                session,
+-                upload,
+-                result_resources=UploadJournalResultResources(
+-                    construction_factory=journal_constructions.retain
+-                ),
+-                open_summary=lambda journal_id, receiver: validate_journal(
+-                    produced.content,
+-                    catalog=ContractCatalog((collection_production_contract(),)),
+-                    require_profiles=False,
+-                ),
+-            )
+-            session.commit()
+-        assert upload.catalog_phase == "terminal"
+-        assert collection.is_published is False
+-        state = session.get(CollectionProvenanceIndexStateRecord, collection.id)
+-        assert state is not None and state.phase == "ready"
+-        assert state.active_build_id is not None
+-        assert (
+-            session.scalar(
+-                select(func.count()).select_from(CollectionProvenanceIndexMembershipRecord)
+-            )
+-            > 0
+-        )
+-    engine.dispose()
++def test_initial_catalog_publication_waits_for_exact_canonical_index(tmp_path, monkeypatch) -> None:
++    from riverhog_core.catalog_db import session_scope
++
++    from tests.unit.test_imported_history_finalization import _source_material, _staged_imports
++
++    # Exercise actual sealed Native jobs and the original catalog actor. A bare
++    # sealed flag and a replacement summary callback do not admit reusable facts.
++    material = _source_material()
++    with _staged_imports(tmp_path, monkeypatch, material, members=1, fanout=1) as case:
++        with session_scope(case.factory) as session:
++            upload = session.get(CollectionUploadRecord, case.collection_id)
++            assert upload is not None
++            collection = _collection()
++            collection.id = case.collection_id
++            collection.archive_generation = upload.archive_generation
++            collection.delivery_context_id = upload.delivery_context_id
++            collection.is_published = False
++            session.add(collection)
++            upload.catalog_phase = "index"
++            upload.catalog_cursor_json = "{}"
++        for turn in range(3):
++            actor = case.service._catalog_finalization_owner(case.claim, kind="catalog-projection")
++            assert actor.advance()
++            assert not actor.has_pending and not actor.result_resources.pending
++            with session_scope(case.factory) as session:
++                upload = session.get(CollectionUploadRecord, case.collection_id)
++                collection = session.get(CollectionRecord, case.collection_id)
++                state = session.get(CollectionProvenanceIndexStateRecord, case.collection_id)
++                assert upload is not None and collection is not None and state is not None
++                assert collection.is_published is False
++                if turn < 2:
++                    assert upload.catalog_phase == "index"
++                    assert state.phase == "indexing" and state.active_build_id is None
++                else:
++                    assert upload.catalog_phase == "terminal"
++                    assert state.phase == "ready" and state.active_build_id is not None
++                    assert (
++                        session.scalar(
++                            select(func.count()).select_from(
++                                CollectionProvenanceIndexMembershipRecord
++                            )
++                        )
++                        > 0
++                    )
+diff --git a/tests/unit/test_upload_catalog_facts.py b/tests/unit/test_upload_catalog_facts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d3b2fe306a8a804aeeb4754a79ee64c4b97d03a
+--- /dev/null
++++ b/tests/unit/test_upload_catalog_facts.py
+@@ -0,0 +1,223 @@
++from __future__ import annotations
++
++import json
++from contextlib import contextmanager
++from dataclasses import replace
++
++import pytest
++from riverhog_core.canonical_discovery_catalog_facts import CatalogSnapshotFacts
++from riverhog_core.canonical_discovery_index import StaleIndexBuild
++from riverhog_core.catalog_db import session_scope
++from riverhog_core.catalog_journal_validation_models import JournalValidationJobRecord as Job
++from riverhog_core.catalog_models import CollectionUploadRecord as Upload
++from riverhog_core.catalog_provenance_index_models import (
++    CollectionProvenanceIndexGenerationRecord as Generation,
++)
++from riverhog_core.catalog_provenance_support_models import (
++    CollectionProvenanceSnapshotSupportRecord as Support,
++)
++from riverhog_core.journal_validation_workspace import LostJournalValidationWorkspace
++from riverhog_core.provenance_catalog import admission_provenance_catalog
++from riverhog_core.services import upload_journal_result as result_owner
++from riverhog_core.services.upload_journal_result import prepare_upload_journal_result
++from sqlalchemy import func, select, update
++
++from tests.unit.test_archive_catalog_finalizer import _cursor, _lose_commit_reply
++from tests.unit.test_canonical_discovery_index import _collection
++from tests.unit.test_imported_history_finalization import _source_material, _staged_imports
++from tests.unit.test_upload_journal_result import JOURNAL, sealed
++
++
++def test_catalog_projection_identity_preserves_wide_control_integers_without_source_allocation(
++    tmp_path, journal_constructions
++):
++    with sealed(tmp_path, journal_constructions=journal_constructions) as (
++        _engine,
++        factory,
++        _root,
++        _job,
++        _raw,
++    ):
++        with factory() as session, session.begin():
++            admitted = prepare_upload_journal_result(
++                session, 1, JOURNAL, catalog=admission_provenance_catalog()
++            )
++        original = json.loads(admitted.projection_identity_json())
++        for wide in (2**53 + 1, 2**63 - 1):
++            # Exercise detached control serialization only. No allocation or
++            # source admission is inferred from these synthetic wider controls.
++            source = dict(admitted._source)
++            source["bytes"] = wide
++            changed = replace(
++                admitted,
++                _source=tuple(source.items()),
++                job=replace(admitted.job, collection_id=wide),
++            )
++            identity = json.loads(changed.projection_identity_json())
++            assert identity["source"]["bytes"] == str(wide)
++            assert identity["job"]["collection_id"] == str(wide)
++            assert int(identity["source"]["bytes"]) == wide
++            assert identity["source"]["journal_id"] == original["source"]["journal_id"]
++            assert identity["job"]["progress_json"] == original["job"]["progress_json"]
++            assert identity["job"]["failure"] is None
++            assert identity != original
++
++
++@contextmanager
++def _catalog_case(tmp_path, monkeypatch):
++    """Real staged imports and catalog actors under an unpublished fixture header."""
++    material = _source_material()
++    with _staged_imports(tmp_path, monkeypatch, material, fanout=2, members=2) as case:
++        with session_scope(case.factory) as session:
++            upload = session.get(Upload, case.collection_id)
++            header = _collection()
++            header.id = case.collection_id
++            header.archive_generation = upload.archive_generation
++            header.delivery_context_id = upload.delivery_context_id
++            header.artifact_count = case.members
++            header.is_published = False
++            session.add(header)
++            upload.catalog_phase = "index"
++            upload.catalog_cursor_json = "{}"
++        started = _catalog_owner(case)
++        assert started.advance()
++        assert not started.has_pending and not started.result_resources.pending
++        yield case
++
++
++def _catalog_owner(case):
++    return case.service._catalog_finalization_owner(case.claim, kind="catalog-projection")
++
++
++def _support_count(case):
++    with session_scope(case.factory) as session:
++        return session.scalar(select(func.count()).select_from(Support))
++
++
++@pytest.mark.parametrize("committed", (False, True))
++def test_original_catalog_projection_survives_lost_commit_acknowledgement(
++    tmp_path, monkeypatch, committed
++):
++    with _catalog_case(tmp_path, monkeypatch) as case:
++        owner = _catalog_owner(case)
++        before = _cursor(case, owner)
++        actual = owner._advance
++        calls, summaries = [], []
++        actual_open = result_owner.open_upload_journal_result
++
++        def advance(session, upload):
++            calls.append(owner._cursor(upload))
++            return actual(session, upload)
++
++        def opened(*args, **kwargs):
++            summary = actual_open(*args, **kwargs)
++            summaries.append(summary)
++            return summary
++
++        owner._advance = advance
++        monkeypatch.setattr(result_owner, "open_upload_journal_result", opened)
++        with _lose_commit_reply(monkeypatch, committed=committed):
++            with pytest.raises(OSError, match="catalog commit acknowledgement"):
++                owner.advance()
++        assert owner.has_pending and len(calls) == 1
++        after = owner._after
++        assert after != before
++        assert _cursor(case, owner) == (after if committed else before)
++        assert _support_count(case) == (3 if committed else 0)
++
++        assert owner.advance()
++        assert not owner.has_pending and not owner.result_resources.pending
++        assert _cursor(case, owner) == after
++        assert len(calls) == (1 if committed else 2)
++        assert _support_count(case) == 3
++        assert summaries and all(summary.storage_received for summary in summaries)
++        assert owner.advance()
++        assert _cursor(case, owner) == after
++        assert len(calls) == (1 if committed else 2)
++
++        # The next member reuses the two shared exact prefixes and stages only
++        # its own primary, after the original turn has received successfully.
++        shared_id = case.material.primary.journal.journal_id
++        shared_openings = sum(summary.journal_id == shared_id for summary in summaries)
++        assert shared_openings > 0
++        next_owner = _catalog_owner(case)
++        assert next_owner.advance()
++        assert not next_owner.has_pending and not next_owner.result_resources.pending
++        assert _cursor(case, next_owner) != after
++        assert _support_count(case) == 4
++        assert sum(summary.journal_id == shared_id for summary in summaries) == shared_openings
++        assert all(summary.storage_received for summary in summaries)
++
++
++@pytest.mark.parametrize("fault", ("changed-job", "changed-contract", "changed-during-query"))
++def test_warm_catalog_facts_reject_changed_authority_and_retry_the_original_turn(
++    tmp_path, monkeypatch, fault
++):
++    with _catalog_case(tmp_path, monkeypatch) as case:
++        first = _catalog_owner(case)
++        assert first.advance()
++        assert not first.has_pending and not first.result_resources.pending
++        assert _support_count(case) == 3
++        owner = _catalog_owner(case)
++        before = _cursor(case, owner)
++        shared_id = case.material.primary.journal.journal_id
++        changed = []
++
++        if fault in {"changed-job", "changed-contract"}:
++            with session_scope(case.factory) as session:
++                if fault == "changed-job":
++                    job = session.scalar(
++                        select(Job).where(
++                            Job.collection_id == case.collection_id, Job.journal_id == shared_id
++                        )
++                    )
++                    original = job.version
++                    job.version = "e" * 64
++                else:
++                    build_id = json.loads(
++                        session.get(Upload, case.collection_id).catalog_cursor_json
++                    )["build_id"]
++                    generation = session.get(Generation, build_id)
++                    original = generation.extraction_contract_sha256
++                    generation.extraction_contract_sha256 = "e" * 64
++        else:
++            actual_object = CatalogSnapshotFacts.object
++
++            def object_after_change(facts, identity):
++                result = actual_object(facts, identity)
++                if facts.anchor["journal_id"] == shared_id and not changed:
++                    facts.session.execute(
++                        update(Job)
++                        .where(Job.collection_id == case.collection_id, Job.journal_id == shared_id)
++                        .values(version="e" * 64)
++                    )
++                    changed.append(identity)
++                return result
++
++            monkeypatch.setattr(CatalogSnapshotFacts, "object", object_after_change)
++
++        with pytest.raises((StaleIndexBuild, LostJournalValidationWorkspace)):
++            owner.advance()
++        assert owner.has_pending
++        assert _cursor(case, owner) == before
++        assert _support_count(case) == 3
++        if fault == "changed-during-query":
++            assert len(changed) == 1
++            monkeypatch.setattr(CatalogSnapshotFacts, "object", actual_object)
++        else:
++            # Restore the injected fixture mutation; production does not restore
++            # or silently replace a changed source or interpretation contract.
++            with session_scope(case.factory) as session:
++                if fault == "changed-job":
++                    session.execute(
++                        update(Job)
++                        .where(Job.collection_id == case.collection_id, Job.journal_id == shared_id)
++                        .values(version=original)
++                    )
++                else:
++                    session.get(Generation, build_id).extraction_contract_sha256 = original
++
++        assert owner.advance()
++        assert not owner.has_pending and not owner.result_resources.pending
++        assert _cursor(case, owner) != before
++        assert _support_count(case) == 4
