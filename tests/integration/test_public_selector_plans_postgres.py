@@ -305,23 +305,38 @@ def test_native_discovery_request_body_uses_bounded_current_postgresql_plans(
                 f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {compiled}"
             ).scalar_one()
         assert payload[0]["Plan"]["Actual Rows"] <= 100, case.id
-        assert index_names(payload), case.id
+        indexes = index_names(payload)
+        assert indexes, case.id
+        if case.expected_indexes:
+            assert case.expected_indexes & indexes, (case.id, indexes, payload)
+        if case.expected_nodes:
+            assert case.expected_nodes & node_types(payload), (case.id, payload)
+        watched_relations = set()
         if ".provenance_all." in case.id:
-            assert {
-                "collection_provenance_index_memberships_pkey",
-                "ix_provenance_index_membership_row",
-            } & index_names(payload), case.id
-            # These selective claims match at most one member in a collection
-            # with thousands of artifacts. A posting lookup must not turn into
-            # a scan of that collection (or the entire member relation).
+            # Lexical candidates and exact prefix intervals now precede direct
+            # scope evaluation. Their selective posting probes must still not
+            # scan the collection's members or every profile section.
+            watched_relations = {
+                "collection_artifacts",
+                "collection_provenance_index_profiles",
+            }
+        elif ".factor." in case.id:
+            watched_relations = {
+                "collection_provenance_index_facts",
+                "collection_provenance_index_links",
+                "collection_provenance_index_members",
+                "collection_provenance_query_nodes",
+            }
+        elif ".spool." in case.id:
+            # A deep continuation seeks by the stored ordinal. It must not
+            # filter an increasing prefix of earlier collection/member hits.
+            watched_relations = {"collection_provenance_query_hits"}
+        if watched_relations:
             pending = [payload[0]["Plan"]]
             examined = 0
             while pending:
                 node = pending.pop()
-                if node.get("Relation Name") in {
-                    "collection_artifacts",
-                    "collection_provenance_index_profiles",
-                }:
+                if node.get("Relation Name") in watched_relations:
                     examined += (
                         node["Actual Rows"]
                         + node.get("Rows Removed by Filter", 0)

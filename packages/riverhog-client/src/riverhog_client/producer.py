@@ -584,6 +584,7 @@ class IncrementalCollectionProducer:
             raise RuntimeError("Riverhog upload session omitted its delivery context")
         self.delivery_context_id = delivery_context_id
         self.construction_identity_sha256 = session.get("construction_identity_sha256")
+        self.archive_generation = session.get("archive_generation")
         if str(session.get("state") or "") == "finalized":
             self._finalized = _finalized_receipt(session)
             self._closed = True

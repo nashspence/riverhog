@@ -7,10 +7,13 @@ import secrets
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self, cast
 from urllib.parse import quote
 
 import httpx
+
+if TYPE_CHECKING:
+    from riverhog_client.history_preparation_stream import HistoryPreparationStream
 from http_api_contracts import (
     CanonicalVisibleText,
     closed_literal_values,
@@ -1951,6 +1954,40 @@ class ApiClient(CollectionWorkflowMethods, _HttpApiClient):
         if provenance_structure_identity(content).object_id != object_id:
             raise InvalidState("history structure differs from its declared identity")
         return content
+
+    def require_collection_history_preparation(
+        self,
+        collection_id: CollectionId,
+        *,
+        archive_root_sha256: str,
+        artifact_id: ArtifactId,
+    ) -> str:
+        """Freshly admit one selected member and a currently readable exact source copy."""
+        response = self._request(
+            "require_collection_history_preparation",
+            "HEAD",
+            f"/v1/collections/{_collection_id(collection_id)}/provenance/preparation",
+            params={"artifact_id": str(ArtifactId(artifact_id))},
+            headers=_archive_root_headers(archive_root_sha256),
+        )
+        return _sha256_identity(
+            response.headers.get("X-Riverhog-History-Scope", ""), "history source scope"
+        )
+
+    def stream_collection_history_preparation(
+        self,
+        collection_id: CollectionId,
+        *,
+        archive_root_sha256: str,
+    ) -> HistoryPreparationStream:
+        """Return an unopened, explicitly receivable preparation response owner."""
+        from riverhog_client.history_preparation_stream import HistoryPreparationStream
+
+        return HistoryPreparationStream(
+            self,
+            f"/v1/collections/{_collection_id(collection_id)}/provenance/preparation",
+            _sha256_identity(archive_root_sha256, "archive root"),
+        )
 
     def get_collection_artifact_history_binding_proof(
         self, collection_id: CollectionId, artifact_id: ArtifactId, *, archive_root_sha256: str

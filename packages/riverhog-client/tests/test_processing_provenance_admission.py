@@ -215,6 +215,8 @@ def composed(monkeypatch):
     class Producer:
         collection_id = 7
         delivery_context_id = CONTEXT
+        construction_identity_sha256 = "c" * 64
+        archive_generation = "d" * 64
 
         def __init__(self, _api, **options):
             self.options = options

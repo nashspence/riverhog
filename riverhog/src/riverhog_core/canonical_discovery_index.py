@@ -9,27 +9,33 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from riverhog_canonical_json import canonical_json_bytes
-from riverhog_provenance import JournalSummary
 from riverhog_provenance_contracts import core_contract
-from sqlalchemy import Table, func, select
+from sqlalchemy import Table, func, or_, select
 from sqlalchemy.orm import Session
 from time_formats import utc_timestamp_now
 
-from riverhog_core.canonical_discovery_extraction import ascii_fold, literal_chunks
-from riverhog_core.canonical_discovery_rows import IndexedAssertion
+from riverhog_core.canonical_discovery_extraction import (
+    ascii_fold,
+    assertion_postings,
+    declared_profile_sections,
+    literal_chunks,
+)
+from riverhog_core.canonical_discovery_rows import IndexedAssertion, core_edges
 from riverhog_core.catalog_models import CollectionDeletionRecord, CollectionRecord
 from riverhog_core.catalog_provenance_index_models import (
     CollectionProvenanceIndexAssertionRecord,
     CollectionProvenanceIndexEdgeRecord,
     CollectionProvenanceIndexEntryRecord,
+    CollectionProvenanceIndexFactRecord,
     CollectionProvenanceIndexGenerationRecord,
+    CollectionProvenanceIndexLinkRecord,
     CollectionProvenanceIndexMemberRecord,
-    CollectionProvenanceIndexMembershipRecord,
     CollectionProvenanceIndexProfileRecord,
     CollectionProvenanceIndexSnapshotRecord,
     CollectionProvenanceIndexStateRecord,
@@ -38,7 +44,9 @@ from riverhog_core.catalog_provenance_index_models import (
 )
 
 _EXTRACTION_POLICY = {
-    "format": "riverhog-canonical-discovery-extraction/v1",
+    "format": "riverhog-canonical-discovery-extraction/v2",
+    "representation": "accepted-direct-history-facts/original-assertion-intervals",
+    "support_order": "journal/entry-sequence/assertion/scope",
     "text": "literal/exact-or-ascii-fold",
     "name_bytes": "escape-and-explicit-codec",
     "scope": "member/input-history/collection/recorded-history",
@@ -137,76 +145,31 @@ def _same_record(existing: Any, proposed: Any, fields: tuple[str, ...]) -> bool:
     return all(getattr(existing, field) == getattr(proposed, field) for field in fields)
 
 
-def stage_snapshot_header(session: Session, *, build_id: str, summary: JournalSummary) -> None:
-    """Commit one exact journal anchor before bounded entry and assertion pages."""
-
-    _require_pending(session, build_id)
-    anchor = summary.anchor
+def _stage_anchor(
+    session: Session, *, build_id: str, node_key: str, anchor: Mapping[str, Any]
+) -> None:
     proposed = CollectionProvenanceIndexSnapshotRecord(
         build_id=build_id,
-        journal_id=summary.journal_id,
-        prefix_sha256=summary.journal_sha256,
-        prefix_bytes=summary.journal_bytes,
+        journal_id=anchor["journal_id"],
+        prefix_sha256=anchor["prefix_sha256"],
+        prefix_bytes=int(anchor["prefix_bytes"]),
         through_entry_id=anchor["through"]["entry_id"],
         through_sequence=int(anchor["through"]["sequence"]),
         through_json_sha256=anchor["through"]["json_sha256"],
-        assertion_count=sum(
-            len(rows)
-            for frame in summary.frames
-            for rows in frame.document["body"].get("assertions", {}).values()
-        ),
+        node_key=node_key,
     )
-    key = (build_id, summary.journal_id, summary.journal_sha256)
-    existing = session.get(CollectionProvenanceIndexSnapshotRecord, key)
+    existing = session.get(
+        CollectionProvenanceIndexSnapshotRecord,
+        (build_id, proposed.journal_id, proposed.prefix_sha256),
+    )
     if existing is None:
         session.add(proposed)
     elif not _same_record(
         existing,
         proposed,
-        (
-            "prefix_bytes",
-            "through_entry_id",
-            "through_sequence",
-            "through_json_sha256",
-            "assertion_count",
-        ),
+        ("prefix_bytes", "through_entry_id", "through_sequence", "through_json_sha256", "node_key"),
     ):
-        raise StaleIndexBuild("journal snapshot differs from staged header")
-
-
-def stage_entry_page(
-    session: Session, *, build_id: str, summary: JournalSummary, start: int, limit: int = 128
-) -> int:
-    """Stage a bounded exact entry range; return the next sequence."""
-
-    _require_pending(session, build_id)
-    if type(start) is not int or type(limit) is not int or start < 0 or not 1 <= limit <= 128:
-        raise ValueError("discovery entry page bounds are invalid")
-    key = (build_id, summary.journal_id, summary.journal_sha256)
-    if session.get(CollectionProvenanceIndexSnapshotRecord, key) is None:
-        raise StaleIndexBuild("journal snapshot header is absent")
-    end = min(start + limit, len(summary.frames))
-    for sequence in range(start, end):
-        frame = summary.frames[sequence]
-        document = frame.document
-        proposed_entry = CollectionProvenanceIndexEntryRecord(
-            build_id=build_id,
-            journal_id=summary.journal_id,
-            prefix_sha256=summary.journal_sha256,
-            sequence=sequence,
-            entry_id=document["id"],
-            json_sha256=frame.sha256,
-            entry_kind=document["entry_kind"],
-        )
-        entry_key = (*key, sequence)
-        existing_entry = session.get(CollectionProvenanceIndexEntryRecord, entry_key)
-        if existing_entry is None:
-            session.add(proposed_entry)
-        elif not _same_record(
-            existing_entry, proposed_entry, ("entry_id", "json_sha256", "entry_kind")
-        ):
-            raise StaleIndexBuild("journal entry differs from staged header")
-    return end
+        raise StaleIndexBuild("exact selected prefix changed during discovery staging")
 
 
 def _scalar_type(value: object) -> str:
@@ -222,7 +185,11 @@ def _scalar_type(value: object) -> str:
 
 
 def stage_assertion_page(
-    session: Session, *, build_id: str, rows: Sequence[IndexedAssertion]
+    session: Session,
+    *,
+    build_id: str,
+    rows: Sequence[IndexedAssertion],
+    retired: Mapping[str, int | None],
 ) -> None:
     """Stage <=32 complete rows; a retry cannot alter existing exact support."""
 
@@ -239,7 +206,7 @@ def stage_assertion_page(
             raise IndexResourceLimit("assertion exceeds scalar posting budget")
         entry = session.get(
             CollectionProvenanceIndexEntryRecord,
-            (build_id, row.journal_id, row.prefix_sha256, row.entry_sequence),
+            (build_id, row.journal_id, row.entry_sequence),
         )
         if entry is None or (entry.entry_id, entry.json_sha256) != (
             row.entry_id,
@@ -251,11 +218,11 @@ def stage_assertion_page(
             if not _same_record(
                 existing,
                 row,
-                ("assertion_id", "referent_id", "kind", "assertion_state", "canonical_json"),
-            ) or (existing.journal_id, existing.prefix_sha256, existing.sequence) != (
+                ("assertion_id", "referent_id", "kind", "canonical_json"),
+            ) or (existing.journal_id, existing.sequence, existing.retired_sequence) != (
                 row.journal_id,
-                row.prefix_sha256,
                 row.entry_sequence,
+                retired[row.row_key],
             ):
                 raise StaleIndexBuild("assertion row changed during retry")
             continue
@@ -265,13 +232,12 @@ def stage_assertion_page(
                 build_id=build_id,
                 row_key=row.row_key,
                 journal_id=row.journal_id,
-                prefix_sha256=row.prefix_sha256,
                 sequence=row.entry_sequence,
                 entry_id=row.entry_id,
                 assertion_id=row.assertion_id,
                 referent_id=row.referent_id,
                 kind=row.kind,
-                assertion_state=row.assertion_state,
+                retired_sequence=retired[row.row_key],
                 assertion_sha256=_sha256(row.canonical_json),
                 canonical_json=row.canonical_json,
             )
@@ -348,7 +314,7 @@ def stage_assertion_page(
     session.flush()
 
 
-def stage_member(
+def stage_compact_member(
     session: Session,
     *,
     build_id: str,
@@ -358,15 +324,12 @@ def stage_member(
     journal_id: str,
     prefix_sha256: str,
     delivery_association_id: str,
+    history_node: str,
+    selected_state: Mapping[str, Any],
+    delivery_context_id: str,
 ) -> None:
-    """Bind a member to its exact already staged primary snapshot."""
-
+    """Keep only a member's direct exact selections; build_id qualifies its root."""
     _require_pending(session, build_id)
-    if (
-        session.get(CollectionProvenanceIndexSnapshotRecord, (build_id, journal_id, prefix_sha256))
-        is None
-    ):
-        raise StaleIndexBuild("member primary snapshot is not staged")
     proposed = CollectionProvenanceIndexMemberRecord(
         build_id=build_id,
         artifact_id=artifact_id,
@@ -375,6 +338,9 @@ def stage_member(
         journal_id=journal_id,
         prefix_sha256=prefix_sha256,
         delivery_association_id=delivery_association_id,
+        history_node=history_node,
+        selected_state_json=canonical_json_bytes(dict(selected_state)),
+        delivery_context_id=delivery_context_id,
     )
     existing = session.get(CollectionProvenanceIndexMemberRecord, (build_id, artifact_id))
     if existing is None:
@@ -382,41 +348,123 @@ def stage_member(
     elif not _same_record(
         existing,
         proposed,
-        ("bytes", "sha256", "journal_id", "prefix_sha256", "delivery_association_id"),
+        (
+            "bytes",
+            "sha256",
+            "journal_id",
+            "prefix_sha256",
+            "delivery_association_id",
+            "history_node",
+            "selected_state_json",
+            "delivery_context_id",
+        ),
     ):
-        raise StaleIndexBuild("member differs from staged exact binding")
+        raise StaleIndexBuild("member's exact selected history changed")
 
 
-def stage_membership_page(
-    session: Session,
-    *,
-    build_id: str,
-    rows: Sequence[tuple[str, str, str]],
-) -> None:
-    """Stage bounded (artifact, exact assertion row, relevance scope) links."""
+def source_assertion_key(journal_id: str, assertion_id: str) -> str:
+    return _sha256(canonical_json_bytes({"journal_id": journal_id, "assertion_id": assertion_id}))
 
+
+def authority_key(authority: Mapping[str, Any]) -> str:
+    return _sha256(canonical_json_bytes(dict(authority)))
+
+
+def stage_history_fact_page(session: Session, *, build_id: str, facts: Sequence[Any]) -> int:
+    """Install bounded pages from the shared accepted Native history program.
+
+    The fact payload is retained in full. Derived selector columns and lexical
+    postings are deterministic acceleration; they do not establish authority.
+    No member-to-assertion or transitive reach relation is admitted here.
+    """
     _require_pending(session, build_id)
-    if not 1 <= len(rows) <= 1024 or len(set(rows)) != len(rows):
-        raise ValueError("discovery membership page is empty, repeated or too large")
-    for artifact_id, row_key, scope in rows:
-        if scope not in {"member", "input-history", "collection", "recorded-history"}:
-            raise ValueError("discovery relevance scope is invalid")
-        if session.get(CollectionProvenanceIndexMemberRecord, (build_id, artifact_id)) is None:
-            raise StaleIndexBuild("membership has no exact staged member")
-        if session.get(CollectionProvenanceIndexAssertionRecord, (build_id, row_key)) is None:
-            raise StaleIndexBuild("membership has no exact staged assertion")
-        if (
-            session.get(
-                CollectionProvenanceIndexMembershipRecord,
-                (build_id, artifact_id, row_key, scope),
+    if not 1 <= len(facts) <= 128:
+        raise ValueError("discovery fact pages require 1 to 128 rows")
+    admitted = 0
+    for fact in facts:
+        kind, key, value = fact.kind, fact.key, dict(fact.payload)
+        encoded = canonical_json_bytes(value)
+        admitted += len(encoded)
+        if admitted > 16 * 1024 * 1024:
+            raise IndexResourceLimit("discovery fact page exceeds admitted output bytes")
+        existing = session.get(CollectionProvenanceIndexFactRecord, (build_id, kind, key))
+        if existing is not None:
+            if existing.payload != encoded:
+                raise StaleIndexBuild("accepted direct fact differs during retry")
+            continue
+        owner = (
+            authority_key(value["authority"])
+            if kind == "record"
+            else authority_key(value["imported"])
+            if kind == "import"
+            else None
+        )
+        session.add(
+            CollectionProvenanceIndexFactRecord(
+                build_id=build_id,
+                kind=kind,
+                fact_key=key,
+                payload=encoded,
+                owner_key=owner,
             )
-            is None
-        ):
+        )
+        if kind == "prefix":
+            _stage_anchor(session, build_id=build_id, node_key=key, anchor=value["anchor"])
+        elif kind == "entry":
+            anchor = value["anchor"]
+            through = anchor["through"]
             session.add(
-                CollectionProvenanceIndexMembershipRecord(
-                    build_id=build_id, artifact_id=artifact_id, row_key=row_key, scope=scope
+                CollectionProvenanceIndexEntryRecord(
+                    build_id=build_id,
+                    journal_id=value["journal_id"],
+                    sequence=int(through["sequence"]),
+                    entry_id=through["entry_id"],
+                    json_sha256=through["json_sha256"],
+                    entry_kind=value["kind"],
+                    prefix_sha256=anchor["prefix_sha256"],
+                    prefix_bytes=int(anchor["prefix_bytes"]),
                 )
             )
+        elif kind == "assertion":
+            raw, entry = value["row"], value["entry"]
+            journal = value["journal_id"]
+            row_key = source_assertion_key(journal, raw["assertion_id"])
+            row = IndexedAssertion(
+                row_key=row_key,
+                journal_id=journal,
+                prefix_sha256="",
+                entry_id=entry["entry_id"],
+                entry_sequence=int(value["born"]),
+                entry_sha256=entry["json_sha256"],
+                assertion_id=raw["assertion_id"],
+                referent_id=raw["id"],
+                kind=raw["type"],
+                assertion_state="effective",
+                canonical_json=canonical_json_bytes(raw),
+                postings=tuple(assertion_postings(raw)),
+                profiles=tuple(declared_profile_sections(raw)),
+                edges=core_edges(raw),
+            )
+            session.flush()
+            stage_assertion_page(
+                session,
+                build_id=build_id,
+                rows=(row,),
+                retired={row_key: int(value["retired"]) if value["retired"] is not None else None},
+            )
+        elif kind == "edge":
+            link = (build_id, value["source"], value["target"], value["role"])
+            if session.get(CollectionProvenanceIndexLinkRecord, link) is None:
+                session.add(
+                    CollectionProvenanceIndexLinkRecord(
+                        build_id=build_id,
+                        source=value["source"],
+                        target=value["target"],
+                        role=value["role"],
+                    )
+                )
+        session.flush()
+    return int(facts[-1].ordinal)
 
 
 _DATASET_TABLES = (
@@ -428,14 +476,15 @@ _DATASET_TABLES = (
     CollectionProvenanceIndexTextChunkRecord,
     CollectionProvenanceIndexEdgeRecord,
     CollectionProvenanceIndexMemberRecord,
-    CollectionProvenanceIndexMembershipRecord,
+    CollectionProvenanceIndexFactRecord,
+    CollectionProvenanceIndexLinkRecord,
 )
 
 
 def _dataset_sha256(session: Session, build_id: str) -> str:
     """Commit logical rows in deterministic order without materializing the dataset."""
 
-    digest = hashlib.sha256(b"riverhog-canonical-discovery-dataset/v1\n")
+    digest = hashlib.sha256(b"riverhog-canonical-discovery-dataset/v2\n")
     for model in _DATASET_TABLES:
         table = cast(Table, model.__table__)
         columns = [column for column in table.columns if column.name != "build_id"]
@@ -467,62 +516,134 @@ def complete_index_build(
     session: Session,
     *,
     build_id: str,
-    expected_snapshots: int,
+    expected_facts: int,
     expected_members: int,
-    expected_memberships: int,
 ) -> str:
-    """Seal only a fully staged dataset; return its content generation identity."""
-
+    """Seal the complete direct program and all exact member selections."""
     build = _require_pending(session, build_id)
-    counts = []
-    for model in (
-        CollectionProvenanceIndexSnapshotRecord,
-        CollectionProvenanceIndexMemberRecord,
-        CollectionProvenanceIndexMembershipRecord,
-    ):
-        counts.append(
-            session.scalar(
-                select(func.count()).select_from(model).where(model.build_id == build_id)
-            )
+    session.flush()
+    facts = int(
+        session.scalar(
+            select(func.count())
+            .select_from(CollectionProvenanceIndexFactRecord)
+            .where(CollectionProvenanceIndexFactRecord.build_id == build_id)
         )
-    if counts != [expected_snapshots, expected_members, expected_memberships]:
-        raise StaleIndexBuild("discovery generation is incomplete")
-    snapshots = session.execute(
-        select(
-            CollectionProvenanceIndexSnapshotRecord.journal_id,
-            CollectionProvenanceIndexSnapshotRecord.prefix_sha256,
-            CollectionProvenanceIndexSnapshotRecord.through_sequence,
-            CollectionProvenanceIndexSnapshotRecord.assertion_count,
-        )
-        .where(CollectionProvenanceIndexSnapshotRecord.build_id == build_id)
-        .execution_options(yield_per=128)
+        or 0
     )
-    for journal_id, prefix_sha256, through_sequence, assertion_count in snapshots:
-        entry_count = session.scalar(
+    members = int(
+        session.scalar(
+            select(func.count())
+            .select_from(CollectionProvenanceIndexMemberRecord)
+            .where(CollectionProvenanceIndexMemberRecord.build_id == build_id)
+        )
+        or 0
+    )
+    if (facts, members) != (expected_facts, expected_members):
+        raise StaleIndexBuild("discovery direct generation is incomplete")
+    for payload in session.scalars(
+        select(CollectionProvenanceIndexFactRecord.payload)
+        .where(
+            CollectionProvenanceIndexFactRecord.build_id == build_id,
+            CollectionProvenanceIndexFactRecord.kind == "journal",
+        )
+        .execution_options(yield_per=32)
+    ):
+        coverage = json.loads(payload)
+        anchor = coverage["anchor"]
+        journal = anchor["journal_id"]
+        count = session.scalar(
             select(func.count())
             .select_from(CollectionProvenanceIndexEntryRecord)
             .where(
                 CollectionProvenanceIndexEntryRecord.build_id == build_id,
-                CollectionProvenanceIndexEntryRecord.journal_id == journal_id,
-                CollectionProvenanceIndexEntryRecord.prefix_sha256 == prefix_sha256,
+                CollectionProvenanceIndexEntryRecord.journal_id == journal,
             )
         )
-        assertion_count_actual = session.scalar(
+        end = session.get(
+            CollectionProvenanceIndexEntryRecord,
+            (build_id, journal, int(anchor["through"]["sequence"])),
+        )
+        if (
+            count != int(anchor["through"]["sequence"]) + 1
+            or end is None
+            or (end.entry_id, end.json_sha256, end.prefix_sha256, end.prefix_bytes)
+            != (
+                anchor["through"]["entry_id"],
+                anchor["through"]["json_sha256"],
+                anchor["prefix_sha256"],
+                int(anchor["prefix_bytes"]),
+            )
+        ):
+            raise StaleIndexBuild("original source entries are incomplete")
+        assertion_count = session.scalar(
             select(func.count())
             .select_from(CollectionProvenanceIndexAssertionRecord)
             .where(
                 CollectionProvenanceIndexAssertionRecord.build_id == build_id,
-                CollectionProvenanceIndexAssertionRecord.journal_id == journal_id,
-                CollectionProvenanceIndexAssertionRecord.prefix_sha256 == prefix_sha256,
+                CollectionProvenanceIndexAssertionRecord.journal_id == journal,
             )
         )
-        if (entry_count, assertion_count_actual) != (through_sequence + 1, assertion_count):
-            raise StaleIndexBuild("discovery snapshot entries or assertions are incomplete")
+        if count != coverage["entry_count"] or assertion_count != coverage["assertion_count"]:
+            raise StaleIndexBuild("original source fact coverage is incomplete")
+    for member in session.scalars(
+        select(CollectionProvenanceIndexMemberRecord)
+        .where(
+            CollectionProvenanceIndexMemberRecord.build_id == build_id,
+        )
+        .execution_options(yield_per=32)
+    ):
+        history = session.get(
+            CollectionProvenanceIndexFactRecord, (build_id, "history", member.history_node)
+        )
+        prefix = session.get(
+            CollectionProvenanceIndexSnapshotRecord,
+            (build_id, member.journal_id, member.prefix_sha256),
+        )
+        if history is None or prefix is None:
+            raise StaleIndexBuild("member's direct history or primary selection is absent")
+        selected = json.loads(history.payload)
+        if canonical_json_bytes(selected["selected_state"]) != member.selected_state_json:
+            raise StaleIndexBuild("member State differs from accepted history selection")
+        identity, primary = selected["binding"], selected["descriptor"]["primary"]
+        if (
+            identity["artifact_id"],
+            int(identity["bytes"]),
+            identity["sha256"],
+            primary["journal"]["journal_id"],
+            primary["journal"]["prefix_sha256"],
+            primary["delivery_association_id"],
+        ) != (
+            member.artifact_id,
+            member.bytes,
+            member.sha256,
+            member.journal_id,
+            member.prefix_sha256,
+            member.delivery_association_id,
+        ):
+            raise StaleIndexBuild("member identity differs from accepted exact history")
+        association = session.scalar(
+            select(CollectionProvenanceIndexAssertionRecord.canonical_json).where(
+                CollectionProvenanceIndexAssertionRecord.build_id == build_id,
+                CollectionProvenanceIndexAssertionRecord.journal_id == member.journal_id,
+                CollectionProvenanceIndexAssertionRecord.referent_id
+                == member.delivery_association_id,
+                CollectionProvenanceIndexAssertionRecord.sequence <= prefix.through_sequence,
+                or_(
+                    CollectionProvenanceIndexAssertionRecord.retired_sequence.is_(None),
+                    CollectionProvenanceIndexAssertionRecord.retired_sequence
+                    > prefix.through_sequence,
+                ),
+            )
+        )
+        if association is None or json.loads(association).get("delivery_context_id") != (
+            member.delivery_context_id
+        ):
+            raise StaleIndexBuild("member delivery context differs from its published root")
     dataset_sha256 = _dataset_sha256(session, build_id)
     generation_id = _sha256(
         canonical_json_bytes(
             {
-                "format": "riverhog-canonical-discovery-generation/v1",
+                "format": "riverhog-canonical-discovery-generation/v2",
                 "archive_root_sha256": build.archive_root_sha256,
                 "provenance_identity": build.provenance_identity,
                 "core_contract_sha256": build.core_contract_sha256,
@@ -572,9 +693,8 @@ __all__ = [
     "begin_index_build",
     "complete_index_build",
     "publish_index_build",
-    "stage_assertion_page",
-    "stage_entry_page",
-    "stage_member",
-    "stage_membership_page",
-    "stage_snapshot_header",
+    "stage_compact_member",
+    "stage_history_fact_page",
+    "source_assertion_key",
+    "authority_key",
 ]

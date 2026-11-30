@@ -537,47 +537,296 @@ CREATE INDEX ix_collection_processing_claims_owner_work_id ON collection_process
 
 CREATE INDEX ix_collection_processing_claims_work ON collection_processing_claims (work_id, consumer_app);
 
+CREATE TABLE collection_provenance_queries (
+	query_id VARCHAR(36) NOT NULL, 
+	query_identity VARCHAR(64) NOT NULL, 
+	read_identity VARCHAR(64) NOT NULL, 
+	complete BOOLEAN NOT NULL, 
+	created_at BIGINT NOT NULL, 
+	expires_at BIGINT NOT NULL, 
+	max_token_expiry BIGINT, 
+	result_count BIGINT NOT NULL, 
+	result_sha256 VARCHAR(64), 
+	retiring BOOLEAN NOT NULL, 
+	work_json BYTEA, 
+	PRIMARY KEY (query_id), 
+	CONSTRAINT ck_collection_provenance_queries_query_identity_hex CHECK (length(query_identity) = 64 AND lower(query_identity) = query_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(query_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_queries_read_identity_hex CHECK (length(read_identity) = 64 AND lower(read_identity) = read_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(read_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_queries_result_sha256_hex CHECK (result_sha256 IS NULL OR length(result_sha256) = 64 AND lower(result_sha256) = result_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(result_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_query_expiry ON collection_provenance_queries (expires_at, query_id);
+
 CREATE TABLE collection_provenance_index_generations (
-	build_id VARCHAR(36) NOT NULL,
-	collection_id BIGINT NOT NULL,
-	archive_generation VARCHAR(64) NOT NULL,
-	archive_root_sha256 VARCHAR(64) NOT NULL,
-	provenance_identity VARCHAR(64) NOT NULL,
-	core_contract_sha256 VARCHAR(64) NOT NULL,
-	extraction_contract_sha256 VARCHAR(64) NOT NULL,
-	dataset_sha256 VARCHAR(64),
-	generation_id VARCHAR(64),
-	complete BOOLEAN NOT NULL,
-	expected_epoch BIGINT NOT NULL,
-	created_at VARCHAR NOT NULL,
-	completed_at VARCHAR,
-	PRIMARY KEY (build_id),
-	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_generation_epoch CHECK (expected_epoch >= 1),
-	CONSTRAINT ck_provenance_index_generation_complete CHECK (complete = false OR dataset_sha256 IS NOT NULL AND generation_id IS NOT NULL),
-	CONSTRAINT ck_sha256_a31549d68f2cf907 CHECK (length(archive_generation) = 64 AND lower(archive_generation) = archive_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_38d95a1c5333b85a CHECK (length(archive_root_sha256) = 64 AND lower(archive_root_sha256) = archive_root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_2186884c8f926f01 CHECK (length(provenance_identity) = 64 AND lower(provenance_identity) = provenance_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(provenance_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_28b6df56427a7530 CHECK (length(core_contract_sha256) = 64 AND lower(core_contract_sha256) = core_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(core_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_9057b9dbd8d2d5aa CHECK (length(extraction_contract_sha256) = 64 AND lower(extraction_contract_sha256) = extraction_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(extraction_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_05a8fa01de862d85 CHECK (dataset_sha256 IS NULL OR length(dataset_sha256) = 64 AND lower(dataset_sha256) = dataset_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dataset_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	build_id VARCHAR(36) NOT NULL, 
+	collection_id BIGINT NOT NULL, 
+	archive_generation VARCHAR(64) NOT NULL, 
+	archive_root_sha256 VARCHAR(64) NOT NULL, 
+	provenance_identity VARCHAR(64) NOT NULL, 
+	core_contract_sha256 VARCHAR(64) NOT NULL, 
+	extraction_contract_sha256 VARCHAR(64) NOT NULL, 
+	dataset_sha256 VARCHAR(64), 
+	generation_id VARCHAR(64), 
+	complete BOOLEAN NOT NULL, 
+	expected_epoch BIGINT NOT NULL, 
+	created_at VARCHAR NOT NULL, 
+	completed_at VARCHAR, 
+	PRIMARY KEY (build_id), 
+	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_generation_epoch CHECK (expected_epoch >= 1), 
+	CONSTRAINT ck_provenance_index_generation_complete CHECK (complete = false OR dataset_sha256 IS NOT NULL AND generation_id IS NOT NULL), 
+	CONSTRAINT ck_sha256_a31549d68f2cf907 CHECK (length(archive_generation) = 64 AND lower(archive_generation) = archive_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_38d95a1c5333b85a CHECK (length(archive_root_sha256) = 64 AND lower(archive_root_sha256) = archive_root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_2186884c8f926f01 CHECK (length(provenance_identity) = 64 AND lower(provenance_identity) = provenance_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(provenance_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_28b6df56427a7530 CHECK (length(core_contract_sha256) = 64 AND lower(core_contract_sha256) = core_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(core_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_9057b9dbd8d2d5aa CHECK (length(extraction_contract_sha256) = 64 AND lower(extraction_contract_sha256) = extraction_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(extraction_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_05a8fa01de862d85 CHECK (dataset_sha256 IS NULL OR length(dataset_sha256) = 64 AND lower(dataset_sha256) = dataset_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dataset_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
 	CONSTRAINT ck_collection_provenance_index_generations_generation_id_hex CHECK (generation_id IS NULL OR length(generation_id) = 64 AND lower(generation_id) = generation_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(generation_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 );
 
 CREATE INDEX ix_provenance_index_generations_collection ON collection_provenance_index_generations (collection_id, complete);
 
+CREATE INDEX ix_provenance_index_generations_retirement ON collection_provenance_index_generations (collection_id, build_id);
+
 CREATE TABLE collection_provenance_index_state (
-	collection_id BIGINT NOT NULL,
-	epoch BIGINT NOT NULL,
-	active_build_id VARCHAR(36),
-	pending_build_id VARCHAR(36),
-	phase VARCHAR NOT NULL,
-	failure TEXT,
-	PRIMARY KEY (collection_id),
-	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_state_epoch CHECK (epoch >= 1),
+	collection_id BIGINT NOT NULL, 
+	epoch BIGINT NOT NULL, 
+	active_build_id VARCHAR(36), 
+	pending_build_id VARCHAR(36), 
+	phase VARCHAR NOT NULL, 
+	failure TEXT, 
+	PRIMARY KEY (collection_id), 
+	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_state_epoch CHECK (epoch >= 1), 
 	CONSTRAINT ck_provenance_index_state_phase CHECK (phase IN ('indexing','ready','failed'))
 );
+
+CREATE TABLE collection_provenance_query_hits (
+	query_id VARCHAR(36) NOT NULL, 
+	collection_id BIGINT NOT NULL, 
+	artifact_id VARCHAR(64) NOT NULL, 
+	ordinal BIGINT NOT NULL, 
+	payload BYTEA NOT NULL, 
+	PRIMARY KEY (query_id, collection_id, artifact_id), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_query_hit_ordinal CHECK (ordinal >= 0), 
+	CONSTRAINT ck_collection_provenance_query_hits_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE UNIQUE INDEX ix_provenance_query_hit_ordinal ON collection_provenance_query_hits (query_id, ordinal);
+
+CREATE TABLE collection_provenance_query_links (
+	query_id VARCHAR(36) NOT NULL, 
+	build_id VARCHAR(36) NOT NULL, 
+	lane VARCHAR(80) NOT NULL, 
+	source VARCHAR(160) NOT NULL, 
+	target VARCHAR(160) NOT NULL, 
+	PRIMARY KEY (query_id, build_id, lane, source, target), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_provenance_query_link_reverse ON collection_provenance_query_links (query_id, build_id, lane, target, source);
+
+CREATE TABLE collection_provenance_query_nodes (
+	query_id VARCHAR(36) NOT NULL, 
+	build_id VARCHAR(36) NOT NULL, 
+	lane VARCHAR(80) NOT NULL, 
+	node_key VARCHAR(160) NOT NULL, 
+	payload BYTEA NOT NULL, 
+	done BOOLEAN NOT NULL, 
+	rank_journal VARCHAR(45) NOT NULL, 
+	rank_sequence BIGINT NOT NULL, 
+	rank_assertion VARCHAR(45) NOT NULL, 
+	rank_scope VARCHAR(24) NOT NULL, 
+	PRIMARY KEY (query_id, build_id, lane, node_key), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_provenance_query_pending ON collection_provenance_query_nodes (query_id, build_id, lane, done, rank_journal, rank_sequence, rank_assertion, rank_scope, node_key);
+
+CREATE TABLE collection_provenance_index_entries (
+	build_id VARCHAR(36) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	sequence BIGINT NOT NULL, 
+	entry_id VARCHAR(45) NOT NULL, 
+	json_sha256 VARCHAR(64) NOT NULL, 
+	entry_kind VARCHAR NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	prefix_bytes BIGINT NOT NULL, 
+	PRIMARY KEY (build_id, journal_id, sequence), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_entry_sequence CHECK (sequence >= 0), 
+	CONSTRAINT ck_collection_provenance_index_entries_json_sha256_hex CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_entries_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_entries_identity ON collection_provenance_index_entries (build_id, entry_id);
+
+CREATE TABLE collection_provenance_index_facts (
+	build_id VARCHAR(36) NOT NULL, 
+	kind VARCHAR(32) NOT NULL, 
+	fact_key VARCHAR(160) NOT NULL, 
+	payload BYTEA NOT NULL, 
+	owner_key VARCHAR(64), 
+	PRIMARY KEY (build_id, kind, fact_key), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_facts_owner_key_hex CHECK (owner_key IS NULL OR length(owner_key) = 64 AND lower(owner_key) = owner_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(owner_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_fact_owner ON collection_provenance_index_facts (build_id, kind, owner_key, fact_key);
+
+CREATE TABLE collection_provenance_index_links (
+	build_id VARCHAR(36) NOT NULL, 
+	source VARCHAR(160) NOT NULL, 
+	target VARCHAR(160) NOT NULL, 
+	role VARCHAR(32) NOT NULL, 
+	PRIMARY KEY (build_id, source, target, role), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_provenance_index_link_reverse ON collection_provenance_index_links (build_id, target, role, source);
+
+CREATE TABLE collection_provenance_index_members (
+	build_id VARCHAR(36) NOT NULL, 
+	artifact_id VARCHAR(64) NOT NULL, 
+	bytes BIGINT NOT NULL, 
+	sha256 VARCHAR(64) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	delivery_association_id VARCHAR(45) NOT NULL, 
+	history_node VARCHAR(80) NOT NULL, 
+	selected_state_json BYTEA NOT NULL, 
+	delivery_context_id VARCHAR(45) NOT NULL, 
+	PRIMARY KEY (build_id, artifact_id), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_member_bytes CHECK (bytes >= 0), 
+	CONSTRAINT ck_collection_provenance_index_members_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_members_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_members_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_member_digest ON collection_provenance_index_members (build_id, sha256);
+
+CREATE INDEX ix_provenance_index_member_history ON collection_provenance_index_members (build_id, history_node, artifact_id);
+
+CREATE TABLE collection_provenance_index_snapshots (
+	build_id VARCHAR(36) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	prefix_bytes BIGINT NOT NULL, 
+	through_entry_id VARCHAR(45) NOT NULL, 
+	through_sequence BIGINT NOT NULL, 
+	through_json_sha256 VARCHAR(64) NOT NULL, 
+	node_key VARCHAR(160) NOT NULL, 
+	PRIMARY KEY (build_id, journal_id, prefix_sha256), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_snapshot_bytes CHECK (prefix_bytes > 0), 
+	CONSTRAINT ck_collection_provenance_index_snapshots_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_773ccd413216bc02 CHECK (length(through_json_sha256) = 64 AND lower(through_json_sha256) = through_json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(through_json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_snapshot_node ON collection_provenance_index_snapshots (build_id, node_key);
+
+CREATE INDEX ix_provenance_index_snapshots_journal ON collection_provenance_index_snapshots (journal_id, prefix_sha256);
+
+CREATE TABLE collection_provenance_index_assertions (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	sequence BIGINT NOT NULL, 
+	retired_sequence BIGINT, 
+	entry_id VARCHAR(45) NOT NULL, 
+	assertion_id VARCHAR(45) NOT NULL, 
+	referent_id VARCHAR(45) NOT NULL, 
+	kind VARCHAR(160) NOT NULL, 
+	assertion_sha256 VARCHAR(64) NOT NULL, 
+	canonical_json BYTEA NOT NULL, 
+	PRIMARY KEY (build_id, row_key), 
+	FOREIGN KEY(build_id, journal_id, sequence) REFERENCES collection_provenance_index_entries (build_id, journal_id, sequence) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_assertion_retirement CHECK (retired_sequence IS NULL OR retired_sequence >= sequence), 
+	CONSTRAINT ck_collection_provenance_index_assertions_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_a8279d5d6a0dd0a0 CHECK (length(assertion_sha256) = 64 AND lower(assertion_sha256) = assertion_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(assertion_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_assertion_identity ON collection_provenance_index_assertions (build_id, journal_id, assertion_id);
+
+CREATE INDEX ix_provenance_index_assertion_kind ON collection_provenance_index_assertions (build_id, journal_id, kind, row_key);
+
+CREATE INDEX ix_provenance_index_assertion_referent ON collection_provenance_index_assertions (build_id, journal_id, referent_id, sequence);
+
+CREATE TABLE collection_provenance_index_edges (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	ordinal INTEGER NOT NULL, 
+	role VARCHAR(80) NOT NULL, 
+	target_id VARCHAR(45) NOT NULL, 
+	target_type VARCHAR(80) NOT NULL, 
+	target_scope VARCHAR(16) NOT NULL, 
+	exact_foreign_reference_json BYTEA, 
+	PRIMARY KEY (build_id, row_key, ordinal), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_edges_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_edge_target ON collection_provenance_index_edges (build_id, target_id, role);
+
+CREATE TABLE collection_provenance_index_profiles (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	pointer VARCHAR(4096) NOT NULL, 
+	contract_id VARCHAR(1024) NOT NULL, 
+	contract_sha256 VARCHAR(64) NOT NULL, 
+	schema_id VARCHAR(1024) NOT NULL, 
+	PRIMARY KEY (build_id, row_key, pointer), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_profiles_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_profiles_contract_sha256_hex CHECK (length(contract_sha256) = 64 AND lower(contract_sha256) = contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_profile_pin ON collection_provenance_index_profiles (build_id, contract_sha256, schema_id, row_key);
+
+CREATE TABLE collection_provenance_index_values (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	ordinal INTEGER NOT NULL, 
+	pointer VARCHAR(4096) NOT NULL, 
+	representation VARCHAR(32) NOT NULL, 
+	scalar_type VARCHAR(16) NOT NULL, 
+	source_value_sha256 VARCHAR(64) NOT NULL, 
+	exact_json BYTEA NOT NULL, 
+	text_value TEXT, 
+	folded_text TEXT, 
+	PRIMARY KEY (build_id, row_key, ordinal), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_value_ordinal CHECK (ordinal >= 0), 
+	CONSTRAINT ck_provenance_index_value_representation CHECK (representation IN ('json-scalar','declared-text','byte-escape','exact-bytes')), 
+	CONSTRAINT ck_provenance_index_value_type CHECK (scalar_type IN ('string','integer','boolean','null')), 
+	CONSTRAINT ck_collection_provenance_index_values_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_779c8bf1303b33c1 CHECK (length(source_value_sha256) = 64 AND lower(source_value_sha256) = source_value_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_value_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_value_pointer ON collection_provenance_index_values (build_id, pointer, representation);
+
+CREATE INDEX ix_provenance_index_value_type ON collection_provenance_index_values (build_id, scalar_type, source_value_sha256);
+
+CREATE TABLE collection_provenance_index_text_chunks (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	value_ordinal INTEGER NOT NULL, 
+	chunk_ordinal INTEGER NOT NULL, 
+	codepoint_offset BIGINT NOT NULL, 
+	text_chunk TEXT NOT NULL, 
+	folded_chunk TEXT NOT NULL, 
+	PRIMARY KEY (build_id, row_key, value_ordinal, chunk_ordinal), 
+	FOREIGN KEY(build_id, row_key, value_ordinal) REFERENCES collection_provenance_index_values (build_id, row_key, ordinal) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_text_ordinal CHECK (chunk_ordinal >= 0), 
+	CONSTRAINT ck_provenance_index_text_offset CHECK (codepoint_offset >= 0), 
+	CONSTRAINT ck_collection_provenance_index_text_chunks_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
+CREATE INDEX ix_provenance_index_folded_trgm ON collection_provenance_index_text_chunks USING gin (folded_chunk gin_trgm_ops);
+
+CREATE INDEX ix_provenance_index_text_trgm ON collection_provenance_index_text_chunks USING gin (text_chunk gin_trgm_ops);
 
 CREATE TABLE collection_provenance_journals (
 	collection_id BIGINT NOT NULL,
@@ -1481,43 +1730,6 @@ CREATE TABLE collection_provenance_external_state_references (
 
 CREATE INDEX ix_collection_provenance_external_state_references_target ON collection_provenance_external_state_references (collection_id, to_journal_id);
 
-CREATE TABLE collection_provenance_index_members (
-	build_id VARCHAR(36) NOT NULL,
-	artifact_id VARCHAR(64) NOT NULL,
-	bytes BIGINT NOT NULL,
-	sha256 VARCHAR(64) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	delivery_association_id VARCHAR(45) NOT NULL,
-	PRIMARY KEY (build_id, artifact_id),
-	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_member_bytes CHECK (bytes >= 0),
-	CONSTRAINT ck_collection_provenance_index_members_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_members_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_members_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
-
-CREATE INDEX ix_provenance_index_member_digest ON collection_provenance_index_members (build_id, sha256);
-
-CREATE TABLE collection_provenance_index_snapshots (
-	build_id VARCHAR(36) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	prefix_bytes BIGINT NOT NULL,
-	through_entry_id VARCHAR(45) NOT NULL,
-	through_sequence BIGINT NOT NULL,
-	through_json_sha256 VARCHAR(64) NOT NULL,
-	assertion_count BIGINT NOT NULL,
-	PRIMARY KEY (build_id, journal_id, prefix_sha256),
-	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_snapshot_bytes CHECK (prefix_bytes > 0),
-	CONSTRAINT ck_provenance_index_snapshot_assertions CHECK (assertion_count >= 0),
-	CONSTRAINT ck_collection_provenance_index_snapshots_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_773ccd413216bc02 CHECK (length(through_json_sha256) = 64 AND lower(through_json_sha256) = through_json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(through_json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
-
-CREATE INDEX ix_provenance_index_snapshots_journal ON collection_provenance_index_snapshots (journal_id, prefix_sha256);
-
 CREATE TABLE collection_provenance_journal_agents (
 	collection_id BIGINT NOT NULL,
 	journal_id VARCHAR NOT NULL,
@@ -2012,23 +2224,6 @@ CREATE TABLE collection_processing_consideration_subjects (
 	CONSTRAINT ck_collection_processing_consideration_subjects_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 );
 
-CREATE TABLE collection_provenance_index_entries (
-	build_id VARCHAR(36) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	sequence BIGINT NOT NULL,
-	entry_id VARCHAR(45) NOT NULL,
-	json_sha256 VARCHAR(64) NOT NULL,
-	entry_kind VARCHAR NOT NULL,
-	PRIMARY KEY (build_id, journal_id, prefix_sha256, sequence),
-	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_entry_sequence CHECK (sequence >= 0),
-	CONSTRAINT ck_collection_provenance_index_entries_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_entries_json_sha256_hex CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
-
-CREATE INDEX ix_provenance_index_entries_identity ON collection_provenance_index_entries (build_id, entry_id);
-
 CREATE TABLE collection_tag_node_gc (
 	collection_id BIGINT NOT NULL,
 	store VARCHAR NOT NULL,
@@ -2285,33 +2480,6 @@ CREATE TABLE collection_processing_dispositions (
 
 CREATE UNIQUE INDEX ix_processing_dispositions_order ON collection_processing_dispositions (claim_id, disposition_order);
 
-CREATE TABLE collection_provenance_index_assertions (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	sequence BIGINT NOT NULL,
-	entry_id VARCHAR(45) NOT NULL,
-	assertion_id VARCHAR(45) NOT NULL,
-	referent_id VARCHAR(45) NOT NULL,
-	kind VARCHAR(160) NOT NULL,
-	assertion_state VARCHAR NOT NULL,
-	assertion_sha256 VARCHAR(64) NOT NULL,
-	canonical_json BYTEA NOT NULL,
-	PRIMARY KEY (build_id, row_key),
-	FOREIGN KEY(build_id, journal_id, prefix_sha256, sequence) REFERENCES collection_provenance_index_entries (build_id, journal_id, prefix_sha256, sequence) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_assertion_state CHECK (assertion_state IN ('effective','retracted')),
-	CONSTRAINT ck_collection_provenance_index_assertions_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_assertions_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_a8279d5d6a0dd0a0 CHECK (length(assertion_sha256) = 64 AND lower(assertion_sha256) = assertion_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(assertion_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
-
-CREATE INDEX ix_provenance_index_assertion_identity ON collection_provenance_index_assertions (build_id, assertion_id);
-
-CREATE INDEX ix_provenance_index_assertion_kind ON collection_provenance_index_assertions (build_id, kind, assertion_state, row_key);
-
-CREATE INDEX ix_provenance_index_assertion_referent ON collection_provenance_index_assertions (build_id, referent_id);
-
 CREATE TABLE retrieval_cache_leases (
 	owner VARCHAR NOT NULL,
 	source_store VARCHAR NOT NULL,
@@ -2379,110 +2547,13 @@ CREATE UNIQUE INDEX ix_processing_disposition_outputs_order ON collection_proces
 
 CREATE INDEX ix_processing_disposition_outputs_source ON collection_processing_disposition_outputs (claim_id, input_collection_id, input_artifact_id, output_artifact_id);
 
-CREATE TABLE collection_provenance_index_edges (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	ordinal INTEGER NOT NULL,
-	role VARCHAR(80) NOT NULL,
-	target_id VARCHAR(45) NOT NULL,
-	target_type VARCHAR(80) NOT NULL,
-	target_scope VARCHAR(16) NOT NULL,
-	exact_foreign_reference_json BYTEA,
-	PRIMARY KEY (build_id, row_key, ordinal),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_collection_provenance_index_edges_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
+CREATE INDEX ix_collection_artifacts_bytes ON collection_artifacts (bytes, collection_id, artifact_id);
 
-CREATE INDEX ix_provenance_index_edge_target ON collection_provenance_index_edges (build_id, target_id, role);
+CREATE INDEX ix_collection_artifacts_id ON collection_artifacts (artifact_id, collection_id);
 
-CREATE TABLE collection_provenance_index_memberships (
-	build_id VARCHAR(36) NOT NULL,
-	artifact_id VARCHAR(64) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	scope VARCHAR(24) NOT NULL,
-	PRIMARY KEY (build_id, artifact_id, row_key, scope),
-	FOREIGN KEY(build_id, artifact_id) REFERENCES collection_provenance_index_members (build_id, artifact_id) ON DELETE CASCADE,
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_membership_scope CHECK (scope IN ('member','input-history','collection','recorded-history')),
-	CONSTRAINT ck_collection_provenance_index_memberships_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_memberships_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
+CREATE INDEX ix_collection_artifacts_id_trgm ON collection_artifacts USING gin (artifact_id gin_trgm_ops);
 
-CREATE INDEX ix_provenance_index_membership_row ON collection_provenance_index_memberships (build_id, row_key, scope);
-
-CREATE TABLE collection_provenance_index_profiles (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	pointer VARCHAR(4096) NOT NULL,
-	contract_id VARCHAR(1024) NOT NULL,
-	contract_sha256 VARCHAR(64) NOT NULL,
-	schema_id VARCHAR(1024) NOT NULL,
-	PRIMARY KEY (build_id, row_key, pointer),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_collection_provenance_index_profiles_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_profiles_contract_sha256_hex CHECK (length(contract_sha256) = 64 AND lower(contract_sha256) = contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
-
-CREATE INDEX ix_provenance_index_profile_pin ON collection_provenance_index_profiles (build_id, contract_sha256, schema_id, row_key);
-
-CREATE TABLE collection_provenance_index_values (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	ordinal INTEGER NOT NULL,
-	pointer VARCHAR(4096) NOT NULL,
-	representation VARCHAR(32) NOT NULL,
-	scalar_type VARCHAR(16) NOT NULL,
-	source_value_sha256 VARCHAR(64) NOT NULL,
-	exact_json BYTEA NOT NULL,
-	text_value TEXT,
-	folded_text TEXT,
-	PRIMARY KEY (build_id, row_key, ordinal),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_value_ordinal CHECK (ordinal >= 0),
-	CONSTRAINT ck_provenance_index_value_representation CHECK (representation IN ('json-scalar','declared-text','byte-escape','exact-bytes')),
-	CONSTRAINT ck_provenance_index_value_type CHECK (scalar_type IN ('string','integer','boolean','null')),
-	CONSTRAINT ck_collection_provenance_index_values_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_779c8bf1303b33c1 CHECK (length(source_value_sha256) = 64 AND lower(source_value_sha256) = source_value_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_value_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
-
-CREATE INDEX ix_provenance_index_value_pointer ON collection_provenance_index_values (build_id, pointer, representation);
-
-CREATE INDEX ix_provenance_index_value_type ON collection_provenance_index_values (build_id, scalar_type, source_value_sha256);
-
-CREATE TABLE collection_provenance_index_text_chunks (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	value_ordinal INTEGER NOT NULL,
-	chunk_ordinal INTEGER NOT NULL,
-	codepoint_offset BIGINT NOT NULL,
-	text_chunk TEXT NOT NULL,
-	folded_chunk TEXT NOT NULL,
-	PRIMARY KEY (build_id, row_key, value_ordinal, chunk_ordinal),
-	FOREIGN KEY(build_id, row_key, value_ordinal) REFERENCES collection_provenance_index_values (build_id, row_key, ordinal) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_text_ordinal CHECK (chunk_ordinal >= 0),
-	CONSTRAINT ck_provenance_index_text_offset CHECK (codepoint_offset >= 0),
-	CONSTRAINT ck_collection_provenance_index_text_chunks_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-);
-
-CREATE INDEX ix_provenance_index_folded_trgm ON collection_provenance_index_text_chunks USING gin (folded_chunk gin_trgm_ops);
-
-CREATE INDEX ix_provenance_index_text_trgm ON collection_provenance_index_text_chunks USING gin (text_chunk gin_trgm_ops);
-
-
-CREATE INDEX ix_collection_artifacts_bytes ON collection_artifacts (bytes, collection_id, artifact_id)
-;
-
-
-CREATE INDEX ix_collection_artifacts_id ON collection_artifacts (artifact_id, collection_id)
-;
-
-
-CREATE INDEX ix_collection_artifacts_id_trgm ON collection_artifacts USING gin (artifact_id gin_trgm_ops)
-;
-
-
-CREATE INDEX ix_collection_artifacts_sha_trgm ON collection_artifacts USING gin (sha256 gin_trgm_ops)
-;
+CREATE INDEX ix_collection_artifacts_sha_trgm ON collection_artifacts USING gin (sha256 gin_trgm_ops);
 
 CREATE TABLE cache_population_begins (
 	id VARCHAR(64) NOT NULL,
@@ -2908,7 +2979,6 @@ CREATE TABLE collection_registration_volumes (
 	CONSTRAINT ck_collection_registration_volumes_registration_id_hex CHECK (length(registration_id) = 64 AND lower(registration_id) = registration_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(registration_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 );
 
-
 CREATE TABLE archive_write_controls (
 	collection_id BIGINT NOT NULL,
 	construction_json TEXT NOT NULL,
@@ -2929,8 +2999,7 @@ CREATE TABLE archive_write_controls (
 	CONSTRAINT ck_archive_write_controls_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
 	CONSTRAINT ck_archive_write_controls_terminal_id_hex CHECK (terminal_id IS NULL OR length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
 	CONSTRAINT ck_archive_write_controls_custody_after_artifact_id_hex CHECK (custody_after_artifact_id IS NULL OR length(custody_after_artifact_id) = 64 AND lower(custody_after_artifact_id) = custody_after_artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(custody_after_artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    ;
+);
 
 CREATE TABLE archive_write_preparations (
 	collection_id BIGINT NOT NULL,
@@ -3239,8 +3308,6 @@ CREATE INDEX ix_retrieval_cache_populations_native_cleanup_due ON retrieval_cach
 CREATE INDEX ix_archive_upload_terminals_execution_due ON archive_upload_terminals (execution_next_attempt_at, id) WHERE execution_next_attempt_at IS NOT NULL AND phase <> 'done';
 
 CREATE INDEX ix_collection_upload_copy_intents_terminal_cleanup ON collection_upload_copy_intents (collection_id, state, destination_store);
-
-CREATE INDEX ix_provenance_index_generations_retirement ON collection_provenance_index_generations (collection_id, build_id);
 
 CREATE INDEX ix_collection_processing_claims_output ON collection_processing_claims (output_collection_id, id);
 

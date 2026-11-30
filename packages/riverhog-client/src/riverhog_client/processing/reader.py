@@ -16,8 +16,9 @@ from riverhog_protocol.collection_workflows import CollectionRootIdentity
 from riverhog_protocol.exact_scalar import NonnegativeDecimal
 from riverhog_protocol.paths import CollectionId
 from riverhog_protocol.portable_collection import PortableCollectionInventoryPage
-from riverhog_provenance import JournalStore, MemberHistoryClosure
+from riverhog_provenance import CanonicalCorpusValidator, JournalStore, MemberHistoryClosure
 
+from riverhog_client.processing.history_preparation import ClaimedHistoryPreparation
 from riverhog_client.processing.models import ClaimedArtifact
 from riverhog_client.processing.provenance import ClaimedProvenance, ClaimedProvenanceApi
 
@@ -133,7 +134,8 @@ class ClaimedCollectionReader:
         fence: int,
         heartbeat: Heartbeat | None = None,
         history_connection_factory: Callable[..., sqlite3.Connection] | None = None,
-        on_history_storage_open: Callable[[MemberHistoryClosure], None] | None = None,
+        on_history_storage_open: Callable[[CanonicalCorpusValidator | MemberHistoryClosure], None]
+        | None = None,
         history_verification_connection_factory: Callable[..., sqlite3.Connection] | None = None,
         on_history_verification_storage_open: Callable[[MemberHistoryHeads], None] | None = None,
         provenance_connection_factory: Callable[..., sqlite3.Connection] | None = None,
@@ -166,6 +168,7 @@ class ClaimedCollectionReader:
         self._provenance_connection_factory = provenance_connection_factory
         self._on_provenance_storage_open = on_provenance_storage_open
         self._retrievals: dict[str, ClaimedRetrieval] = {}
+        self._history_preparations: dict[CollectionRootIdentity, ClaimedHistoryPreparation] = {}
 
     def replace_api(self, api: ClaimedCollectionApi) -> None:
         self.api = api
@@ -213,9 +216,27 @@ class ClaimedCollectionReader:
     def provenance(self, artifact: ClaimedArtifact) -> ClaimedProvenance:
         if artifact.root not in self.inputs:
             raise PermissionError("artifact root is outside the processing claim")
+        preparation = self._history_preparations.get(artifact.root)
+        if preparation is None:
+
+            def retain(owner: ClaimedHistoryPreparation) -> None:
+                self._history_preparations[artifact.root] = owner
+
+            preparation = ClaimedHistoryPreparation(
+                api=lambda: self.api,
+                root=artifact.root,
+                verify_root=lambda: self._verify_root(artifact.root),
+                heartbeat=self.heartbeat or (lambda: None),
+                connection_factory=self._history_connection_factory,
+                on_corpus_storage_open=self._on_history_storage_open,
+                journal_connection_factory=self._provenance_connection_factory,
+                on_journal_storage_open=self._on_provenance_storage_open,
+                on_storage_open=retain,
+            )
         return ClaimedProvenance(
             self.api,
             artifact=artifact,
+            preparation=preparation,
             verify_root=lambda: self._verify_root(artifact.root),
             heartbeat=self.heartbeat or (lambda: None),
             history_connection_factory=self._history_connection_factory,
@@ -225,6 +246,14 @@ class ClaimedCollectionReader:
             provenance_connection_factory=self._provenance_connection_factory,
             on_provenance_storage_open=self._on_provenance_storage_open,
         )
+
+    def close(self) -> None:
+        """Receive original payload retrievals and root history preparations."""
+        self.close_retrievals()
+        for root, source in tuple(self._history_preparations.items()):
+            source.close()
+            if source.cleanup_complete:
+                del self._history_preparations[root]
 
     def prepare(
         self,

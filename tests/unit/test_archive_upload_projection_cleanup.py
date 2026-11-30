@@ -295,15 +295,8 @@ def test_projection_routes_cover_the_current_schema_and_reject_an_unreviewed_chi
 
 
 def _seed_index(session, upload, count):
-    from riverhog_core.canonical_discovery_index import (
-        begin_index_build,
-        stage_assertion_page,
-        stage_entry_page,
-        stage_member,
-        stage_membership_page,
-        stage_snapshot_header,
-    )
-    from riverhog_core.canonical_discovery_rows import iter_index_assertions
+    from riverhog_archive_contracts import HistoryJournalAnchor
+    from riverhog_core.canonical_discovery_index import begin_index_build
     from riverhog_provenance import (
         BoundedSourceObserver,
         BytesSource,
@@ -311,39 +304,33 @@ def _seed_index(session, upload, count):
         validate_journal,
     )
 
+    from tests.support.discovery_index import stage_fixture_program, stage_incomplete_fixture_member
+
     observation = BoundedSourceObserver().observe(BytesSource(b"opaque indexed member"))
-    summary = validate_journal(
+    with validate_journal(
         create_journal(
             observation.graph_fragment(), recorded_by_agent_id=observation.observer_agent_id
         )
-    )
-    rows = tuple(iter_index_assertions(summary))
-    build_id = begin_index_build(session, collection_id=upload.collection_id)
-    session.flush()
-    stage_snapshot_header(session, build_id=build_id, summary=summary)
-    session.flush()
-    assert stage_entry_page(session, build_id=build_id, summary=summary, start=0) > 0
-    session.flush()
-    stage_assertion_page(session, build_id=build_id, rows=rows)
-    for index in range(count):
-        artifact_id = f"{index:064x}"
-        stage_member(
+    ) as summary:
+        build_id = begin_index_build(session, collection_id=upload.collection_id)
+        stage_fixture_program(
             session,
             build_id=build_id,
-            artifact_id=artifact_id,
-            bytes=1,
-            sha256="a" * 64,
-            journal_id=summary.journal_id,
-            prefix_sha256=summary.journal_sha256,
-            delivery_association_id="urn:uuid:cabfc827-91d5-4cde-8f0f-81255b75b1c4",
+            corpus={summary.journal_id: summary},
+            anchors=(HistoryJournalAnchor.from_mapping(summary.anchor),),
         )
+        for index in range(count):
+            stage_incomplete_fixture_member(
+                session,
+                build_id=build_id,
+                artifact_id=f"{index:064x}",
+                bytes=1,
+                sha256="a" * 64,
+                summary=summary,
+                delivery_association_id="urn:uuid:cabfc827-91d5-4cde-8f0f-81255b75b1c4",
+            )
         session.flush()
-        stage_membership_page(
-            session,
-            build_id=build_id,
-            rows=[(artifact_id, row.row_key, "member") for row in rows],
-        )
-    return build_id
+        return build_id
 
 
 def _revoked(ready):

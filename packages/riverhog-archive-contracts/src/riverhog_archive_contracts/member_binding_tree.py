@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 from riverhog_canonical_json import (
@@ -150,12 +150,15 @@ class BindingTreeCommitment:
 class _Subtree:
     digest: bytes
     includes_target: bool
+    start: int
+    count: int
 
 
 def binding_tree_commitment(
     bindings: Iterable[MemberHistoryBinding],
     *,
     target_artifact_id: str | None = None,
+    remember_subtree: Callable[[int, int, str], None] | None = None,
 ) -> BindingTreeCommitment:
     """Commit ordered bindings and optionally prove one leaf in one streamed pass.
 
@@ -177,10 +180,15 @@ def binding_tree_commitment(
             siblings.append(right.digest.hex())
         elif right.includes_target:
             siblings.append(left.digest.hex())
-        return _Subtree(
+        combined = _Subtree(
             _node(left.digest, right.digest),
             left.includes_target or right.includes_target,
+            left.start,
+            left.count + right.count,
         )
+        if remember_subtree is not None:
+            remember_subtree(combined.start, combined.count, combined.digest.hex())
+        return combined
 
     for binding in bindings:
         if previous_id is not None and binding.artifact_id <= previous_id:
@@ -189,7 +197,9 @@ def binding_tree_commitment(
         selected = binding.artifact_id == target_artifact_id
         if selected:
             target_index = count
-        carry = _Subtree(_leaf(binding), selected)
+        carry = _Subtree(_leaf(binding), selected, count, 1)
+        if remember_subtree is not None:
+            remember_subtree(count, 1, carry.digest.hex())
         level = 0
         while level < len(frontier) and frontier[level] is not None:
             left = frontier[level]
@@ -213,6 +223,51 @@ def binding_tree_commitment(
         folded = subtree if folded is None else combine(subtree, folded)
     assert folded is not None
     return BindingTreeCommitment(count, folded.digest.hex(), target_index, tuple(siblings))
+
+
+def indexed_binding_inclusion(
+    binding: MemberHistoryBinding,
+    *,
+    count: int,
+    index: int,
+    expected_root_sha256: str,
+    read_subtree: Callable[[int, int], str],
+) -> BindingTreeCommitment:
+    """Prove one leaf from a once-verified tree using at most 256 indexed reads.
+
+    The owner retains the original ordered tree recorded by
+    ``binding_tree_commitment(remember_subtree=...)``. This function verifies the
+    reconstructed exact leaf against independent root authority before return.
+    """
+    if (
+        type(count) is not int
+        or type(index) is not int
+        or not 1 <= count <= 2**256
+        or not 0 <= index < count
+    ):
+        raise ValueError("member binding inclusion position is invalid")
+    siblings: list[str] = []
+
+    def collect(start: int, size: int) -> None:
+        if size == 1:
+            return
+        split = 1 << ((size - 1).bit_length() - 1)
+        if index < start + split:
+            collect(start, split)
+            siblings.append(read_subtree(start + split, size - split))
+        else:
+            collect(start + split, size - split)
+            siblings.append(read_subtree(start, split))
+
+    collect(0, count)
+    verify_binding_inclusion(
+        binding,
+        count=count,
+        index=index,
+        siblings=siblings,
+        expected_root_sha256=expected_root_sha256,
+    )
+    return BindingTreeCommitment(count, expected_root_sha256, index, tuple(siblings))
 
 
 def verify_binding_inclusion(
@@ -264,5 +319,6 @@ __all__ = [
     "MemberBindingTreeCheckpoint",
     "BindingTreeCommitment",
     "binding_tree_commitment",
+    "indexed_binding_inclusion",
     "verify_binding_inclusion",
 ]

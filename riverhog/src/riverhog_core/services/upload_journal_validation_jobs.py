@@ -404,6 +404,9 @@ def select_job(
             )
         )
         if row is not None and row.attempt_id != source.attempt_id:
+            from .primary_facts_jobs import invalidate_source
+
+            invalidate_source(session, source.collection_id)
             row.collection_id = row.journal_id = None
             row.state, row.version = "retiring", _version()
             session.flush()
@@ -589,7 +592,18 @@ def creation_current(
             return rows.one_or_none() is not None
 
 
-def retire_source(session: Session, collection_id: int, journal_id: str, attempt_id: str) -> None:
+def retire_source(
+    session: Session,
+    collection_id: int,
+    journal_id: str,
+    attempt_id: str,
+    *,
+    accepted_prefix_extension: bool = False,
+) -> None:
+    if not accepted_prefix_extension:
+        from .primary_facts_jobs import invalidate_source
+
+        invalidate_source(session, collection_id)
     session.execute(
         update(Job)
         .where(

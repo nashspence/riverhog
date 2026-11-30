@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Self
 
 from riverhog_archive_contracts import (
+    BindingTreeCommitment,
+    MemberHistoryBinding,
     ProvenanceTerminalDocument,
     ProvenanceVolumeDocument,
+    binding_tree_commitment,
     format_archive_sequence,
+    indexed_binding_inclusion,
 )
+from riverhog_canonical_json import canonical_json_bytes, require_canonical_json
 
 from riverhog_core.scratch_workspace import capacity_errors, create_scratch_directory
 
@@ -36,6 +41,8 @@ class ProvenanceMetadataIndex:
         self._connection_closed = False
         self._directory_removed = False
         self._ready = False
+        self._volumes_ready = False
+        self._binding_tree: BindingTreeCommitment | None = None
         self._cursors: set[sqlite3.Cursor] = set()
         self._root = create_scratch_directory(prefix="riverhog-provenance-metadata-")
         connect = sqlite3.connect if connection_factory is None else connection_factory
@@ -56,6 +63,12 @@ class ProvenanceMetadataIndex:
                 "journal TEXT, body BLOB); "
                 "CREATE INDEX volume_journals ON volumes(journal, sequence); "
                 "CREATE INDEX volume_kinds ON volumes(kind, sequence);",
+                script=True,
+            )
+            self._run(
+                "CREATE TABLE bindings(artifact TEXT PRIMARY KEY, ordinal TEXT, body BLOB);"
+                "CREATE TABLE binding_subtrees(start TEXT, count TEXT, digest TEXT, "
+                "PRIMARY KEY(start, count)) WITHOUT ROWID;",
                 script=True,
             )
         except BaseException:
@@ -156,11 +169,99 @@ class ProvenanceMetadataIndex:
             self._run("PRAGMA query_only = ON")
             self._ready = True
 
+    def finish_volumes(self) -> None:
+        """Allow indexed descriptor reads after the complete root scan succeeds."""
+        self.require_open()
+        if self._ready:
+            raise RuntimeError("provenance metadata index is sealed")
+        self._volumes_ready = True
+
+    def prepare_bindings(
+        self,
+        bindings: Iterable[MemberHistoryBinding],
+        *,
+        expected_count: int,
+        expected_root_sha256: str,
+    ) -> None:
+        """Build the exact leaf and subtree seek index once before sealing."""
+        self.require_open()
+        if self._ready or self._binding_tree is not None or not self._volumes_ready:
+            raise RuntimeError("member binding index cannot be prepared in this state")
+
+        def leaves() -> Iterator[MemberHistoryBinding]:
+            for ordinal, binding in enumerate(bindings):
+                self._run(
+                    "INSERT INTO bindings VALUES (?, ?, ?)",
+                    (binding.artifact_id, str(ordinal), canonical_json_bytes(binding.to_mapping())),
+                )
+                yield binding
+
+        def remember(start: int, count: int, digest: str) -> None:
+            self._run(
+                "INSERT INTO binding_subtrees VALUES (?, ?, ?)",
+                (str(start), str(count), digest),
+            )
+
+        tree = binding_tree_commitment(leaves(), remember_subtree=remember)
+        if (tree.count, tree.root_sha256) != (expected_count, expected_root_sha256):
+            raise ValueError("member binding tree differs from the root")
+        self._binding_tree = tree
+
+    def _point(self, statement: str, parameters: tuple[object, ...]) -> tuple[object, ...] | None:
+        self.require_open()
+        with capacity_errors():
+            cursor = self._db.execute(statement, parameters)
+            self._cursors.add(cursor)
+            try:
+                row = cursor.fetchone()
+                return None if row is None else tuple(row)
+            finally:
+                if not self._closing:
+                    self._close_cursor(cursor)
+
+    def binding(self, artifact_id: str) -> MemberHistoryBinding:
+        if not self._ready or self._binding_tree is None:
+            raise RuntimeError("member binding index is not ready")
+        row = self._point("SELECT body FROM bindings WHERE artifact=?", (artifact_id,))
+        if row is None:
+            raise ValueError("member binding target is absent")
+        raw = row[0]
+        if not isinstance(raw, bytes):
+            raise ValueError("member binding index lost its exact bounded record")
+        return MemberHistoryBinding.from_mapping(require_canonical_json(raw))
+
+    def binding_inclusion(self, artifact_id: str) -> BindingTreeCommitment:
+        binding = self.binding(artifact_id)
+        tree = self._binding_tree
+        assert tree is not None
+        selected = self._point("SELECT ordinal FROM bindings WHERE artifact=?", (artifact_id,))
+        assert selected is not None
+        ordinal = selected[0]
+        if not isinstance(ordinal, str):
+            raise ValueError("member binding index lost its canonical ordinal")
+
+        def subtree(start: int, count: int) -> str:
+            row = self._point(
+                "SELECT digest FROM binding_subtrees WHERE start=? AND count=?",
+                (str(start), str(count)),
+            )
+            if row is None:
+                raise ValueError("member binding tree lost a verified subtree")
+            return str(row[0])
+
+        return indexed_binding_inclusion(
+            binding,
+            count=tree.count,
+            index=int(ordinal),
+            expected_root_sha256=tree.root_sha256,
+            read_subtree=subtree,
+        )
+
     def descriptors(
         self, *, journal_id: str | None = None, kind: str | None = None
     ) -> Iterator[Document]:
         self.require_open()
-        if not self._ready:
+        if not self._ready and not self._volumes_ready:
             raise RuntimeError("provenance metadata index is not ready")
         filters = []
         values = []

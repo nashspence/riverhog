@@ -111,6 +111,8 @@ class ServiceContainer:
 
     def close(self) -> None:
         self.collection_uploads.close()
+        self.provenance.close()
+        self.search.close()
         dispose_session_factory(self.session_factory)
         for client in self.storage_adapter_clients:
             client.close()

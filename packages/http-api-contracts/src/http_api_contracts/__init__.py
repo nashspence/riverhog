@@ -21,6 +21,7 @@ from .browse import (
     BrowseScalar,
     BrowseTokenCodec,
     BrowseTokenError,
+    IssuedBrowseToken,
     validate_browse_query,
 )
 
@@ -895,6 +896,7 @@ __all__ = [
     "BrowseScalar",
     "BrowseTokenCodec",
     "BrowseTokenError",
+    "IssuedBrowseToken",
     "CANONICAL_VISIBLE_TEXT_PATTERN",
     "DEFAULT_HTTP_ERROR_AUTHORITY",
     "ERROR_STATUS_BY_CODE",

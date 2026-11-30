@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -29,8 +32,10 @@ from riverhog_core.catalog_models import (
 from riverhog_core.runtime_config import RuntimeConfig
 from riverhog_core.services.canonical_provenance import SqlAlchemyCanonicalProvenanceService
 from riverhog_protocol.errors import NotFound, PreconditionFailed
+from riverhog_provenance import PreparedHistorySource
 
 from tests.support.provenance_archive import archive_reader_fixture
+from tests.support.sqlite_admission import Population
 from tests.unit.db_helpers import sqlite_url
 
 
@@ -107,6 +112,141 @@ def _principal(*permissions: str) -> Principal:
             ApplicationAccess(permission, "collection:1") for permission in permissions
         ),
     )
+
+
+def test_prepared_scope_is_current_principal_and_exact_root_identity(tmp_path):
+    service, _ = _service(tmp_path / "catalog.sqlite3")
+    principal = _principal(CATALOG_READ, PROVENANCE_EXPORT)
+    first = service.require_history_preparation(
+        1, "c" * 64, expected_root="5" * 64, principal=principal
+    )
+    assert len(first) == 64
+    assert first == service.require_history_preparation(
+        1, "c" * 64, expected_root="5" * 64, principal=principal
+    )
+    second = service.require_history_preparation(
+        1, "c" * 64, expected_root="5" * 64, principal=replace(principal, id="another-reader")
+    )
+    assert first != second
+    with pytest.raises(PreconditionFailed):
+        service.require_history_preparation(
+            1, "c" * 64, expected_root="0" * 64, principal=principal
+        )
+
+
+def test_service_refuses_new_preparation_until_original_failed_close_receives(tmp_path):
+    service, _ = _service(tmp_path / "catalog.sqlite3")
+    population = Population()
+
+    def make():
+        return PreparedHistorySource(
+            read_structure=lambda _: iter(()),
+            read_journal=lambda _: iter(()),
+            require_current=lambda: None,
+            member_role="member",
+            connection_factory=population,
+            on_storage_open=service.retain_history_source,
+        )
+
+    original, active = make(), make()
+    population.connections[0].close_failures = 1
+    with pytest.raises(OSError, match="unconfirmed"):
+        service.receive_history_source(original)
+    assert original in service._preparation_receiving and population.active == 2
+    with pytest.raises(RuntimeError, match="original preparation receiving"):
+        service.require_history_preparation_admission()
+    reads = service._archives.reader.call_count
+    with pytest.raises(RuntimeError, match="original preparation receiving"):
+        next(
+            service.iter_history_preparation(
+                1, expected_root="5" * 64, principal=_principal(CATALOG_READ, PROVENANCE_EXPORT)
+            )
+        )
+    assert reads == service._archives.reader.call_count
+    with pytest.raises(RuntimeError, match="active original"):
+        service.close()
+    assert original.cleanup_complete and not active.cleanup_complete
+    assert population.active == 1 and population.connections[0].close_calls == 2
+    service.receive_history_source(active)
+    service.close()
+    assert population.active == 0 and not service._preparation_owners
+
+
+def test_service_serializes_original_receiving_without_closing_active_stream_twice(tmp_path):
+    service, _ = _service(tmp_path / "catalog.sqlite3")
+    source = PreparedHistorySource(
+        read_structure=lambda _: iter(()),
+        read_journal=lambda _: iter(()),
+        require_current=lambda: None,
+        member_role="member",
+        on_storage_open=service.retain_history_source,
+    )
+    original_close = source.close
+    entered, release = Event(), Event()
+    calls = []
+
+    def close():
+        calls.append(True)
+        entered.set()
+        assert release.wait(timeout=5)
+        original_close()
+
+    source.close = close
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        receiving = worker.submit(service.receive_history_source, source)
+        assert entered.wait(timeout=5)
+        try:
+            with pytest.raises(RuntimeError, match="already in progress"):
+                service.receive_history_source(source)
+            with pytest.raises(RuntimeError, match="already in progress"):
+                service.close()
+        finally:
+            release.set()
+        receiving.result()
+    service.close()
+    assert calls == [True] and source.cleanup_complete
+
+
+def test_service_retains_passive_constructor_refused_after_shutdown_without_directory_acquisition(
+    tmp_path, monkeypatch
+):
+    from riverhog_provenance import history_source
+
+    service, _ = _service(tmp_path / "catalog.sqlite3")
+    service.close()
+    originals = []
+
+    def retain(source):
+        originals.append(source)
+        service.retain_history_source(source)
+
+    def acquire(*args, **kwargs):
+        pytest.fail("a refused passive constructor acquired a directory")
+
+    monkeypatch.setattr(history_source, "mkdtemp", acquire)
+    with pytest.raises(RuntimeError, match="original preparation receiving"):
+        PreparedHistorySource(
+            read_structure=lambda _: iter(()),
+            read_journal=lambda _: iter(()),
+            require_current=lambda: None,
+            member_role="member",
+            on_storage_open=retain,
+        )
+    source = originals[0]
+    try:
+        assert source in service._preparation_owners
+        assert source not in service._preparation_receiving
+        assert source.cleanup_complete and source._directory is None
+        with pytest.raises(RuntimeError, match="active original"):
+            service.close()
+        # The operation's finally block begins original receiving only after
+        # its constructor has returned; shutdown never races that constructor.
+        service.receive_history_source(source)
+        service.close()
+        assert source.cleanup_complete and not service._preparation_owners
+    finally:
+        if not source.cleanup_complete:
+            source.close()
 
 
 def test_exact_journal_corpus_is_root_fenced_and_export_authorized(tmp_path: Path) -> None:

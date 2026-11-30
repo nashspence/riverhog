@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 
-from riverhog_archive_contracts import provenance_structure_identity
+from riverhog_archive_contracts import HistoryJournalAnchor, provenance_structure_identity
 from riverhog_canonical_json import canonical_json_bytes
 from riverhog_client.canonical_production import ProducerAttribution, build_member_journal
 from riverhog_core.canonical_discovery_index import (
@@ -11,13 +11,8 @@ from riverhog_core.canonical_discovery_index import (
     begin_index_build,
     complete_index_build,
     publish_index_build,
-    stage_assertion_page,
-    stage_entry_page,
-    stage_member,
-    stage_membership_page,
-    stage_snapshot_header,
+    stage_history_fact_page,
 )
-from riverhog_core.canonical_discovery_relevance import member_relevance, relevance_row_keys
 from riverhog_core.canonical_discovery_rows import iter_index_assertions
 from riverhog_core.catalog_db import Base, create_catalog_engine
 from riverhog_core.catalog_models import (
@@ -33,7 +28,7 @@ from riverhog_core.catalog_models import (
 )
 from riverhog_core.catalog_provenance_index_models import (
     CollectionProvenanceIndexAssertionRecord,
-    CollectionProvenanceIndexMembershipRecord,
+    CollectionProvenanceIndexFactRecord,
     CollectionProvenanceIndexStateRecord,
     CollectionProvenanceIndexTextChunkRecord,
     CollectionProvenanceIndexValueRecord,
@@ -41,12 +36,17 @@ from riverhog_core.catalog_provenance_index_models import (
 from riverhog_core.services.collection_uploads import _advance_catalog_canonical_index
 from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 from riverhog_protocol import ArtifactMemberIdentityDocument, collection_tag_set_identity
-from riverhog_protocol.collection_production_provenance import collection_production_contract
+from riverhog_protocol.collection_production_provenance import (
+    COLLECTION_MEMBER_ROLE,
+    collection_production_contract,
+)
 from riverhog_provenance import BoundedSourceObserver, BytesSource, create_journal, validate_journal
+from riverhog_provenance.history_source import PreparedHistorySource
 from riverhog_provenance_contracts import ContractCatalog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tests.support.discovery_index import prefix_fact, stage_fixture_program
 from tests.support.member_history import member_history_selection_fixture
 
 
@@ -68,27 +68,28 @@ def _collection() -> CollectionRecord:
 
 
 def test_bounded_index_staging_retries_and_fences_late_workers() -> None:
+    import pytest
+
     engine = create_catalog_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     observation = BoundedSourceObserver().observe(BytesSource(b"needle in opaque content"))
     raw = create_journal(
         observation.graph_fragment(), recorded_by_agent_id=observation.observer_agent_id
     )
-    summary = validate_journal(raw)
-    rows = tuple(iter_index_assertions(summary))
-    with Session(engine) as session:
+    with validate_journal(raw) as summary, Session(engine) as session:
+        rows = tuple(iter_index_assertions(summary))
         session.add(_collection())
         session.commit()
         build_id = begin_index_build(session, collection_id=1)
         session.commit()
-        stage_snapshot_header(session, build_id=build_id, summary=summary)
-        session.commit()
-        assert stage_entry_page(session, build_id=build_id, summary=summary, start=0) == 1
-        session.commit()
-        stage_assertion_page(session, build_id=build_id, rows=rows)
-        session.commit()
-        stage_assertion_page(session, build_id=build_id, rows=rows)
-        session.commit()
+        for _ in range(2):
+            stage_fixture_program(
+                session,
+                build_id=build_id,
+                corpus={summary.journal_id: summary},
+                anchors=(HistoryJournalAnchor.from_mapping(summary.anchor),),
+            )
+            session.commit()
         assert session.scalar(
             select(func.count()).select_from(CollectionProvenanceIndexAssertionRecord)
         ) == len(rows)
@@ -103,10 +104,8 @@ def test_bounded_index_staging_retries_and_fences_late_workers() -> None:
         )
         begin_index_build(session, collection_id=1)
         session.commit()
-        import pytest
-
         with pytest.raises(StaleIndexBuild, match="fence"):
-            stage_assertion_page(session, build_id=build_id, rows=rows)
+            stage_history_fact_page(session, build_id=build_id, facts=(prefix_fact(summary),))
     engine.dispose()
 
 
@@ -127,73 +126,42 @@ def test_complete_generation_requires_every_snapshot_row_and_has_content_identit
         attribution=ProducerAttribution("example", "bytes", "v1", "event", "test", {}, "a1" * 32),
         materialization_hint=("source.bin",),
     )
-    catalog = ContractCatalog((collection_production_contract(),))
-    summary = validate_journal(produced.content, catalog=catalog)
-    rows = tuple(iter_index_assertions(summary))
-    history_binding, history_closure, _ = member_history_selection_fixture(
-        member, produced.binding, {summary.journal_id: summary}
-    )
-    with history_closure:
-        relevance = member_relevance(
-            member=member,
-            binding=produced.binding,
-            primary=summary,
-            corpus={summary.journal_id: summary},
-            delivery_context_id=collection.delivery_context_id,
-            catalog=catalog,
-            history_binding=history_binding,
-            closure=history_closure,
+    with validate_journal(
+        produced.content, catalog=ContractCatalog((collection_production_contract(),))
+    ) as summary:
+        selected, closure, objects = member_history_selection_fixture(
+            member, produced.binding, {summary.journal_id: summary}
         )
-
-    memberships = tuple(
-        (member.artifact_id, row_key, scope) for row_key, scope in relevance_row_keys(relevance)
-    )
-    with Session(engine) as session:
-        session.add(collection)
-        session.commit()
-        generation_ids = []
-        for _ in range(2):
-            build_id = begin_index_build(session, collection_id=collection.id)
+        closure.close()
+        with Session(engine) as session:
+            session.add(collection)
             session.commit()
-            stage_snapshot_header(session, build_id=build_id, summary=summary)
-            session.commit()
-            with pytest.raises(StaleIndexBuild, match="incomplete"):
-                complete_index_build(
+            identities = []
+            for _ in range(2):
+                build_id = begin_index_build(session, collection_id=collection.id)
+                session.commit()
+                with pytest.raises(StaleIndexBuild, match="incomplete"):
+                    complete_index_build(
+                        session, build_id=build_id, expected_facts=1, expected_members=1
+                    )
+                count = stage_fixture_program(
                     session,
                     build_id=build_id,
-                    expected_snapshots=1,
-                    expected_members=1,
-                    expected_memberships=len(memberships),
+                    corpus={summary.journal_id: summary},
+                    objects=objects,
+                    selections=((selected, collection.delivery_context_id),),
                 )
-            stage_entry_page(session, build_id=build_id, summary=summary, start=0)
-            for offset in range(0, len(rows), 32):
-                stage_assertion_page(session, build_id=build_id, rows=rows[offset : offset + 32])
-            stage_member(
-                session,
-                build_id=build_id,
-                artifact_id=member.artifact_id,
-                bytes=int(member.bytes),
-                sha256=member.sha256,
-                journal_id=summary.journal_id,
-                prefix_sha256=summary.journal_sha256,
-                delivery_association_id=produced.binding.delivery_association_id,
+                identity = complete_index_build(
+                    session, build_id=build_id, expected_facts=count, expected_members=1
+                )
+                assert publish_index_build(session, build_id=build_id) == identity
+                session.commit()
+                identities.append(identity)
+            assert identities[0] == identities[1]
+            state = session.get(CollectionProvenanceIndexStateRecord, collection.id)
+            assert (
+                state is not None and state.phase == "ready" and state.active_build_id == build_id
             )
-            session.flush()
-            stage_membership_page(session, build_id=build_id, rows=memberships)
-            session.commit()
-            generation_id = complete_index_build(
-                session,
-                build_id=build_id,
-                expected_snapshots=1,
-                expected_members=1,
-                expected_memberships=len(memberships),
-            )
-            assert publish_index_build(session, build_id=build_id) == generation_id
-            session.commit()
-            generation_ids.append(generation_id)
-        assert generation_ids[0] == generation_ids[1]
-        state = session.get(CollectionProvenanceIndexStateRecord, collection.id)
-        assert state is not None and state.phase == "ready" and state.active_build_id == build_id
     engine.dispose()
 
 
@@ -325,29 +293,52 @@ def test_initial_catalog_publication_waits_for_exact_canonical_index(
             )
         )
         session.commit()
-        for _ in range(3):
-            _advance_catalog_canonical_index(
-                session,
-                upload,
-                result_resources=UploadJournalResultResources(
-                    construction_factory=journal_constructions.retain
-                ),
-                open_summary=lambda journal_id, receiver: validate_journal(
-                    produced.content,
-                    catalog=ContractCatalog((collection_production_contract(),)),
-                    require_profiles=False,
-                ),
-            )
-            session.commit()
+
+        # This unit starts at the completed custody/semantic barrier. Its
+        # original Native source is real; only the upload acquisition port is
+        # supplied directly so the test isolates catalog turns and receiving.
+        class Source(PreparedHistorySource):
+            workspace_id = "catalog-fixture-source"
+
+        provider = Source(
+            read_structure=lambda path: iter((structures[path],)),
+            read_journal=lambda journal: iter((produced.content,)),
+            require_current=lambda: None,
+            member_role=COLLECTION_MEMBER_ROLE,
+        )
+        program = provider.corpus.history_facts()
+
+        class PrimaryFacts:
+            def history(self, _session, _upload, *, use, **_options):
+                return use(program, provider, None)
+
+            def retire(self, _session, _collection_id):
+                provider.close()
+                return provider.cleanup_complete
+
+        try:
+            for _ in range(16):
+                _advance_catalog_canonical_index(
+                    session,
+                    upload,
+                    primary_facts=PrimaryFacts(),
+                    result_resources=UploadJournalResultResources(
+                        construction_factory=journal_constructions.retain
+                    ),
+                )
+                session.commit()
+                if upload.catalog_phase == "terminal":
+                    break
+            assert provider.cleanup_complete
+        finally:
+            provider.close()
         assert upload.catalog_phase == "terminal"
         assert collection.is_published is False
         state = session.get(CollectionProvenanceIndexStateRecord, collection.id)
         assert state is not None and state.phase == "ready"
         assert state.active_build_id is not None
         assert (
-            session.scalar(
-                select(func.count()).select_from(CollectionProvenanceIndexMembershipRecord)
-            )
+            session.scalar(select(func.count()).select_from(CollectionProvenanceIndexFactRecord))
             > 0
         )
     engine.dispose()

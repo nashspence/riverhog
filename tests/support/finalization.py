@@ -34,3 +34,14 @@ def drive_custody_turn(service: SqlAlchemyCollectionUploadService, *, limit: int
             progressed |= outcome.progressed
     service.process_due_archive_uploads(limit=max(limit, len(slots)))
     return progressed
+
+
+def select_custody_source(service, collection_id, artifact_id):
+    """Inspect a selection with its actual passive Native-result receiver retained."""
+    owner = service._artifact_custody_owner(
+        collection_id, artifact_id, forward_guard=lambda _session: None
+    )
+    try:
+        return service._select_artifact_custody(collection_id, artifact_id, owner.result_resources)
+    finally:
+        owner.result_resources.close()

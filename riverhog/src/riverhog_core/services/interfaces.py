@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import timedelta
 from typing import Protocol
 
+from http_api_contracts import BrowseScalar, IssuedBrowseToken
 from riverhog_protocol import (
     ArtifactDiscoveryRequest,
     ArtifactId,
@@ -92,6 +93,22 @@ class CollectionDescriptionService(Protocol):
 
 
 class ProvenanceService(Protocol):
+    def close(self) -> None: ...
+    def require_history_preparation(
+        self,
+        collection_id: int,
+        artifact_id: ArtifactId,
+        *,
+        expected_root: str,
+        principal: Principal,
+    ) -> str: ...
+    def iter_history_preparation(
+        self,
+        collection_id: int,
+        *,
+        expected_root: str,
+        principal: Principal,
+    ) -> Iterator[bytes]: ...
     def rebuild_index(self, collection_id: int) -> str: ...
     def get_structure_object(
         self, collection_id: int, object_id: str, *, expected_root: str, principal: Principal
@@ -522,8 +539,12 @@ class SearchService(Protocol):
         *,
         request: ArtifactDiscoveryRequest,
         position: BrowsePosition,
+        issue_token: Callable[[tuple[BrowseScalar, ...]], IssuedBrowseToken],
         principal: Principal | None = None,
     ) -> JsonObject: ...
+
+    def reap_expired_queries(self) -> int: ...
+    def close(self) -> None: ...
 
     def search(
         self,

@@ -59,6 +59,27 @@ def artifact_scope_filter(
     )
 
 
+def artifact_scope_identity(session: Session, principal: Principal) -> dict[str, str | int] | None:
+    """Bind retained read results to one current immutable member selection.
+
+    A refreshed bearer may reuse its original sealed scope. Another capability
+    for the same delegated principal can select different members and must not
+    reuse that result, even when both scopes contain the same collections.
+    """
+    if not principal.has_artifact_scope:
+        return None
+    require_current_artifact_capability(session, principal)
+    capability = session.get(
+        CollectionProcessingCapabilityRecord, principal.artifact_scope_capability_id
+    )
+    if capability is None:
+        raise NotFound("processing capability is no longer active")
+    owner = session.scalar(select(artifact_scope_owner(principal)))
+    if owner is None:
+        raise NotFound("processing capability scope is unavailable")
+    return {"owner": owner, "claim_id": capability.claim_id, "fence": capability.fence}
+
+
 def require_artifact_scope(
     session: Session,
     principal: Principal | None,
@@ -99,4 +120,9 @@ def artifact_scope_owner(principal: Principal) -> ScalarSelect[str]:
     )
 
 
-__all__ = ["artifact_scope_filter", "require_artifact_scope", "require_current_artifact_capability"]
+__all__ = [
+    "artifact_scope_filter",
+    "artifact_scope_identity",
+    "require_artifact_scope",
+    "require_current_artifact_capability",
+]

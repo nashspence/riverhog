@@ -282,6 +282,19 @@ def _commit(factory: SessionFactory, work: _Work) -> int | None:
                 session.execute(delete(Retirement).where(*key))
             else:
                 session.execute(update(Retirement).where(*key).values(phase=work.phase + 1))
+        # The scheduler observes the current preparation parent's version.
+        # Publish the child cleanup progress with that same parent, including
+        # empty phases and the final retirement row's deletion. The current
+        # journal row remains locked; no source or accepted prefix changes.
+        scan = session.get(
+            Scan, (work.source.collection_id, work.source.journal_id), with_for_update=True
+        )
+        if scan is None or (
+            scan.attempt_id != work.source.attempt_id
+            or scan.directory_id != work.source.directory_id
+        ):
+            raise RuntimeError("retired preparation lost its current parent")
+        scan.version += 1
         return count
 
 

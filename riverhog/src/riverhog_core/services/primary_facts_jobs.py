@@ -120,6 +120,20 @@ def retire(session: Session, job: PrimaryFactsJob) -> PrimaryFactsJob | None:
     return _change(session, job, state="corpus")
 
 
+def invalidate_source(session: Session, collection_id: int) -> None:
+    """Fence borrowed facts before a source replacement, without receiving it.
+
+    Only the original namespace owner may subsequently receive and retire its
+    resources. A sanctioned immutable-prefix extension does not call this path.
+    """
+    session.execute(
+        update(Job)
+        .where(Job.collection_id == collection_id, Job.state.in_(LIVE_STATES))
+        .values(version=uuid4().hex, failure="accepted source authority changed")
+        .execution_options(synchronize_session=False)
+    ).close()
+
+
 def transition(session: Session, job: PrimaryFactsJob, state: str) -> PrimaryFactsJob | None:
     allowed = {
         "allocated": ("corpus",),
@@ -153,6 +167,7 @@ for _operation in (
     "register",
     "pin",
     "retire",
+    "invalidate_source",
     "transition",
     "finish",
 ):

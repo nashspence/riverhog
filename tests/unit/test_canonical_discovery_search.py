@@ -23,14 +23,7 @@ from riverhog_core.canonical_discovery_index import (
     begin_index_build,
     complete_index_build,
     publish_index_build,
-    stage_assertion_page,
-    stage_entry_page,
-    stage_member,
-    stage_membership_page,
-    stage_snapshot_header,
 )
-from riverhog_core.canonical_discovery_relevance import member_relevance, relevance_row_keys
-from riverhog_core.canonical_discovery_rows import iter_index_assertions
 from riverhog_core.canonical_discovery_search import _clause_predicate, discover_artifacts
 from riverhog_core.catalog_db import Base, create_catalog_engine
 from riverhog_core.catalog_models import (
@@ -67,6 +60,7 @@ from riverhog_provenance_contracts import ContractCatalog
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.discovery_index import stage_fixture_program
 from tests.support.member_history import member_history_selection_fixture
 from tests.unit.db_helpers import sqlite_url
 
@@ -119,50 +113,21 @@ def _indexed_collection(session: Session) -> str:
     )
     catalog = ContractCatalog((collection_production_contract(),))
     summary = validate_journal(produced.content, catalog=catalog)
-    rows = tuple(iter_index_assertions(summary))
-    history_binding, history_closure, _ = member_history_selection_fixture(
+    history_binding, history_closure, objects = member_history_selection_fixture(
         member, produced.binding, {summary.journal_id: summary}
     )
-    with history_closure:
-        relevance = member_relevance(
-            member=member,
-            binding=produced.binding,
-            primary=summary,
-            corpus={summary.journal_id: summary},
-            delivery_context_id=collection.delivery_context_id,
-            catalog=catalog,
-            history_binding=history_binding,
-            closure=history_closure,
-        )
-
-    memberships = tuple(
-        (artifact_id, row_key, scope) for row_key, scope in relevance_row_keys(relevance)
-    )
+    history_closure.close()
     build_id = begin_index_build(session, collection_id=1)
-    stage_snapshot_header(session, build_id=build_id, summary=summary)
-    stage_entry_page(session, build_id=build_id, summary=summary, start=0)
-    for start in range(0, len(rows), 32):
-        stage_assertion_page(session, build_id=build_id, rows=rows[start : start + 32])
-    stage_member(
+    facts = stage_fixture_program(
         session,
         build_id=build_id,
-        artifact_id=artifact_id,
-        bytes=len(payload),
-        sha256=member.sha256,
-        journal_id=summary.journal_id,
-        prefix_sha256=summary.journal_sha256,
-        delivery_association_id=produced.binding.delivery_association_id,
+        corpus={summary.journal_id: summary},
+        objects=objects,
+        selections=((history_binding, collection.delivery_context_id),),
     )
-    session.flush()
-    stage_membership_page(session, build_id=build_id, rows=memberships)
-    complete_index_build(
-        session,
-        build_id=build_id,
-        expected_snapshots=1,
-        expected_members=1,
-        expected_memberships=len(memberships),
-    )
+    complete_index_build(session, build_id=build_id, expected_facts=facts, expected_members=1)
     publish_index_build(session, build_id=build_id)
+    summary.close()
     session.commit()
     return artifact_id
 
@@ -190,7 +155,7 @@ def test_native_discovery_returns_exact_hint_support_and_fences_changed_reads() 
             }
         )
         page = discover_artifacts(session, request=request, principal=None, position=None)
-        wire_page = {key: value for key, value in page.items() if key != "_next_position"}
+        wire_page = {key: value for key, value in page.items() if not key.startswith("_")}
         DiscoveryPageOut.model_validate({**wire_page, "next_page_token": None})
         assert page["complete"] is True
         assert page["artifacts"][0]["artifact"]["artifact_id"] == artifact_id
@@ -206,7 +171,7 @@ def test_native_discovery_returns_exact_hint_support_and_fences_changed_reads() 
                 session,
                 request=request,
                 principal=None,
-                position=(page["read_identity"], "1", artifact_id),
+                position=(page["read_identity"], page["_query_id"], "1", artifact_id),
             )
     engine.dispose()
 
@@ -405,13 +370,12 @@ def test_profile_candidate_values_remain_on_the_same_assertion(tmp_path: Path) -
                     build_id=template.build_id,
                     row_key=key,
                     journal_id=template.journal_id,
-                    prefix_sha256=template.prefix_sha256,
                     sequence=template.sequence,
                     entry_id=template.entry_id,
                     assertion_id=template.assertion_id,
                     referent_id=template.referent_id,
                     kind="reported_description",
-                    assertion_state="effective",
+                    retired_sequence=None,
                     assertion_sha256=key,
                     canonical_json=b"{}",
                 )
@@ -488,13 +452,12 @@ def test_all_profile_values_require_one_matching_section(operator, tmp_path: Pat
                     build_id=template.build_id,
                     row_key=key,
                     journal_id=template.journal_id,
-                    prefix_sha256=template.prefix_sha256,
                     sequence=template.sequence,
                     entry_id=template.entry_id,
                     assertion_id=template.assertion_id,
                     referent_id=template.referent_id,
                     kind="reported_description",
-                    assertion_state="effective",
+                    retired_sequence=None,
                     assertion_sha256=key,
                     canonical_json=b"{}",
                 )

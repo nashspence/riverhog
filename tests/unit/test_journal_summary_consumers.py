@@ -2,22 +2,26 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections import Counter
 
 import pytest
+from riverhog_archive_contracts import HistoryJournalAnchor
 from riverhog_canonical_json import canonical_json_bytes
-from riverhog_core.canonical_discovery_rebuild import _ArchiveCorpus
-from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
+from riverhog_core.canonical_history_preparation import prepare_archive_history
 from riverhog_growth_contracts import growth_binding, project_bindings, validate_execution_samples
+from riverhog_protocol.collection_production_provenance import COLLECTION_MEMBER_ROLE
 from riverhog_provenance import (
     BoundedSourceObserver,
     BytesSource,
     JournalSummary,
+    ProvenanceValidationError,
     assertion,
     create_journal,
     journal_store,
     reference,
     validate_journal,
 )
+from sqlite_admission import SqliteCleanupPending
 
 from scripts.validation_numeric import numeric_policy_from_environment
 
@@ -40,29 +44,60 @@ def source(text_octets=0, *, journal_id=None):
     )
 
 
-def test_native_archive_corpus_eviction_releases_only_its_owned_lease():
+def test_native_archive_preparation_retains_exact_facts_and_receives_its_original():
     raw = [source() for _ in range(3)]
-    documents = {}
+    documents, anchors = {}, []
     for content in raw:
         with validate_journal(content) as summary:
             documents[summary.journal_id] = content
-    identities = list(documents)
+            anchors.append(HistoryJournalAnchor.from_mapping(summary.anchor))
+    reads = Counter()
+    current = [True]
 
     class Reader:
         def iter_journal_range(self, identity):
+            reads[identity] += 1
             yield documents[identity]
 
-    with _ArchiveCorpus(Reader()) as corpus:
-        with corpus[identities[0]].borrow() as selected:
-            projection = selected._store._storage
-            expected = selected.materialize()
-            corpus[identities[1]]
-            corpus[identities[2]]
-            assert identities[0] not in corpus.cache
-            assert selected.materialize() == expected and projection.directory.exists()
-        assert not projection.directory.exists()
-        remaining = [value._store._storage.directory for value in corpus.cache.values()]
-    assert not any(path.exists() for path in remaining)
+    def require_current():
+        if not current[0]:
+            raise RuntimeError("archive source is no longer current")
+
+    retained = []
+    provider = prepare_archive_history(
+        Reader(), require_current=require_current, on_storage_open=retained.append
+    )
+    directory = provider._directory
+    try:
+        assert retained == [provider]
+        program = provider.corpus.history_facts()
+        selected = provider.snapshot(anchors[0])
+        first = program.admit_snapshot(anchors[0], provider)
+        expected = {"anchor": anchors[0].to_mapping()}
+        for anchor in anchors[1:]:
+            program.admit_snapshot(anchor, provider)
+        with pytest.raises(ProvenanceValidationError, match="source revision"):
+            selected.require_current()
+        selected.close()
+        assert (
+            next(
+                fact.payload
+                for fact in program.fact_page(limit=128)
+                if fact.kind == "prefix" and fact.key == first
+            )
+            == expected
+        )
+        with provider.snapshot(anchors[0]) as fresh:
+            fresh.require_current()
+        assert b"".join(provider.journal_prefix(anchors[0])) == raw[0]
+        assert reads == Counter({anchor.journal_id: 1 for anchor in anchors})
+        assert directory.exists()
+        current[0] = False
+        with pytest.raises(RuntimeError, match="no longer current"):
+            provider.snapshot(anchors[0])
+    finally:
+        provider.close()
+    assert provider.cleanup_complete and not directory.exists()
 
 
 @pytest.mark.growth_witness(
@@ -125,72 +160,85 @@ def test_native_summary_borrow_records_actual_work(monkeypatch, record_property)
     record_property("growth_samples", samples)
 
 
-def test_native_staged_corpus_cache_eviction_preserves_an_independent_reader(
-    tmp_path, *, journal_constructions
+def test_native_staged_preparation_reborrows_current_sources_and_receives_original_handles(
+    tmp_path,
 ):
-    from riverhog_core.services.collection_uploads import _StagedCanonicalCorpus
-    from sqlalchemy.orm import Session
+    from riverhog_core.catalog_db import session_scope
+    from riverhog_core.catalog_models import CollectionUploadRecord
+    from riverhog_core.services.collection_uploads import admission_provenance_catalog
 
-    from tests.unit.test_staged_journal_range import JOURNAL, Chunk, Journal, staged_transport
+    from tests.unit.test_collection_upload_preparation import _case
+    from tests.unit.test_collection_uploads import _upload_provenance_journal
 
-    content = [source(journal_id=JOURNAL), source(), source()]
-    identities = []
+    content = [source() for _ in range(3)]
+    anchors = []
     for raw in content:
         with validate_journal(raw) as summary:
-            identities.append(summary.journal_id)
-    with staged_transport(tmp_path, 1, last_octets=len(content[0])) as (engine, _):
-        with Session(engine) as session, session.begin():
-            record = session.get(Journal, (1, JOURNAL))
-            record.state = "sealed"
-            record.sha256 = hashlib.sha256(content[0]).hexdigest()
-            session.get(Chunk, (1, JOURNAL, 0)).content = content[0]
-            for identity, raw in zip(identities[1:], content[1:], strict=True):
-                session.add(
-                    Journal(
-                        collection_id=1,
-                        journal_id=identity,
-                        bytes=len(raw),
-                        sha256=hashlib.sha256(raw).hexdigest(),
-                        accepted_bytes=len(raw),
-                        next_chunk_ordinal=1,
-                        content_hash_state="{}",
-                        state="sealed",
-                    )
+            anchors.append(HistoryJournalAnchor.from_mapping(summary.anchor))
+    with _case(tmp_path, "segment") as case:
+        for anchor, raw in zip(anchors, content, strict=True):
+            _upload_provenance_journal(
+                case.service,
+                case.collection_id,
+                anchor.journal_id,
+                raw,
+                hashlib.sha256(raw).hexdigest(),
+            )
+        owner = case.service._primary_facts
+        old_views = []
+
+        def selected(anchor, *, retain_view=False):
+            def use(program, provider, _readiness):
+                view = provider.snapshot(anchor)
+                if retain_view and not old_views:
+                    old_views.append(view)
+                else:
+                    view.close()
+                node = program.admit_snapshot(anchor, provider)
+                fact = next(
+                    fact
+                    for fact in program.fact_page(limit=128)
+                    if fact.kind == "prefix" and fact.key == node
                 )
-                session.flush()
-                session.add(
-                    Chunk(
-                        collection_id=1, journal_id=identity, ordinal=0, byte_offset=0, content=raw
+                return node, dict(fact.payload), provider.workspace_id
+
+            for _ in range(16):
+                # Every preparation atom acquires a new catalog transaction;
+                # accepted detached facts are the only shared source state.
+                with session_scope(case.factory) as session:
+                    result = owner.history(
+                        session,
+                        session.get(CollectionUploadRecord, case.collection_id),
+                        result_resources=None,
+                        catalog=admission_provenance_catalog(),
+                        read_structure=lambda _path: pytest.fail("snapshot has no structure input"),
+                        member_role=COLLECTION_MEMBER_ROLE,
+                        use=use,
                     )
-                )
-        with (
-            Session(engine) as session,
-            _StagedCanonicalCorpus(
-                session,
-                1,
-                result_resources=UploadJournalResultResources(
-                    construction_factory=journal_constructions.retain
-                ),
-                open_summary=lambda identity, receiver: validate_journal(
-                    content[identities.index(identity)]
-                ),
-            ) as corpus,
-        ):
-            with corpus[identities[0]].borrow() as selected:
-                directory = selected._store._storage.directory
-                expected = selected.materialize()
-                corpus[identities[1]]
-                corpus[identities[2]]
-                assert len(corpus.cache) == 2 and identities[0] not in corpus.cache
-                assert len(corpus._result_resources._openings) == 3
-                assert selected.materialize() == expected and directory.exists()
-                original_anchor = selected.anchor
-                assert corpus[identities[0]].anchor == original_anchor
-                assert len(corpus._result_resources._openings) == 3
-                assert len(corpus.cache) == 2 and selected.materialize() == expected
-            assert not directory.exists()
-            corpus[identities[2]]
-            assert identities[0] in corpus.cache and len(corpus.cache) == 2
-            assert corpus[identities[0]].anchor == original_anchor
-            remaining = [row.result._store._storage.directory for row in corpus.cache.values()]
-        assert not any(path.exists() for path in remaining)
+                if result is not None:
+                    return result
+            pytest.fail("fixed source fixture did not finish bounded preparation turns")
+
+        first = selected(anchors[0], retain_view=True)
+        for anchor in anchors[1:]:
+            assert selected(anchor)[2] == first[2]
+        with pytest.raises(ProvenanceValidationError, match="source revision"):
+            old_views[0].require_current()
+        openings = owner.metrics["native_openings"]
+        admissions = owner.metrics["source_admissions"]
+        assert openings == 3 and owner.metrics["source_frame_reads"] == 3
+        assert selected(anchors[0]) == first
+        assert owner.metrics["native_openings"] == openings
+        assert owner.metrics["source_admissions"] > admissions
+        original = owner._owners[case.collection_id]
+        assert not original.input_results.pending
+        with session_scope(case.factory) as session:
+            assert owner.retire(session, case.collection_id)
+        assert not owner.pending and original.workspace.received
+        assert not original.input_results.pending
+        assert original.memo.cleanup_complete
+        with pytest.raises(SqliteCleanupPending, match="closing"):
+            original.memo.execute("SELECT 1")
+        with pytest.raises(RuntimeError, match="corpus is closed"):
+            old_views[0].require_current()
+        old_views[0].close()

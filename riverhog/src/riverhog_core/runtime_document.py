@@ -444,6 +444,18 @@ class RiverhogDocument(_Document):
     event_context_retention: str = "30d"
     event_context_reap_batch_size: int = Field(default=100, ge=1)
     browse_token_lifetime: str = "24h"
+    discovery_query_concurrency: int = Field(
+        default=2,
+        ge=1,
+        strict=True,
+        description="Maximum active discovery turns, including originals awaiting receiving.",
+    )
+    discovery_query_reap_batch_size: int = Field(
+        default=100,
+        ge=1,
+        strict=True,
+        description="Maximum query spool rows reclaimed by one maintenance turn.",
+    )
     catalog_sync_bootstrap_lifetime: str = "7d"
     catalog_sync_cursor_lifetime: str = "24h"
     catalog_sync_history_retention: str = "30d"
@@ -575,6 +587,8 @@ def load_runtime_document(path: Path) -> RuntimeConfig:
         catalog_sync_history_retention=parse_duration(document.catalog_sync_history_retention),
         catalog_sync_page_size_max=document.catalog_sync_page_size_max,
         catalog_sync_history_reap_batch_size=document.catalog_sync_history_reap_batch_size,
+        discovery_query_concurrency=document.discovery_query_concurrency,
+        discovery_query_reap_batch_size=document.discovery_query_reap_batch_size,
         archive_input=document.archive_input.grants(),
         archive_execution=document.archive_execution.tuning(),
         archive_write=document.archive_write.grants(),

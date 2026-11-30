@@ -33,6 +33,7 @@ from riverhog_protocol.collection_completion import (
 )
 from riverhog_protocol.errors import Conflict
 
+from tests.support.finalization import select_custody_source
 from tests.unit.test_archive_artifact_custody_receipt import (
     _counts,
     _terminal,
@@ -119,7 +120,7 @@ def _kind(selection):
 
 def _prime(case, kind):
     for _ in range(4):
-        selected = case.service._select_artifact_custody(1, case.member_id)
+        selected = select_custody_source(case.service, 1, case.member_id)
         assert selected is not None
         if _kind(selected) == kind:
             return selected
@@ -137,7 +138,7 @@ def test_verified_member_custody_uses_actual_retained_dependencies_before_the_re
 ):
     with _case(tmp_path, monkeypatch, mode=mode) as case:
         for kind in ("structure", "journal", "receipt"):
-            assert _kind(case.service._select_artifact_custody(1, case.member_id)) == kind
+            assert _kind(select_custody_source(case.service, 1, case.member_id)) == kind
             owner = _owner(case)
             assert not owner.has_pending
             assert owner.advance() is True and not owner.has_pending

@@ -38,6 +38,7 @@ from riverhog_archive_contracts.member_binding_tree import (
     BindingTreeCommitment,
     MemberBindingTreeCheckpoint,
     binding_tree_commitment,
+    indexed_binding_inclusion,
     verify_binding_inclusion,
 )
 from riverhog_archive_contracts.member_history import (
@@ -144,6 +145,7 @@ __all__ = [
     "MemberBindingTreeCheckpoint",
     "BindingTreeCommitment",
     "binding_tree_commitment",
+    "indexed_binding_inclusion",
     "verify_binding_inclusion",
     "PAGE_BYTES_MAX",
     "PAGE_RECORDS_MAX",

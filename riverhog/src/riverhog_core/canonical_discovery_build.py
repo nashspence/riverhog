@@ -1,73 +1,29 @@
-"""Shared bounded staging for initial admission and archive-only index rebuilds."""
+"""Bounded catalog export from the operation's shared accepted history program."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from itertools import islice
-
-from riverhog_protocol import (
-    ArtifactMemberIdentityDocument,
-    CollectionArtifactProvenanceBindingDocument,
-)
-from riverhog_provenance import JournalSummary
-from riverhog_provenance_contracts import ContractCatalog
+from riverhog_provenance.history_facts import HistoryFactProgram
 from sqlalchemy.orm import Session
 
-from riverhog_core.canonical_discovery_index import (
-    stage_assertion_page,
-    stage_entry_page,
-    stage_member,
-    stage_membership_page,
-    stage_snapshot_header,
-)
-from riverhog_core.canonical_discovery_relevance import (
-    MemberRelevance,
-    relevance_row_keys,
-    snapshots_for_relevance,
-)
-from riverhog_core.canonical_discovery_rows import iter_index_assertions
-from riverhog_core.catalog_provenance_index_models import CollectionProvenanceIndexSnapshotRecord
+from riverhog_core.canonical_discovery_index import stage_history_fact_page
 
 
-def stage_relevant_member(
-    session: Session,
-    *,
-    build_id: str,
-    member: ArtifactMemberIdentityDocument,
-    binding: CollectionArtifactProvenanceBindingDocument,
-    primary: JournalSummary,
-    relevance: MemberRelevance,
-    corpus: Mapping[str, JournalSummary],
-    catalog: ContractCatalog,
-) -> int:
-    for summary in snapshots_for_relevance(relevance, corpus=corpus, catalog=catalog):
-        snapshot_key = (build_id, summary.journal_id, summary.journal_sha256)
-        if session.get(CollectionProvenanceIndexSnapshotRecord, snapshot_key) is not None:
-            continue
-        stage_snapshot_header(session, build_id=build_id, summary=summary)
-        session.flush()
-        for start in range(0, len(summary.frames), 128):
-            stage_entry_page(session, build_id=build_id, summary=summary, start=start)
-        session.flush()
-        rows = iter_index_assertions(summary)
-        while batch := tuple(islice(rows, 2)):
-            stage_assertion_page(session, build_id=build_id, rows=batch)
-    stage_member(
-        session,
-        build_id=build_id,
-        artifact_id=member.artifact_id,
-        bytes=int(member.bytes),
-        sha256=member.sha256,
-        journal_id=primary.journal_id,
-        prefix_sha256=primary.journal_sha256,
-        delivery_association_id=binding.delivery_association_id,
-    )
-    session.flush()
-    memberships = 0
-    membership_rows = (
-        (member.artifact_id, row_key, scope) for row_key, scope in relevance_row_keys(relevance)
-    )
-    while membership_batch := tuple(islice(membership_rows, 1024)):
-        stage_membership_page(session, build_id=build_id, rows=membership_batch)
-        memberships += len(membership_batch)
-    return memberships
+def stage_compact_program_page(
+    session: Session, *, build_id: str, program: HistoryFactProgram, after: int = 0
+) -> tuple[int, int]:
+    """Export one latest-fact page after source facts have completely sealed.
+
+    The sparse source ordinal is a position, never a count or an authority. The
+    caller retains the original program and its current source borrower.
+    """
+    facts = program.completed_fact_page(after=after, limit=32)
+    if not facts:
+        return after, 0
+    # Each original fact is admitted separately so one wide valid assertion
+    # does not cause a page-size guess to reject unrelated neighboring facts.
+    for fact in facts:
+        stage_history_fact_page(session, build_id=build_id, facts=(fact,))
+    return facts[-1].ordinal, len(facts)
+
+
+__all__ = ["stage_compact_program_page"]

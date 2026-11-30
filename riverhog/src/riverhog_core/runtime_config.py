@@ -142,6 +142,8 @@ class RuntimeConfig:
     event_context_reap_batch_size: int = 100
     browse_token_signing_key: str = field(default="", repr=False)
     browse_token_lifetime: timedelta = field(default_factory=lambda: timedelta(hours=24))
+    discovery_query_concurrency: int = 2
+    discovery_query_reap_batch_size: int = 100
     catalog_sync_bootstrap_lifetime: timedelta = field(default_factory=lambda: timedelta(days=7))
     catalog_sync_cursor_lifetime: timedelta = field(default_factory=lambda: timedelta(hours=24))
     catalog_sync_history_retention: timedelta = field(default_factory=lambda: timedelta(days=30))
@@ -211,6 +213,16 @@ class RuntimeConfig:
             raise ValueError("catalog_sync_page_size_max must be within the v1 wire bound")
         if self.catalog_sync_history_reap_batch_size < 1:
             raise ValueError("catalog_sync_history_reap_batch_size must be positive")
+        if (
+            type(self.discovery_query_concurrency) is not int
+            or self.discovery_query_concurrency < 1
+        ):
+            raise ValueError("discovery_query_concurrency must be positive")
+        if (
+            type(self.discovery_query_reap_batch_size) is not int
+            or self.discovery_query_reap_batch_size < 1
+        ):
+            raise ValueError("discovery_query_reap_batch_size must be positive")
         if self.event_context_retention.total_seconds() <= 0:
             raise ValueError("event_context_retention must be > 0")
         if self.event_context_reap_batch_size < 1:

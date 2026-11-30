@@ -6,7 +6,6 @@ import logging
 import re
 import secrets
 import uuid
-from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -18,7 +17,6 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 from http_api_contracts import BrowseScalar, closed_literal_values
 from riverhog_age import UploadState
 from riverhog_archive_contracts import (
-    BOUND_HISTORY_EXTENT,
     MEMBER_HISTORY_IMPORTS_SCHEMA,
     MEMBER_HISTORY_ROOTS_SCHEMA,
     PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX,
@@ -40,6 +38,7 @@ from riverhog_archive_contracts import (
     member_history_object_path,
     provenance_structure_identity,
     provenance_structure_object_id,
+    source_binding_proof_object_path,
     verify_member_history_sets,
     verify_record_pages,
 )
@@ -99,7 +98,6 @@ from riverhog_protocol.collection_production_provenance import (
     COLLECTION_PRODUCTION_CONTRACT_ID,
     EXECUTION_COMPLETION_SCHEMA_ID,
     collection_production_contract,
-    validate_member_completion_requirement,
 )
 from riverhog_protocol.collection_workflows import ArtifactDispositionSetIdentity
 from riverhog_protocol.errors import (
@@ -128,9 +126,10 @@ from riverhog_protocol.transport import (
 from riverhog_provenance import (
     JOURNAL_FRAMING_ALGORITHM,
     CanonicalCorpusValidator,
+    CorpusSnapshotView,
+    HistoryFactProgram,
     JournalFramingAdvance,
     JournalFramingCursor,
-    JournalSummary,
     MemberHistoryClosure,
     ProvenanceValidationError,
     advance_journal_framing,
@@ -191,14 +190,12 @@ from riverhog_core.archive_volume_receipts import (
     stored_nonnegative_int,
 )
 from riverhog_core.browse import bounded_page, keyset_statement, validate_page_size
-from riverhog_core.canonical_discovery_build import stage_relevant_member
+from riverhog_core.canonical_discovery_build import stage_compact_program_page
 from riverhog_core.canonical_discovery_index import (
     begin_index_build,
     complete_index_build,
     publish_index_build,
-)
-from riverhog_core.canonical_discovery_relevance import (
-    member_relevance,
+    stage_compact_member,
 )
 from riverhog_core.catalog_archive_write_models import ArchiveWriteControlRecord
 from riverhog_core.catalog_db import (
@@ -252,10 +249,6 @@ from riverhog_core.catalog_models import (
     CollectionUploadTagRecord,
     RetrievalCacheLeaseRecord,
 )
-from riverhog_core.catalog_provenance_index_models import (
-    CollectionProvenanceIndexMembershipRecord,
-    CollectionProvenanceIndexSnapshotRecord,
-)
 from riverhog_core.catalog_workflow_models import (
     CollectionProcessingClaimArtifactRecord,
     CollectionProcessingClaimInputRecord,
@@ -276,9 +269,6 @@ from riverhog_core.collection_creation_identity import (
     CollectionUploadCreationIdentityPayload,
 )
 from riverhog_core.collection_plan import CollectionVolumePolicy
-from riverhog_core.collection_production_validation import (
-    validate_collection_production_records,
-)
 from riverhog_core.domain.archive import (
     ArchiveArtifact,
     PackVolumePlan,
@@ -307,9 +297,7 @@ from riverhog_core.ports.archive_upload_checkpoints import (
     RawUploadCheckpointStore,
 )
 from riverhog_core.ports.retrieval_cache import RetrievalCache
-from riverhog_core.provenance_binding import verify_member_binding
 from riverhog_core.provenance_catalog import admission_provenance_catalog
-from riverhog_core.provenance_custody_set import ProvenanceCustodySet
 from riverhog_core.raw_upload import RawUploadCheckpoint, RawVolumeUploader
 from riverhog_core.raw_volume import parse_raw_volume_plan, raw_volume_plan_bytes
 from riverhog_core.retrieval_cache_receipts import (
@@ -368,7 +356,6 @@ from riverhog_core.services.retrieval_cache import register_cache_ready
 from riverhog_core.services.upload_custody_growth import custody_readback_declaration
 from riverhog_core.services.upload_custody_projection import upload_custody_payload
 from riverhog_core.services.upload_journal_result_receiving import (
-    UploadJournalResultOpening,
     UploadJournalResultResources,
 )
 from riverhog_core.services.upload_session_projection import upload_session_payload
@@ -487,6 +474,9 @@ if TYPE_CHECKING:
     from riverhog_core.services.archive_upload_terminal_turn import ArchiveUploadTerminalTurn
     from riverhog_core.services.cache_population_cleanup_registry import CacheCleanupCreate
     from riverhog_core.services.physical_execution import PhysicalExecutionKey
+
+    from .upload_history_readiness import UploadHistoryReadiness
+    from .upload_primary_facts import UploadHistoryProvider, UploadPrimaryFactsOwner
 
 
 class SqlAlchemyCollectionUploadService:
@@ -1677,6 +1667,14 @@ class SqlAlchemyCollectionUploadService:
                 }
             )
 
+    def _notify_archive_maintenance(self) -> None:
+        """Hint after durable commit; a lost hint never changes the acknowledgement."""
+        if self._archive_maintenance_wakeup is not None:
+            try:
+                self._archive_maintenance_wakeup()
+            except Exception:
+                _LOG.exception("archive maintenance wake hint failed")
+
     def bind_artifact_provenance(
         self,
         collection_id: int,
@@ -1741,6 +1739,7 @@ class SqlAlchemyCollectionUploadService:
                     raise Conflict("artifact provenance binding retry differs from accepted anchor")
                 refresh_custody_member(session, upload, artifact_id)
             _touch_upload(upload, config=self._config)
+        self._notify_archive_maintenance()
         return {
             "bindings": [binding.model_dump(mode="json") for binding in batch.bindings],
         }
@@ -1768,6 +1767,7 @@ class SqlAlchemyCollectionUploadService:
             raise BadRequest("input history set has the wrong record schema")
         normalized_id = _collection_id(collection_id)
         encoded = canonical_json_bytes(authority.to_mapping()).decode("utf-8")
+        self._prepare_member_history_inputs(normalized_id, str(artifact_id), authority)
         with session_scope(self._session_factory) as session:
             _writer(session)
             upload = session.scalar(
@@ -1795,60 +1795,112 @@ class SqlAlchemyCollectionUploadService:
             verify_record_pages(
                 authority, _iter_staged_history_pages(session, normalized_id, authority)
             )
-            with _staged_history_closure(session, normalized_id) as closure:
-                for page in _iter_staged_history_pages(session, normalized_id, authority):
-                    for row in page.records:
-                        imported = MemberHistoryImport.from_mapping(row["value"])
-                        if imported.key != row["key"]:
-                            raise Conflict(
-                                "input-history selection key differs from its source scope"
+            for page in _iter_staged_history_pages(session, normalized_id, authority):
+                for row in page.records:
+                    imported = MemberHistoryImport.from_mapping(row["value"])
+                    if imported.key != row["key"]:
+                        raise Conflict("input-history selection key differs from its source scope")
+                    if upload.initiated_by_principal_id.startswith("processing:"):
+                        claim = session.scalar(
+                            select(CollectionProcessingClaimRecord).where(
+                                CollectionProcessingClaimRecord.execution_id
+                                == upload.initiated_by_principal_id.removeprefix("processing:")
                             )
-                        closure.resolve_import(imported)
-                        if upload.initiated_by_principal_id.startswith("processing:"):
-                            claim = session.scalar(
-                                select(CollectionProcessingClaimRecord).where(
-                                    CollectionProcessingClaimRecord.execution_id
-                                    == upload.initiated_by_principal_id.removeprefix("processing:")
-                                )
+                        )
+                        accepted = (
+                            None
+                            if claim is None
+                            else session.get(
+                                CollectionProcessingClaimInputRecord,
+                                (claim.id, imported.source_collection_id),
                             )
-                            accepted = (
-                                None
-                                if claim is None
-                                else session.get(
-                                    CollectionProcessingClaimInputRecord,
-                                    (claim.id, imported.source_collection_id),
-                                )
+                        )
+                        member = (
+                            None
+                            if claim is None
+                            else session.get(
+                                CollectionProcessingClaimArtifactRecord,
+                                (
+                                    claim.id,
+                                    imported.source_collection_id,
+                                    str(imported.source_artifact_id),
+                                ),
                             )
-                            member = (
-                                None
-                                if claim is None
-                                else session.get(
-                                    CollectionProcessingClaimArtifactRecord,
-                                    (
-                                        claim.id,
-                                        imported.source_collection_id,
-                                        str(imported.source_artifact_id),
+                        )
+                        proof = SourceMemberHistoryBindingProof.from_json_bytes(
+                            b"".join(
+                                _read_staged_history_structure(
+                                    session,
+                                    normalized_id,
+                                    source_binding_proof_object_path(
+                                        imported.source_binding_proof_sha256
                                     ),
                                 )
                             )
-                            proof = closure.store.source_proof(imported)
-                            if (
-                                accepted is None
-                                or member is None
-                                or accepted.archive_root_sha256
-                                != imported.source_archive_root_sha256
-                                or accepted.artifact_set_identity
-                                != imported.source_artifact_set_sha256
-                                or member.bytes != proof.binding.bytes
-                                or member.sha256 != proof.binding.sha256
-                            ):
-                                raise Forbidden(
-                                    "input-history selection is outside the sealed claim"
-                                )
+                        )
+                        proof.verify_import(imported)
+                        if (
+                            accepted is None
+                            or member is None
+                            or accepted.archive_root_sha256 != imported.source_archive_root_sha256
+                            or accepted.artifact_set_identity != imported.source_artifact_set_sha256
+                            or member.bytes != proof.binding.bytes
+                            or member.sha256 != proof.binding.sha256
+                        ):
+                            raise Forbidden("input-history selection is outside the sealed claim")
             binding.history_imports_ref_json = encoded
             refresh_custody_member(session, upload, str(artifact_id))
             _touch_upload(upload, config=self._config)
+        self._notify_archive_maintenance()
         return authority
+
+    def _prepare_member_history_inputs(
+        self, collection_id: int, artifact_id: str, authority: RecordSetRef
+    ) -> None:
+        """Complete shared declaration admission before accepting its immutable Ref.
+
+        Each source atom commits independently under the registered original
+        owner. A failed response retains actual result receivers in that owner;
+        a later call cannot replace them. No Session crosses an atom boundary.
+        """
+        encoded = canonical_json_bytes(authority.to_mapping()).decode("utf-8")
+        while True:
+            self._primary_facts.metrics["history_declaration_turns"] += 1
+            before = self._primary_facts.metrics["prepared_atoms"]
+            with session_scope(self._session_factory) as session:
+                _writer(session)
+                upload = session.get(CollectionUploadRecord, collection_id)
+                binding = session.get(
+                    CollectionUploadArtifactProvenanceBindingRecord, (collection_id, artifact_id)
+                )
+                if upload is None or binding is None:
+                    raise NotFound("input selection has no accepted member primary")
+                require_open_upload_writes(session, upload)
+                if binding.history_imports_ref_json is not None:
+                    if binding.history_imports_ref_json != encoded:
+                        raise Conflict("accepted input-history extent cannot be replaced")
+                    return
+                if upload.state != "open":
+                    raise Conflict("construction is closed to new input-history selections")
+                result = self._primary_facts.history(
+                    session,
+                    upload,
+                    result_resources=None,
+                    catalog=admission_provenance_catalog(),
+                    read_structure=lambda path: _read_staged_history_structure(
+                        session, collection_id, path
+                    ),
+                    member_role=COLLECTION_MEMBER_ROLE,
+                    use=lambda program, provider, _readiness: program.admit_import_set(
+                        authority, provider
+                    ),
+                )
+            if result is not None:
+                return
+            if self._primary_facts.metrics["prepared_atoms"] == before:
+                raise Conflict(
+                    "input-history preparation is waiting for original resource receiving"
+                )
 
     def get_member_history_inputs(
         self, collection_id: int, artifact_id: ArtifactId
@@ -2143,6 +2195,7 @@ class SqlAlchemyCollectionUploadService:
                     raise Conflict("provenance journal content does not match its exact authority")
                 _begin_upload_journal_capture(session, record)
         self._advance_provenance_journal_validation(normalized_id, journal_id)
+        self._notify_archive_maintenance()
         return self.get_provenance_journal(normalized_id, journal_id)
 
     def _advance_provenance_journal_validation(self, collection_id: int, journal_id: str) -> bool:
@@ -4111,14 +4164,15 @@ class SqlAlchemyCollectionUploadService:
         return progressed
 
     def _select_artifact_custody(
-        self, collection_id: int, artifact_id: str
+        self,
+        collection_id: int,
+        artifact_id: str,
+        result_resources: UploadJournalResultResources,
     ) -> ArtifactCustodySelection | None:
-        """Verify one member's next dependency or complete receipt without provider IO."""
-        pending_segment = None
-        pending_structure = None
-        receipt = None
-        receipt_source = None
-        with read_snapshot(self._session_factory) as session:
+        """Prepare direct inputs or select one original encrypted dependency step."""
+        pending_segment = pending_structure = receipt_source = None
+        with session_scope(self._session_factory) as session:
+            _writer(session)
             upload = session.get(CollectionUploadRecord, collection_id)
             artifact = session.get(CollectionUploadArtifactRecord, (collection_id, artifact_id))
             binding_row = session.get(
@@ -4136,8 +4190,10 @@ class SqlAlchemyCollectionUploadService:
             requirement = (
                 None
                 if upload.completion_requirement_json is None
-                else CollectionCompletionRequirementDocument.model_validate_json(
-                    upload.completion_requirement_json
+                else (
+                    CollectionCompletionRequirementDocument.model_validate_json(
+                        upload.completion_requirement_json
+                    )
                 )
             )
             if upload.initiated_by_principal_id.startswith("processing:") and requirement is None:
@@ -4148,164 +4204,216 @@ class SqlAlchemyCollectionUploadService:
                 _provenance_binding_row(binding_row)
             )
             anchor = HistoryJournalAnchor.from_mapping(primary.journal.model_dump(mode="json"))
-            with (
-                _staged_history_closure(session, collection_id) as closure,
-                ProvenanceCustodySet() as objects,
-            ):
-                with closure.summary_at(anchor) as summary:
-                    verify_member_binding(
-                        member=ArtifactMemberIdentityDocument.model_validate(
-                            {
-                                "artifact_id": artifact_id,
-                                "bytes": str(artifact.bytes),
-                                "sha256": artifact.sha256,
-                            }
-                        ),
-                        binding=primary,
-                        summary=summary,
-                        delivery_context_id=upload.delivery_context_id,
-                    )
-                    validate_collection_production_records(
-                        summary.graph_validation.view,
-                        delivery_context_id=upload.delivery_context_id,
-                    )
-                    association = summary.graph_validation.objects[primary.delivery_association_id]
-                    output_id = validate_member_completion_requirement(
-                        summary.graph_validation.view,
-                        delivery_context_id=upload.delivery_context_id,
-                        state_id=association["state"]["object_id"],
-                        requirement=requirement,
-                    )
-                closure.resolve_snapshot(anchor)
+            verified = self._primary_facts.verify(
+                session,
+                upload,
+                member=ArtifactMemberIdentityDocument.model_validate(
+                    {
+                        "artifact_id": artifact_id,
+                        "bytes": str(artifact.bytes),
+                        "sha256": artifact.sha256,
+                    }
+                ),
+                binding=primary,
+                result_resources=result_resources,
+                catalog=admission_provenance_catalog(),
+            )
+            if verified is None:
+                return None
+            output_id = verified.completion_output_id
+
+            def history_step(
+                program: HistoryFactProgram,
+                provider: UploadHistoryProvider,
+                readiness: UploadHistoryReadiness,
+            ) -> tuple[str | None, ProvenanceJournalRange | None, bool] | None:
+                roots = [program.admit_snapshot(anchor, provider)]
                 if binding_row.history_imports_ref_json is not None:
                     authority = RecordSetRef.from_mapping(
                         json.loads(binding_row.history_imports_ref_json)
                     )
-                    verify_record_pages(
-                        authority, _iter_staged_history_pages(session, collection_id, authority)
-                    )
-                    for page in _iter_staged_history_pages(session, collection_id, authority):
+                    roots.append(program.admit_import_set(authority, provider))
+                readiness.sync(program)
+                while not all(readiness.ready(root) for root in roots):
+                    pending = readiness.pending()
+                    if pending is None:
+                        raise Conflict("history root has an unresolved direct dependency")
+                    node, kind, payload = pending
+                    if kind == "structure":
+                        object_id = provenance_structure_object_id(payload["path"])
                         structure = session.get(
-                            CollectionUploadProvenanceStructureRecord,
-                            (
+                            CollectionUploadProvenanceStructureRecord, (collection_id, object_id)
+                        )
+                        if structure is None or structure.relative_path != payload["path"]:
+                            raise Conflict("history structure lost its accepted custody")
+                        if structure.receipt_json is None:
+                            return object_id, None, False
+                        readiness.acknowledge(node)
+                        continue
+                    selected = HistoryJournalAnchor.from_mapping(payload["anchor"])
+                    journal = session.get(
+                        CollectionUploadProvenanceJournalRecord,
+                        (collection_id, selected.journal_id),
+                    )
+                    if journal is None:
+                        raise Conflict("history prefix lost its accepted source")
+                    covered, offset, size, digest = readiness.journal_coverage(selected.journal_id)
+                    if offset is not None:
+                        sealed = session.get(
+                            CollectionUploadProvenanceCustodyObjectRecord,
+                            (collection_id, journal.journal_id, offset, digest),
+                        )
+                        if sealed is not None:
+                            if sealed.plaintext_bytes != size:
+                                raise Conflict(
+                                    "original encrypted history range changed its extent"
+                                )
+                            readiness.acknowledge_range(journal.journal_id, offset + size)
+                            continue
+                    if covered >= selected.prefix_bytes:
+
+                        def read_prefix_tail(
+                            start: int, count: int, *, journal_id: str = selected.journal_id
+                        ) -> bytes:
+                            return journal_ranges.upload_journal_range_bytes(
+                                session,
                                 collection_id,
-                                provenance_structure_identity(page.to_json_bytes()).object_id,
+                                journal_id,
+                                offset=start,
+                                size=count,
+                            )
+
+                        readiness.verify_prefix(selected, read_prefix_tail)
+                        readiness.acknowledge(node)
+                        continue
+                    if journal.state != "sealed":
+                        return None
+                    if offset is None:
+                        sealed = session.scalar(
+                            select(CollectionUploadProvenanceCustodyObjectRecord)
+                            .where(
+                                CollectionUploadProvenanceCustodyObjectRecord.collection_id
+                                == collection_id,
+                                CollectionUploadProvenanceCustodyObjectRecord.journal_id
+                                == journal.journal_id,
+                                CollectionUploadProvenanceCustodyObjectRecord.byte_offset
+                                == covered,
+                            )
+                            .order_by(
+                                CollectionUploadProvenanceCustodyObjectRecord.plaintext_bytes.desc()
+                            )
+                            .limit(1)
+                        )
+                        offset = covered
+                        size = (
+                            min(
+                                PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX,
+                                selected.prefix_bytes - covered,
+                            )
+                            if sealed is None
+                            else sealed.plaintext_bytes
+                        )
+                        if size > PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX:
+                            raise Conflict("received history range exceeds its owning byte limit")
+                        content = journal_ranges.upload_journal_range_bytes(
+                            session, collection_id, journal.journal_id, offset=offset, size=size
+                        )
+                        digest = readiness.select_range(journal.journal_id, offset, content)
+                        if sealed is not None:
+                            if digest != sealed.plaintext_sha256:
+                                raise Conflict(
+                                    "encrypted custody range differs from accepted source bytes"
+                                )
+                            readiness.acknowledge_range(journal.journal_id, offset + size)
+                            continue
+                    if size is None or digest is None:
+                        raise RuntimeError("pending history range lost its exact source identity")
+                    return (
+                        None,
+                        ProvenanceJournalRange(
+                            journal.journal_id,
+                            journal.bytes,
+                            journal.sha256,
+                            offset,
+                            size,
+                            digest,
+                        ),
+                        False,
+                    )
+                return None, None, True
+
+            selected = self._primary_facts.history(
+                session,
+                upload,
+                result_resources=result_resources,
+                catalog=admission_provenance_catalog(),
+                read_structure=lambda path: _read_staged_history_structure(
+                    session, collection_id, path
+                ),
+                member_role=COLLECTION_MEMBER_ROLE,
+                use=history_step,
+            )
+            if selected is None:
+                return None
+            pending_structure, pending_segment, ready = selected
+            if ready:
+
+                def archive_objects() -> Iterator[CollectionUploadCustodyObjectDocument]:
+                    for volume in session.scalars(
+                        select(CollectionArchiveObjectUploadRecord)
+                        .join(
+                            CollectionUploadArtifactVolumeRecord,
+                            (
+                                CollectionUploadArtifactVolumeRecord.collection_id
+                                == CollectionArchiveObjectUploadRecord.collection_id
+                            )
+                            & (
+                                CollectionUploadArtifactVolumeRecord.object_id
+                                == CollectionArchiveObjectUploadRecord.object_id
                             ),
                         )
-                        if structure is None or structure.receipt_json is None:
-                            pending_structure = provenance_structure_identity(
-                                page.to_json_bytes()
-                            ).object_id
-                            break
-                        objects.add(_provenance_custody_object(structure.receipt_json))
-                        for row in page.records:
-                            closure.resolve_import(MemberHistoryImport.from_mapping(row["value"]))
-                if pending_structure is None:
-                    for content in closure.structure_objects():
-                        identity = provenance_structure_identity(content)
-                        structure = session.get(
-                            CollectionUploadProvenanceStructureRecord,
-                            (collection_id, identity.object_id),
+                        .where(
+                            CollectionUploadArtifactVolumeRecord.collection_id == collection_id,
+                            CollectionUploadArtifactVolumeRecord.artifact_id == artifact_id,
                         )
-                        if structure is None or structure.receipt_json is None:
-                            pending_structure = identity.object_id
-                            break
-                        objects.add(_provenance_custody_object(structure.receipt_json))
-                if pending_structure is None:
-                    for selected in closure.journal_anchors():
-                        journal = session.get(
-                            CollectionUploadProvenanceJournalRecord,
-                            (collection_id, selected.journal_id),
+                        .order_by(CollectionArchiveObjectUploadRecord.object_id)
+                        .execution_options(yield_per=16)
+                    ):
+                        if volume.state != "sealed" or volume.sealed_receipt_json is None:
+                            raise Conflict("early payload lacks complete durable volume custody")
+                        yield CollectionUploadCustodyObjectDocument(
+                            volume_id=volume.object_id,
+                            sealed_receipt_sha256=hashlib.sha256(
+                                volume.sealed_receipt_json.encode("utf-8")
+                            ).hexdigest(),
                         )
-                        if journal is None or journal.state != "sealed":
-                            raise Conflict("early primary dependency lacks sealed custody")
-                        for offset in range(
-                            0, selected.prefix_bytes, PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX
-                        ):
-                            size = min(
-                                PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX, selected.prefix_bytes - offset
-                            )
-                            content = journal_ranges.upload_journal_range_bytes(
-                                session, collection_id, journal.journal_id, offset=offset, size=size
-                            )
-                            segment_sha256 = hashlib.sha256(content).hexdigest()
-                            sealed = session.get(
-                                CollectionUploadProvenanceCustodyObjectRecord,
-                                (collection_id, journal.journal_id, offset, segment_sha256),
-                            )
-                            if sealed is None:
-                                pending_segment = ProvenanceJournalRange(
-                                    journal.journal_id,
-                                    journal.bytes,
-                                    journal.sha256,
-                                    offset,
-                                    size,
-                                    segment_sha256,
-                                )
-                                break
-                            objects.add(_provenance_custody_object(sealed.receipt_json))
-                        if pending_segment is not None:
-                            break
-                if pending_structure is None and pending_segment is None:
 
-                    def archive_objects() -> Iterator[CollectionUploadCustodyObjectDocument]:
-                        for volume in session.scalars(
-                            select(CollectionArchiveObjectUploadRecord)
-                            .join(
-                                CollectionUploadArtifactVolumeRecord,
-                                (
-                                    CollectionUploadArtifactVolumeRecord.collection_id
-                                    == CollectionArchiveObjectUploadRecord.collection_id
-                                )
-                                & (
-                                    CollectionUploadArtifactVolumeRecord.object_id
-                                    == CollectionArchiveObjectUploadRecord.object_id
-                                ),
-                            )
-                            .where(
-                                CollectionUploadArtifactVolumeRecord.collection_id == collection_id,
-                                CollectionUploadArtifactVolumeRecord.artifact_id == artifact_id,
-                            )
-                            .order_by(CollectionArchiveObjectUploadRecord.object_id)
-                            .execution_options(yield_per=16)
-                        ):
-                            if volume.state != "sealed" or volume.sealed_receipt_json is None:
-                                raise Conflict(
-                                    "early payload lacks complete durable volume custody"
-                                )
-                            yield CollectionUploadCustodyObjectDocument(
-                                volume_id=volume.object_id,
-                                sealed_receipt_sha256=hashlib.sha256(
-                                    volume.sealed_receipt_json.encode("utf-8")
-                                ).hexdigest(),
-                            )
-
-                    receipt = CollectionUploadArtifactCustodyReceiptDocument.seal(
-                        collection_id=collection_id,
-                        archive_generation=upload.archive_generation,
-                        artifact_id=ArtifactId(artifact_id),
-                        bytes=artifact.bytes,
-                        sha256=artifact.sha256,
-                        primary=primary,
-                        completion_requirement_sha256=None
-                        if requirement is None
-                        else requirement.identity,
-                        archive_objects=archive_objects(),
-                        early_inputs=None
-                        if binding_row.history_imports_ref_json is None
-                        else ArchiveRecordSetReferenceDocument.model_validate_json(
-                            binding_row.history_imports_ref_json
-                        ),
-                    )
-                    receipt_source = ArchiveArtifactCustodyReceiptSource.capture(
-                        session,
-                        upload,
-                        artifact,
-                        binding_row,
-                        receipt=receipt,
-                        completion_output_id=output_id,
-                        grants=self._config.archive_write,
-                    )
+                receipt = CollectionUploadArtifactCustodyReceiptDocument.seal(
+                    collection_id=collection_id,
+                    archive_generation=upload.archive_generation,
+                    artifact_id=ArtifactId(artifact_id),
+                    bytes=artifact.bytes,
+                    sha256=artifact.sha256,
+                    primary=primary,
+                    completion_requirement_sha256=None
+                    if requirement is None
+                    else requirement.identity,
+                    archive_objects=archive_objects(),
+                    early_inputs=None
+                    if binding_row.history_imports_ref_json is None
+                    else ArchiveRecordSetReferenceDocument.model_validate_json(
+                        binding_row.history_imports_ref_json
+                    ),
+                )
+                receipt_source = ArchiveArtifactCustodyReceiptSource.capture(
+                    session,
+                    upload,
+                    artifact,
+                    binding_row,
+                    receipt=receipt,
+                    completion_output_id=output_id,
+                    grants=self._config.archive_write,
+                )
         if pending_structure is None and pending_segment is None and receipt_source is None:
             return None
         return ArtifactCustodySelection(
@@ -4327,6 +4435,7 @@ class SqlAlchemyCollectionUploadService:
             archive_stores=self._archive_stores,
             forward_guard=forward_guard,
             select_source=partial(self._select_artifact_custody, collection_id, artifact_id),
+            construction_factory=self._journal_storage.journal,
         )
 
     def _advance_catalog_projection(
@@ -4355,7 +4464,6 @@ class SqlAlchemyCollectionUploadService:
         *,
         result_resources: UploadJournalResultResources,
     ) -> bool:
-        collection_id = upload.collection_id
         phase = upload.catalog_phase
         if phase == "complete":
             return False
@@ -4378,20 +4486,11 @@ class SqlAlchemyCollectionUploadService:
         elif phase == "artifact-objects":
             _advance_catalog_artifact_objects(session, upload)
         elif phase == "index":
-            from .upload_journal_result import open_upload_journal_result
-
             _advance_catalog_canonical_index(
                 session,
                 upload,
                 result_resources=result_resources,
-                open_summary=lambda journal_id, receiver: open_upload_journal_result(
-                    session,
-                    self._journal_validation_owner.root,
-                    collection_id,
-                    journal_id,
-                    catalog=admission_provenance_catalog(),
-                    receiver=receiver,
-                ),
+                primary_facts=self._primary_facts,
             )
         elif phase == "terminal":
             self._publish_catalog_collection(session, upload)
@@ -5087,8 +5186,6 @@ class SqlAlchemyCollectionUploadService:
         *,
         result_resources: UploadJournalResultResources,
     ) -> bool:
-        from .upload_journal_prefix import verify_selected_upload_journal_prefix
-
         collection_id = upload.collection_id
         if upload.provenance_closure_validated:
             return False
@@ -5166,32 +5263,31 @@ class SqlAlchemyCollectionUploadService:
                 )
                 if history.primary != expected_primary:
                     raise Conflict("final member history differs from the accepted early primary")
-                verify_member_history_sets(
-                    history,
-                    root_pages=_iter_staged_history_pages(session, collection_id, history.roots),
-                    import_pages=_iter_staged_history_pages(
-                        session, collection_id, history.imports
+                final_binding = provenance_volume_source.member_history_binding_row(final)
+
+                def admit_final_history(
+                    program: HistoryFactProgram,
+                    provider: UploadHistoryProvider,
+                    _readiness: UploadHistoryReadiness,
+                    selected_binding: MemberHistoryBinding = final_binding,
+                ) -> str:
+                    return program.admit_history(
+                        selected_binding, RETAINED_HISTORY_EXTENT, provider
+                    )
+
+                prepared = self._primary_facts.history(
+                    session,
+                    upload,
+                    result_resources=result_resources,
+                    catalog=admission_provenance_catalog(),
+                    read_structure=lambda path: _read_staged_history_structure(
+                        session, collection_id, path
                     ),
+                    member_role=COLLECTION_MEMBER_ROLE,
+                    use=admit_final_history,
                 )
-                for page in _iter_staged_history_pages(session, collection_id, history.roots):
-                    for selected in page.records:
-                        selected_anchor = MemberHistoryRoot.from_mapping(selected["value"]).journal
-                        if selected_anchor == history.primary.journal:
-                            continue
-                        selected_journal = session.get(
-                            CollectionUploadProvenanceJournalRecord,
-                            (collection_id, selected_anchor.journal_id),
-                        )
-                        if selected_journal is None or selected_journal.state != "sealed":
-                            raise Conflict("selected member history root is absent or unsealed")
-                        verify_selected_upload_journal_prefix(
-                            session,
-                            self._journal_validation_owner.root,
-                            collection_id,
-                            selected_anchor,
-                            catalog=admission_provenance_catalog(),
-                            result_resources=result_resources,
-                        )
+                if prepared is None:
+                    return True
                 binding_row.completion_output_id = primary.completion_output_id
                 decision = session.get(
                     CollectionUploadArtifactMaterializationDecisionRecord,
@@ -6010,233 +6106,136 @@ def _advance_catalog_artifact_objects(session: Session, upload: CollectionUpload
     _set_catalog_cursor(upload, {"sequence": sequence + 1})
 
 
-class _StagedCanonicalCorpus(Mapping[str, JournalSummary]):
-    """Read exact sealed upload journals on demand while indexing one member."""
-
-    def __init__(
-        self,
-        session: Session,
-        collection_id: int,
-        *,
-        open_summary: Callable[[str, UploadJournalResultOpening], JournalSummary],
-        result_resources: UploadJournalResultResources,
-    ) -> None:
-        self.session = session
-        self.collection_id = collection_id
-        self._open_summary = open_summary
-        self._result_resources = result_resources
-        self.cache: OrderedDict[str, UploadJournalResultOpening] = OrderedDict()
-
-    def __enter__(self) -> _StagedCanonicalCorpus:
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        self._result_resources.close()
-        self.cache.clear()
-
-    def _receive_oldest(self) -> None:
-        key = next(iter(self.cache))
-        self._result_resources.retire(self.cache[key])
-        del self.cache[key]
-
-    def __getitem__(self, journal_id: str) -> JournalSummary:
-        if len(self.cache) > 2:
-            self._receive_oldest()
-        cached = self.cache.get(journal_id)
-        if cached is not None:
-            self.cache.move_to_end(journal_id)
-            assert cached.result is not None
-            return cached.result
-        record = self.session.get(
-            CollectionUploadProvenanceJournalRecord, (self.collection_id, journal_id)
-        )
-        if record is None or record.state != "sealed":
-            raise KeyError(journal_id)
-        self._result_resources.receive_retired()
-        while not self._result_resources.capacity_available and self.cache:
-            self._receive_oldest()
-        original = self._result_resources.retain()
-        summary = original.result = self._open_summary(journal_id, original)
-        if (
-            summary.journal_id != record.journal_id
-            or summary.journal_sha256 != record.sha256
-            or summary.journal_bytes != record.bytes
-        ):
-            self._result_resources.receive(original)
-            raise ProvenanceValidationError("staged canonical journal identity changed")
-        self.cache[journal_id] = original
-        if len(self.cache) > 2:
-            self._receive_oldest()
-        return summary
-
-    def __iter__(self) -> Iterator[str]:
-        yield from self.session.scalars(
-            select(CollectionUploadProvenanceJournalRecord.journal_id)
-            .where(CollectionUploadProvenanceJournalRecord.collection_id == self.collection_id)
-            .order_by(CollectionUploadProvenanceJournalRecord.journal_id)
-        )
-
-    def __len__(self) -> int:
-        return int(
-            self.session.scalar(
-                select(func.count())
-                .select_from(CollectionUploadProvenanceJournalRecord)
-                .where(CollectionUploadProvenanceJournalRecord.collection_id == self.collection_id)
-            )
-            or 0
-        )
-
-
 def _advance_catalog_canonical_index(
     session: Session,
     upload: CollectionUploadRecord,
     *,
-    open_summary: Callable[[str, UploadJournalResultOpening], JournalSummary],
+    primary_facts: UploadPrimaryFactsOwner,
     result_resources: UploadJournalResultResources,
 ) -> None:
-    """Stage one member's exact canonical discovery support before publication."""
-
+    """Stage exact members and one bounded page of their shared direct facts."""
     cursor = _catalog_cursor(upload)
+    if cursor.get("phase") == "receiving":
+        if primary_facts.retire(session, upload.collection_id):
+            upload.catalog_phase = "terminal"
+            upload.catalog_cursor_json = "{}"
+        return
     build_id = cursor.get("build_id")
     if build_id is None:
         build_id = begin_index_build(session, collection_id=upload.collection_id)
         _set_catalog_cursor(
             upload,
-            {"build_id": build_id, "members_indexed": 0, "memberships_indexed": 0},
+            {
+                "build_id": build_id,
+                "members_indexed": 0,
+                "facts_indexed": 0,
+                "after_fact": 0,
+                "phase": "members",
+            },
         )
         return
     if not isinstance(build_id, str):
         raise RuntimeError("canonical discovery build cursor is invalid")
-    indexed = _cursor_nonnegative_int(cursor, "members_indexed")
-    memberships_indexed = _cursor_nonnegative_int(cursor, "memberships_indexed")
-    after_id = cursor.get("after_artifact_id")
-    if after_id is not None and (
-        not isinstance(after_id, str) or _SHA256_RE.fullmatch(after_id) is None
-    ):
-        raise RuntimeError("canonical discovery member cursor is invalid")
-    statement = select(CollectionUploadArtifactRecord).where(
-        CollectionUploadArtifactRecord.collection_id == upload.collection_id
-    )
-    if after_id is not None:
-        statement = statement.where(CollectionUploadArtifactRecord.artifact_id > after_id)
-    member_record = session.scalar(
-        statement.order_by(CollectionUploadArtifactRecord.artifact_id).limit(1)
-    )
-    if member_record is None:
-        if indexed != upload.artifact_count:
-            raise RuntimeError("canonical discovery did not cover every artifact")
-        snapshot_count = int(
-            session.scalar(
-                select(func.count())
-                .select_from(CollectionProvenanceIndexSnapshotRecord)
-                .where(CollectionProvenanceIndexSnapshotRecord.build_id == build_id)
+
+    def advance(
+        program: HistoryFactProgram,
+        provider: UploadHistoryProvider,
+        _readiness: UploadHistoryReadiness,
+    ) -> bool:
+        current = _catalog_cursor(upload)
+        if current.get("facts_owner") not in (None, provider.workspace_id):
+            replacement = begin_index_build(session, collection_id=upload.collection_id)
+            _set_catalog_cursor(
+                upload,
+                {
+                    "build_id": replacement,
+                    "members_indexed": 0,
+                    "facts_indexed": 0,
+                    "after_fact": 0,
+                    "phase": "members",
+                    "facts_owner": provider.workspace_id,
+                },
             )
-            or 0
-        )
-        actual_memberships = int(
-            session.scalar(
-                select(func.count())
-                .select_from(CollectionProvenanceIndexMembershipRecord)
-                .where(CollectionProvenanceIndexMembershipRecord.build_id == build_id)
+            return True
+        current["facts_owner"] = provider.workspace_id
+        indexed = _cursor_nonnegative_int(current, "members_indexed")
+        if current["phase"] == "members":
+            statement = select(CollectionUploadArtifactRecord).where(
+                CollectionUploadArtifactRecord.collection_id == upload.collection_id
             )
-            or 0
+            after_id = current.get("after_artifact_id")
+            if after_id is not None:
+                if not isinstance(after_id, str) or _SHA256_RE.fullmatch(after_id) is None:
+                    raise RuntimeError("canonical discovery member cursor is invalid")
+                statement = statement.where(CollectionUploadArtifactRecord.artifact_id > after_id)
+            member = session.scalar(
+                statement.order_by(CollectionUploadArtifactRecord.artifact_id).limit(1)
+            )
+            if member is not None:
+                final = session.get(
+                    CollectionUploadMemberHistoryRecord, (upload.collection_id, member.artifact_id)
+                )
+                if final is None:
+                    raise Conflict("canonical discovery member has no final history")
+                binding = provenance_volume_source.member_history_binding_row(final)
+                node = program.admit_history(binding, RETAINED_HISTORY_EXTENT, provider)
+                value = program.history_selection(node).payload
+                primary = value["descriptor"]["primary"]
+                stage_compact_member(
+                    session,
+                    build_id=build_id,
+                    artifact_id=member.artifact_id,
+                    bytes=member.bytes,
+                    sha256=member.sha256,
+                    journal_id=primary["journal"]["journal_id"],
+                    prefix_sha256=primary["journal"]["prefix_sha256"],
+                    delivery_association_id=primary["delivery_association_id"],
+                    history_node=node,
+                    selected_state=value["selected_state"],
+                    delivery_context_id=upload.delivery_context_id,
+                )
+                current.update(after_artifact_id=member.artifact_id, members_indexed=indexed + 1)
+                _set_catalog_cursor(upload, current)
+                return True
+            if indexed != upload.artifact_count:
+                raise RuntimeError("canonical discovery did not cover every artifact")
+            program.export_source_facts(provider)
+            current["phase"] = "facts"
+            _set_catalog_cursor(upload, current)
+            return True
+        after, count = stage_compact_program_page(
+            session,
+            build_id=build_id,
+            program=program,
+            after=_cursor_nonnegative_int(current, "after_fact"),
         )
-        if actual_memberships != memberships_indexed:
-            raise RuntimeError("canonical discovery membership cursor differs")
+        if count:
+            current["after_fact"] = after
+            current["facts_indexed"] = _cursor_nonnegative_int(current, "facts_indexed") + count
+            _set_catalog_cursor(upload, current)
+            return True
         complete_index_build(
             session,
             build_id=build_id,
-            expected_snapshots=snapshot_count,
+            expected_facts=_cursor_nonnegative_int(current, "facts_indexed"),
             expected_members=indexed,
-            expected_memberships=memberships_indexed,
         )
         publish_index_build(session, build_id=build_id)
-        upload.catalog_phase = "terminal"
-        upload.catalog_cursor_json = "{}"
-        return
+        current["phase"] = "receiving"
+        _set_catalog_cursor(upload, current)
+        return True
 
-    binding_record = session.get(
-        CollectionUploadArtifactProvenanceBindingRecord,
-        (upload.collection_id, member_record.artifact_id),
+    primary_facts.history(
+        session,
+        upload,
+        result_resources=result_resources,
+        catalog=admission_provenance_catalog(),
+        read_structure=lambda path: _read_staged_history_structure(
+            session, upload.collection_id, path
+        ),
+        member_role=COLLECTION_MEMBER_ROLE,
+        use=advance,
     )
-    if binding_record is None:
-        raise RuntimeError("canonical discovery member has no exact provenance binding")
-    binding = CollectionArtifactProvenanceBindingDocument.model_validate(
-        _provenance_binding_row(binding_record)
-    )
-    with (
-        _StagedCanonicalCorpus(
-            session,
-            upload.collection_id,
-            open_summary=open_summary,
-            result_resources=result_resources,
-        ) as corpus,
-        corpus[binding.journal.journal_id].borrow() as full_primary,
-    ):
-        expected_primary = binding.journal.model_dump(mode="json")
-        with (
-            full_primary.borrow()
-            if full_primary.anchor == expected_primary
-            else validate_journal_chunks(
-                (
-                    frame.encoded
-                    for frame in full_primary.frames[: int(binding.journal.through.sequence) + 1]
-                ),
-                catalog=admission_provenance_catalog(),
-                expected_anchor=expected_primary,
-                require_exact_tail=True,
-                require_profiles=False,
-            )
-        ) as primary:
-            member = ArtifactMemberIdentityDocument.model_validate(
-                {
-                    "artifact_id": member_record.artifact_id,
-                    "bytes": format_scalar("sequence63", member_record.bytes),
-                    "sha256": member_record.sha256,
-                }
-            )
-            history_record = session.get(
-                CollectionUploadMemberHistoryRecord,
-                (upload.collection_id, member_record.artifact_id),
-            )
-            if history_record is None:
-                raise RuntimeError(
-                    "canonical discovery member has no exact final history selection"
-                )
-            with (
-                _staged_history_closure(session, upload.collection_id) as closure,
-                member_relevance(
-                    member=member,
-                    binding=binding,
-                    primary=primary,
-                    corpus=corpus,
-                    delivery_context_id=upload.delivery_context_id,
-                    history_binding=provenance_volume_source.member_history_binding_row(
-                        history_record
-                    ),
-                    closure=closure,
-                    catalog=admission_provenance_catalog(),
-                ) as relevance,
-            ):
-                memberships_indexed += stage_relevant_member(
-                    session,
-                    build_id=build_id,
-                    member=member,
-                    binding=binding,
-                    primary=primary,
-                    relevance=relevance,
-                    corpus=corpus,
-                    catalog=admission_provenance_catalog(),
-                )
-                _set_catalog_cursor(
-                    upload,
-                    {
-                        "build_id": build_id,
-                        "after_artifact_id": member_record.artifact_id,
-                        "members_indexed": indexed + 1,
-                        "memberships_indexed": memberships_indexed,
-                    },
-                )
 
 
 def _collection_id(value: int) -> int:
@@ -6623,6 +6622,18 @@ def _iter_staged_history_pages(
     raise Conflict("member history set has no terminal")
 
 
+def _read_staged_history_structure(
+    session: Session, collection_id: int, path: str
+) -> Iterator[bytes]:
+    row = session.get(
+        CollectionUploadProvenanceStructureRecord,
+        (collection_id, provenance_structure_object_id(path)),
+    )
+    if row is None or row.relative_path != path:
+        raise Conflict("required history structure is missing from staged custody")
+    yield row.content
+
+
 def _staged_history_closure(
     session: Session,
     collection_id: int,
@@ -6631,15 +6642,6 @@ def _staged_history_closure(
     imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
     reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
 ) -> MemberHistoryClosure:
-    def read_structure(path: str) -> Iterator[bytes]:
-        row = session.get(
-            CollectionUploadProvenanceStructureRecord,
-            (collection_id, provenance_structure_object_id(path)),
-        )
-        if row is None or row.relative_path != path:
-            raise Conflict("required history structure is missing from staged custody")
-        yield row.content
-
     def read_journal(journal_id: str, end: int | None) -> Iterator[bytes]:
         row = session.get(CollectionUploadProvenanceJournalRecord, (collection_id, journal_id))
         if row is None or row.state != "sealed":
@@ -6647,13 +6649,72 @@ def _staged_history_closure(
         yield from _iter_upload_journal_chunks(session, row, through_bytes=end)
 
     return MemberHistoryClosure(
-        MemberHistoryStore(read_structure),
+        MemberHistoryStore(
+            lambda path: _read_staged_history_structure(session, collection_id, path)
+        ),
         read_journal,
         member_role=COLLECTION_MEMBER_ROLE,
         catalog=admission_provenance_catalog() if catalog is None else catalog,
         imported_primary_state=imported_primary_state,
         reference_anchor=reference_anchor,
     )
+
+
+class _TerminalHistoryProvider:
+    """Fresh terminal transaction adapter over independently read current raw sources."""
+
+    def __init__(
+        self,
+        session: Session,
+        upload: CollectionUploadRecord,
+        corpus: CanonicalCorpusValidator,
+        catalog: ContractCatalog,
+    ) -> None:
+        self.session, self.upload, self.corpus, self.catalog = session, upload, corpus, catalog
+
+    def require_current(self) -> None:
+        require_open_upload_writes(self.session, self.upload)
+
+    def read_structure(self, path: str) -> Iterator[bytes]:
+        self.require_current()
+        yield from _read_staged_history_structure(self.session, self.upload.collection_id, path)
+        self.require_current()
+
+    def snapshot(self, anchor: HistoryJournalAnchor) -> CorpusSnapshotView:
+        from .upload_journal_result import prepare_upload_journal_result
+
+        self.require_current()
+        admission = prepare_upload_journal_result(
+            self.session, self.upload.collection_id, anchor.journal_id, catalog=self.catalog
+        )
+        result = self.corpus.completed_source(
+            HistoryJournalAnchor.from_mapping(admission.anchor)
+        ).snapshot(anchor)
+        if not admission.verify_current(self.session):
+            raise Conflict("terminal history source or validation job changed")
+        return result
+
+    def reference_anchor(self, reference: Mapping[str, Any]) -> HistoryJournalAnchor:
+        from .upload_terminal_reference import selected_upload_terminal_reference_anchor
+
+        return selected_upload_terminal_reference_anchor(
+            self.session,
+            self.upload.collection_id,
+            reference,
+            catalog=self.catalog,
+            corpus=self.corpus,
+        )
+
+    def primary_state(self, descriptor: MemberHistoryDocument) -> Mapping[str, Any]:
+        from .upload_terminal_primary import selected_upload_terminal_primary_state
+
+        return selected_upload_terminal_primary_state(
+            self.session,
+            self.upload.collection_id,
+            descriptor,
+            catalog=self.catalog,
+            corpus=self.corpus,
+        )
 
 
 def _validate_staged_canonical_journal_set(
@@ -6712,12 +6773,14 @@ def _validate_staged_canonical_journal_set(
                 require_exact_tail=True,
                 require_profiles=False,
             ) as summary:
-                corpus.add(summary)
+                corpus.advance_source(summary, frame_budget=len(summary.frames))
             if not admission.verify_current(session):
                 raise Conflict("canonical provenance source or validation job changed")
             count += 1
         if count == 0:
             raise Conflict("canonical provenance corpus is absent")
+        program = corpus.history_facts()
+        provider = _TerminalHistoryProvider(session, upload, corpus, catalog)
         for final in session.scalars(
             select(CollectionUploadMemberHistoryRecord)
             .where(CollectionUploadMemberHistoryRecord.collection_id == collection_id)
@@ -6726,9 +6789,10 @@ def _validate_staged_canonical_journal_set(
         ):
             # Publication retains every selected local documentary root. Each
             # inherited selection keeps its own exact accepted transfer extent.
-            closure.resolve(
+            program.admit_history(
                 provenance_volume_source.member_history_binding_row(final),
-                extent=RETAINED_HISTORY_EXTENT,
+                RETAINED_HISTORY_EXTENT,
+                provider,
             )
         for journal_id in session.scalars(
             select(CollectionUploadProvenanceJournalRecord.journal_id)
@@ -6736,11 +6800,11 @@ def _validate_staged_canonical_journal_set(
             .order_by(CollectionUploadProvenanceJournalRecord.journal_id)
             .execution_options(yield_per=_FINALIZATION_FILE_BATCH)
         ):
-            if not closure.contains_journal(journal_id):
+            if not program.contains_journal(journal_id):
                 raise Conflict("canonical provenance corpus contains unrelated journals")
-        corpus.validate()
+        program.validate_complete_selections(provider)
         _validate_staged_execution_completion(
-            session, upload, closure, catalog=catalog, corpus=corpus
+            session, upload, closure, catalog=catalog, corpus=corpus, program=program
         )
 
 
@@ -6751,6 +6815,7 @@ def _validate_staged_execution_completion(
     *,
     catalog: ContractCatalog,
     corpus: CanonicalCorpusValidator,
+    program: HistoryFactProgram,
 ) -> None:
     from .upload_terminal_primary import selected_upload_terminal_primary_state
 
@@ -6853,8 +6918,12 @@ def _validate_staged_execution_completion(
                     raise Conflict(
                         "completion output has no exact primary/key/history correspondence"
                     )
-                history = closure.store.descriptor(
-                    provenance_volume_source.member_history_binding_row(final)
+                selected = program.selected_history(
+                    provenance_volume_source.member_history_binding_row(final),
+                    RETAINED_HISTORY_EXTENT,
+                )
+                history = MemberHistoryDocument.from_json_bytes(
+                    canonical_json_bytes(selected.payload["descriptor"])
                 )
                 current_primary = MemberHistoryPrimary.from_mapping(
                     {
@@ -6864,12 +6933,10 @@ def _validate_staged_execution_completion(
                 )
                 if history.primary != current_primary:
                     raise Conflict("completion history differs from the current member primary")
-                if not any(
-                    root.journal == completion_anchor
-                    for root in closure.store.roots(
-                        provenance_volume_source.member_history_binding_row(final),
-                        extent=BOUND_HISTORY_EXTENT,
-                    )
+                completion_root = MemberHistoryRoot(completion_anchor, "bound")
+                if (
+                    program.record(history.roots, completion_root.key)
+                    != completion_root.to_mapping()
                 ):
                     raise Conflict("member history omits its required exact completion snapshot")
                 state = selected_upload_terminal_primary_state(
@@ -6891,8 +6958,12 @@ def _validate_staged_execution_completion(
                 .order_by(CollectionUploadMemberHistoryRecord.artifact_id)
                 .execution_options(yield_per=_FINALIZATION_FILE_BATCH)
             ):
-                history = closure.store.descriptor(
-                    provenance_volume_source.member_history_binding_row(final)
+                selected = program.selected_history(
+                    provenance_volume_source.member_history_binding_row(final),
+                    RETAINED_HISTORY_EXTENT,
+                )
+                history = MemberHistoryDocument.from_json_bytes(
+                    canonical_json_bytes(selected.payload["descriptor"])
                 )
                 yield {"artifact_id": final.artifact_id, "imports": history.imports.to_mapping()}
 
@@ -7704,7 +7775,13 @@ def _begin_upload_journal_capture(
     if changed is not None and record.capture_attempt_id is not None:
         from .upload_journal_validation_jobs import retire_source
 
-        retire_source(session, record.collection_id, record.journal_id, record.capture_attempt_id)
+        retire_source(
+            session,
+            record.collection_id,
+            record.journal_id,
+            record.capture_attempt_id,
+            accepted_prefix_extension=extending,
+        )
     session.refresh(record)
 
 

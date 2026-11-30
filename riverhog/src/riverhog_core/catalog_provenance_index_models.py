@@ -6,6 +6,8 @@ and reconstructed from authenticated archive contents without changing a member.
 
 from __future__ import annotations
 
+import builtins
+
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -82,7 +84,7 @@ class CollectionProvenanceIndexSnapshotRecord(Base):
     through_entry_id: Mapped[str] = mapped_column(String(45), nullable=False)
     through_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
     through_json_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
-    assertion_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    node_key: Mapped[str] = mapped_column(String(160), nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -91,8 +93,8 @@ class CollectionProvenanceIndexSnapshotRecord(Base):
             ondelete="CASCADE",
         ),
         CheckConstraint("prefix_bytes > 0", name="ck_provenance_index_snapshot_bytes"),
-        CheckConstraint("assertion_count >= 0", name="ck_provenance_index_snapshot_assertions"),
         Index("ix_provenance_index_snapshots_journal", "journal_id", "prefix_sha256"),
+        Index("ix_provenance_index_snapshot_node", "build_id", "node_key"),
     )
 
 
@@ -101,20 +103,17 @@ class CollectionProvenanceIndexEntryRecord(Base):
 
     build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     journal_id: Mapped[str] = mapped_column(String(45), primary_key=True)
-    prefix_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
     sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     entry_id: Mapped[str] = mapped_column(String(45), nullable=False)
     json_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     entry_kind: Mapped[str] = mapped_column(String, nullable=False)
+    prefix_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    prefix_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(
-            ["build_id", "journal_id", "prefix_sha256"],
-            [
-                "collection_provenance_index_snapshots.build_id",
-                "collection_provenance_index_snapshots.journal_id",
-                "collection_provenance_index_snapshots.prefix_sha256",
-            ],
+            ["build_id"],
+            ["collection_provenance_index_generations.build_id"],
             ondelete="CASCADE",
         ),
         CheckConstraint("sequence >= 0", name="ck_provenance_index_entry_sequence"),
@@ -128,36 +127,38 @@ class CollectionProvenanceIndexAssertionRecord(Base):
     build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     row_key: Mapped[str] = mapped_column(String(64), primary_key=True)
     journal_id: Mapped[str] = mapped_column(String(45), nullable=False)
-    prefix_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    retired_sequence: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     entry_id: Mapped[str] = mapped_column(String(45), nullable=False)
     assertion_id: Mapped[str] = mapped_column(String(45), nullable=False)
     referent_id: Mapped[str] = mapped_column(String(45), nullable=False)
     kind: Mapped[str] = mapped_column(String(160), nullable=False)
-    assertion_state: Mapped[str] = mapped_column(String, nullable=False)
     assertion_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     canonical_json: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(
-            ["build_id", "journal_id", "prefix_sha256", "sequence"],
+            ["build_id", "journal_id", "sequence"],
             [
                 "collection_provenance_index_entries.build_id",
                 "collection_provenance_index_entries.journal_id",
-                "collection_provenance_index_entries.prefix_sha256",
                 "collection_provenance_index_entries.sequence",
             ],
             ondelete="CASCADE",
         ),
         CheckConstraint(
-            "assertion_state IN ('effective','retracted')",
-            name="ck_provenance_index_assertion_state",
+            "retired_sequence IS NULL OR retired_sequence >= sequence",
+            name="ck_provenance_index_assertion_retirement",
         ),
+        Index("ix_provenance_index_assertion_kind", "build_id", "journal_id", "kind", "row_key"),
         Index(
-            "ix_provenance_index_assertion_kind", "build_id", "kind", "assertion_state", "row_key"
+            "ix_provenance_index_assertion_referent",
+            "build_id",
+            "journal_id",
+            "referent_id",
+            "sequence",
         ),
-        Index("ix_provenance_index_assertion_referent", "build_id", "referent_id"),
-        Index("ix_provenance_index_assertion_identity", "build_id", "assertion_id"),
+        Index("ix_provenance_index_assertion_identity", "build_id", "journal_id", "assertion_id"),
     )
 
 
@@ -296,6 +297,9 @@ class CollectionProvenanceIndexMemberRecord(Base):
     journal_id: Mapped[str] = mapped_column(String(45), nullable=False)
     prefix_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     delivery_association_id: Mapped[str] = mapped_column(String(45), nullable=False)
+    history_node: Mapped[str] = mapped_column(String(80), nullable=False)
+    selected_state_json: Mapped[builtins.bytes] = mapped_column(LargeBinary, nullable=False)
+    delivery_context_id: Mapped[str] = mapped_column(String(45), nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -305,39 +309,140 @@ class CollectionProvenanceIndexMemberRecord(Base):
         ),
         CheckConstraint("bytes >= 0", name="ck_provenance_index_member_bytes"),
         Index("ix_provenance_index_member_digest", "build_id", "sha256"),
+        Index("ix_provenance_index_member_history", "build_id", "history_node", "artifact_id"),
     )
 
 
-class CollectionProvenanceIndexMembershipRecord(Base):
-    __tablename__ = "collection_provenance_index_memberships"
+class CollectionProvenanceIndexFactRecord(Base):
+    """One admitted immutable direct fact, independent of the number of members."""
+
+    __tablename__ = "collection_provenance_index_facts"
 
     build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    artifact_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    row_key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    scope: Mapped[str] = mapped_column(String(24), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    fact_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    owner_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     __table_args__ = (
         ForeignKeyConstraint(
-            ["build_id", "artifact_id"],
-            [
-                "collection_provenance_index_members.build_id",
-                "collection_provenance_index_members.artifact_id",
-            ],
+            ["build_id"],
+            ["collection_provenance_index_generations.build_id"],
             ondelete="CASCADE",
         ),
+        Index("ix_provenance_index_fact_owner", "build_id", "kind", "owner_key", "fact_key"),
+    )
+
+
+class CollectionProvenanceIndexLinkRecord(Base):
+    """A direct dependency edge; there is deliberately no reachability table."""
+
+    __tablename__ = "collection_provenance_index_links"
+
+    build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    source: Mapped[str] = mapped_column(String(160), primary_key=True)
+    target: Mapped[str] = mapped_column(String(160), primary_key=True)
+    role: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+    __table_args__ = (
         ForeignKeyConstraint(
-            ["build_id", "row_key"],
-            [
-                "collection_provenance_index_assertions.build_id",
-                "collection_provenance_index_assertions.row_key",
-            ],
+            ["build_id"],
+            ["collection_provenance_index_generations.build_id"],
             ondelete="CASCADE",
         ),
-        CheckConstraint(
-            "scope IN ('member','input-history','collection','recorded-history')",
-            name="ck_provenance_index_membership_scope",
+        Index("ix_provenance_index_link_reverse", "build_id", "target", "role", "source"),
+    )
+
+
+class CollectionProvenanceQueryRecord(Base):
+    """Completed, private query spool and exact continuation-token lease."""
+
+    __tablename__ = "collection_provenance_queries"
+
+    query_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    query_identity: Mapped[str] = mapped_column(String(64), nullable=False)
+    read_identity: Mapped[str] = mapped_column(String(64), nullable=False)
+    complete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    max_token_expiry: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    result_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    result_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    retiring: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    work_json: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+
+    __table_args__ = (Index("ix_provenance_query_expiry", "expires_at", "query_id"),)
+
+
+class CollectionProvenanceQueryHitRecord(Base):
+    __tablename__ = "collection_provenance_query_hits"
+
+    query_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    collection_id: Mapped[int] = mapped_column(COLLECTION_ID_TYPE, primary_key=True)
+    artifact_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["query_id"], ["collection_provenance_queries.query_id"], ondelete="CASCADE"
         ),
-        Index("ix_provenance_index_membership_row", "build_id", "row_key", "scope"),
+        CheckConstraint("ordinal >= 0", name="ck_provenance_query_hit_ordinal"),
+        Index("ix_provenance_query_hit_ordinal", "query_id", "ordinal", unique=True),
+    )
+
+
+class CollectionProvenanceQueryNodeRecord(Base):
+    """Disk-backed query work, including queues, minima and exact State factors."""
+
+    __tablename__ = "collection_provenance_query_nodes"
+
+    query_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    lane: Mapped[str] = mapped_column(String(80), primary_key=True)
+    node_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    rank_journal: Mapped[str] = mapped_column(String(45), nullable=False, default="")
+    rank_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    rank_assertion: Mapped[str] = mapped_column(String(45), nullable=False, default="")
+    rank_scope: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["query_id"], ["collection_provenance_queries.query_id"], ondelete="CASCADE"
+        ),
+        Index(
+            "ix_provenance_query_pending",
+            "query_id",
+            "build_id",
+            "lane",
+            "done",
+            "rank_journal",
+            "rank_sequence",
+            "rank_assertion",
+            "rank_scope",
+            "node_key",
+        ),
+    )
+
+
+class CollectionProvenanceQueryLinkRecord(Base):
+    __tablename__ = "collection_provenance_query_links"
+
+    query_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    build_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    lane: Mapped[str] = mapped_column(String(80), primary_key=True)
+    source: Mapped[str] = mapped_column(String(160), primary_key=True)
+    target: Mapped[str] = mapped_column(String(160), primary_key=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["query_id"], ["collection_provenance_queries.query_id"], ondelete="CASCADE"
+        ),
+        Index(
+            "ix_provenance_query_link_reverse", "query_id", "build_id", "lane", "target", "source"
+        ),
     )
 
 
@@ -347,10 +452,15 @@ __all__ = [
     "CollectionProvenanceIndexEntryRecord",
     "CollectionProvenanceIndexGenerationRecord",
     "CollectionProvenanceIndexMemberRecord",
-    "CollectionProvenanceIndexMembershipRecord",
+    "CollectionProvenanceIndexFactRecord",
+    "CollectionProvenanceIndexLinkRecord",
     "CollectionProvenanceIndexProfileRecord",
     "CollectionProvenanceIndexSnapshotRecord",
     "CollectionProvenanceIndexStateRecord",
     "CollectionProvenanceIndexTextChunkRecord",
     "CollectionProvenanceIndexValueRecord",
+    "CollectionProvenanceQueryRecord",
+    "CollectionProvenanceQueryHitRecord",
+    "CollectionProvenanceQueryNodeRecord",
+    "CollectionProvenanceQueryLinkRecord",
 ]

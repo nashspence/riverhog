@@ -143,7 +143,7 @@ def test_prepared_reader_closes_partly_consumed_cursors_before_directory_cleanup
     with reader.prepared():
         headers = reader.iter_journal_headers()
         next(headers)
-        assert pending and not pending[0].explicitly_closed
+        assert pending and any(not cursor.explicitly_closed for cursor in pending)
     headers.close()
 
 

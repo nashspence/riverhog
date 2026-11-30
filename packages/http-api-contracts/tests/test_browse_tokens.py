@@ -36,6 +36,28 @@ def test_browse_token_round_trips_opaque_binary_position_across_restart() -> Non
     ) == (b"camera/\xff", 41)
 
 
+def test_token_issue_receipt_contains_the_exact_single_clock_expiry() -> None:
+    clock_reads = []
+
+    def advancing_clock():
+        clock_reads.append(100 + len(clock_reads))
+        return clock_reads[-1]
+
+    codec = BrowseTokenCodec(
+        b"bounded-browse-test-signing-key-v1", lifetime_seconds=60, clock=advancing_clock
+    )
+    receipt = codec.issue_receipt(
+        operation="query", principal="reader", selectors={}, position=(1,)
+    )
+    assert clock_reads == [100]
+    assert receipt.expires_at == 160
+    assert _codec(now=160).verify(
+        receipt.token, operation="query", principal="reader", selectors={}
+    ) == (1,)
+    with pytest.raises(BrowseTokenError, match="expired"):
+        _codec(now=161).verify(receipt.token, operation="query", principal="reader", selectors={})
+
+
 @pytest.mark.parametrize(
     ("operation", "principal", "selectors", "message"),
     (

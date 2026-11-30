@@ -56,10 +56,14 @@ class _CapabilityClientState:
             if remaining:
                 self.users[key] = remaining
             else:
-                self.users.pop(key)
-                retired = self.retired.pop(key, None)
+                retired = self.retired.get(key)
+                if retired is None:
+                    self.users.pop(key)
         if retired is not None:
             _close(retired[0], owned=retired[1])
+            with self.lock:
+                self.users.pop(key)
+                self.retired.pop(key)
 
     def close(self) -> None:
         with self.lock:
@@ -81,8 +85,8 @@ class _LeasedResult:
 
     def release(self) -> None:
         if not self.released:
-            self.released = True
             self.state.release(self.client)
+            self.released = True
 
     def __del__(self) -> None:
         self.release()
@@ -101,6 +105,28 @@ class _LeasedContext(_LeasedResult, AbstractContextManager[Any]):
             return self.result.__exit__(*args)
         finally:
             self.release()
+
+
+class _LeasedReceivingContext(_LeasedResult, AbstractContextManager[Any]):
+    """An explicitly receivable original keeps its delegate through close retries."""
+
+    def __enter__(self) -> Any:
+        return self.result.__enter__()
+
+    def close(self) -> None:
+        if not self.released:
+            self.result.close()
+            self.release()
+
+    def __exit__(self, *args: Any) -> Any:
+        result = self.result.__exit__(*args)
+        self.release()
+        return result
+
+    def __del__(self) -> None:
+        # Caller retains this owner until its original close returns. Collection
+        # is not an acknowledgement that the response/delegate has received.
+        pass
 
 
 class _LeasedIterator(_LeasedResult, Iterator[Any]):
@@ -183,6 +209,8 @@ class CapabilityApiClient:
                 self._state.release(client)
                 raise
             if isinstance(result, AbstractContextManager):
+                if callable(getattr(result, "close", None)):
+                    return _LeasedReceivingContext(self._state, client, result)
                 return _LeasedContext(self._state, client, result)
             if isinstance(result, Iterator):
                 return _LeasedIterator(self._state, client, result)

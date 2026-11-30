@@ -42,7 +42,9 @@ from riverhog_core.services.collection_uploads import (
     _artifact_payload,
     _custody_stats,
     _record_payload_custody_progress,
+    admission_provenance_catalog,
 )
+from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 from riverhog_protocol import (
     ArtifactId,
     ArtifactMemberIdentityDocument,
@@ -53,10 +55,10 @@ from riverhog_protocol.collection_completion import (
     CollectionCompletionRequirementDocument,
 )
 from riverhog_protocol.errors import Conflict
-from riverhog_provenance import BoundedSourceObserver, BytesSource, validate_journal
+from riverhog_provenance import BoundedSourceObserver, BytesSource, JournalValidationSession
 from sqlalchemy import select
 
-from tests.support.finalization import drive_custody_turn
+from tests.support.finalization import drive_custody_turn, select_custody_source
 from tests.unit.archive_object_fixtures import MemoryArchiveStore, archive_store_binding
 from tests.unit.db_helpers import sqlite_url
 
@@ -96,7 +98,26 @@ def _construction(
         materialization_hint=None,
         output_id=None if requirement is None else "output:one",
     )
-    summary = validate_journal(primary.content, require_profiles=False)
+    # This is the same Native validation the fixture previously used to obtain
+    # its summary. Keep its actual semantic transition count to bound the later
+    # retained-source driver, instead of guessing a fixed iteration allowance.
+    with JournalValidationSession(
+        (primary.content,), attempt_id=uuid.uuid4().hex, require_profiles=False
+    ) as reference:
+        native_turns = 1
+        while not reference.advance().complete:
+            native_turns += 1
+        summary = reference.result()
+    frame_count = len(summary.frames)
+    assertion_count = sum(
+        len(rows)
+        for frame in summary.frames
+        for rows in frame.document["body"].get("assertions", {}).values()
+    )
+    # Capture, epoch scan, topology, union, rank and replay each have a finite
+    # admit/finish pair and visit only these fixture frames/assertions. Each
+    # retained input frame also has one scan and one synchronize transition.
+    validation_turns = native_turns + 2 * frame_count + 2 * 6 * (frame_count + assertion_count + 1)
     with session_scope(factory) as session:
         existing = session.scalar(
             select(StorageIncarnationRecord.id).where(
@@ -246,6 +267,51 @@ def _construction(
         ArchiveStoreRegistry({"archive": binding}),
         session_factory=factory,
     )
+    # Custody consumes the actual accepted Native result, including its current
+    # source job and original result receiving, just as a normal sealed upload.
+    digest = CheckpointSHA256()
+    digest.update(primary.content)
+    with session_scope(factory) as session:
+        row = session.get(CollectionUploadProvenanceJournalRecord, (1, summary.journal_id))
+        row.state = "accepting"
+        row.content_hash_state = digest.export_state()
+    service.seal_provenance_journal(1, summary.journal_id)
+    for _ in range(validation_turns):
+        status = service.get_provenance_journal(1, summary.journal_id)
+        if status["state"] in {"sealed", "failed"}:
+            assert status["state"] == "sealed", status["failure"]
+            break
+        service.process_due_provenance_journal_validations()
+    else:
+        raise AssertionError("fixture Native validation did not finish")
+    resources = UploadJournalResultResources(service._journal_storage.journal)
+    try:
+        # Namespace/source preparation plus the five producer phases; each
+        # producer frontier is bounded by this fixture's original assertions.
+        for _ in range(2 * frame_count + 6 + 5 * (assertion_count + 1)):
+            with session_scope(factory) as session:
+                upload = session.get(CollectionUploadRecord, 1)
+                result = service._primary_facts.verify(
+                    session,
+                    upload,
+                    member=ArtifactMemberIdentityDocument.model_validate(
+                        {
+                            "artifact_id": member_id,
+                            "bytes": "3",
+                            "sha256": member_sha256,
+                        }
+                    ),
+                    binding=primary.binding,
+                    result_resources=resources,
+                    catalog=admission_provenance_catalog(),
+                )
+            if result is not None:
+                break
+        else:
+            raise AssertionError("fixture primary preparation did not finish")
+    finally:
+        resources.close()
+        summary.close()
     return SimpleNamespace(
         service=service,
         factory=factory,
@@ -450,17 +516,17 @@ def test_verified_custody_selection_performs_no_provider_or_receipt_execution(
         else None
     )
     f = _construction(tmp_path, requirement)
-    assert f.service._select_artifact_custody(1, f.member_id) is None
+    assert select_custody_source(f.service, 1, f.member_id) is None
     _seal_payload(f)
     if processing:
-        assert f.service._select_artifact_custody(1, f.member_id) is None
+        assert select_custody_source(f.service, 1, f.member_id) is None
         inputs = RecordSetCommitment(MEMBER_HISTORY_IMPORTS_SCHEMA).ref()
         f.service.stage_history_structure(1, RecordPage(inputs, 0, (), True).to_json_bytes())
         f.service.set_member_history_inputs(1, ArtifactId(f.member_id), inputs)
     expected = ["structure", "journal", "receipt"] if processing else ["journal", "receipt"]
     for kind in expected:
         stored = dict(f.store.objects)
-        selection = f.service._select_artifact_custody(1, f.member_id)
+        selection = select_custody_source(f.service, 1, f.member_id)
         assert selection is not None
         assert selection.collection_id == 1 and selection.artifact_id == f.member_id
         assert (selection.structure_object_id is not None) == (kind == "structure")
@@ -472,6 +538,6 @@ def test_verified_custody_selection_performs_no_provider_or_receipt_execution(
             assert row is not None and row.custody_receipt_json is None
             assert _custody_stats(session, 1) == (0, 0)
         assert drive_custody_turn(f.service)
-    assert f.service._select_artifact_custody(1, f.member_id) is None
+    assert select_custody_source(f.service, 1, f.member_id) is None
     with session_scope(f.factory) as session:
         assert _custody_stats(session, 1) == (1, 3)

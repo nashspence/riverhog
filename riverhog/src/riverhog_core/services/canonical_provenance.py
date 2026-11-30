@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -14,14 +15,26 @@ from riverhog_archive_contracts import (
     MemberHistoryBinding,
     MemberHistoryHeads,
     SourceMemberHistoryBindingProof,
+    provenance_structure_object_id,
     provenance_structure_object_path,
 )
-from riverhog_canonical_json import format_scalar
+from riverhog_canonical_json import canonical_json_sha256, format_scalar
 from riverhog_protocol import ArtifactId, CollectionArtifactProvenanceBindingDocument
 from riverhog_protocol.collection_production_provenance import COLLECTION_MEMBER_ROLE
 from riverhog_protocol.errors import InvalidState, NotFound, PreconditionFailed
+from riverhog_protocol.history_preparation import (
+    HISTORY_PREPARATION_FORMAT,
+    encode_history_preparation,
+    history_preparation_bytes,
+)
 from riverhog_protocol.paths import validate_collection_id
-from riverhog_provenance import JournalStore, MemberHistoryClosure, MemberHistoryMembership
+from riverhog_provenance import (
+    CanonicalCorpusValidator,
+    JournalStore,
+    MemberHistoryClosure,
+    MemberHistoryMembership,
+)
+from riverhog_provenance.history_source import PreparedHistorySource
 from riverhog_provenance_contracts import ProvenanceJournalId
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -36,10 +49,12 @@ from riverhog_core.app_permissions import (
 from riverhog_core.archive_store_registry import ArchiveStoreRegistry
 from riverhog_core.artifact_access import (
     artifact_scope_filter,
+    artifact_scope_identity,
     require_artifact_scope,
     require_current_artifact_capability,
 )
 from riverhog_core.canonical_discovery_rebuild import rebuild_canonical_index
+from riverhog_core.canonical_history_preparation import prepare_archive_history
 from riverhog_core.canonical_provenance_archive import PublishedCanonicalProvenance
 from riverhog_core.catalog_db import SessionFactory, make_session_factory
 from riverhog_core.catalog_models import (
@@ -71,7 +86,8 @@ class SqlAlchemyCanonicalProvenanceService:
         history_verification_connection_factory: Callable[..., sqlite3.Connection] | None = None,
         on_history_verification_storage_open: Callable[[MemberHistoryHeads], None] | None = None,
         history_connection_factory: Callable[..., sqlite3.Connection] | None = None,
-        on_history_storage_open: Callable[[MemberHistoryClosure], None] | None = None,
+        on_history_storage_open: Callable[[CanonicalCorpusValidator | MemberHistoryClosure], None]
+        | None = None,
         provenance_connection_factory: Callable[..., sqlite3.Connection] | None = None,
         on_provenance_storage_open: Callable[[JournalStore], None] | None = None,
         membership_connection_factory: Callable[..., sqlite3.Connection] | None = None,
@@ -94,10 +110,231 @@ class SqlAlchemyCanonicalProvenanceService:
         self._on_provenance_storage_open = on_provenance_storage_open
         self._membership_connection_factory = membership_connection_factory
         self._on_membership_storage_open = on_membership_storage_open
+        self._preparation_owners: set[PreparedHistorySource] = set()
+        self._preparation_receiving: set[PreparedHistorySource] = set()
+        self._preparation_close_calls: set[PreparedHistorySource] = set()
+        self._preparation_lock = threading.RLock()
+        self._preparations_closing = False
+
+    def require_history_preparation_admission(self) -> None:
+        with self._preparation_lock:
+            if self._preparations_closing or self._preparation_receiving:
+                raise RuntimeError(
+                    "canonical history service requires original preparation receiving"
+                )
+
+    def close(self) -> None:
+        """Receive original interrupted preparation resources before application shutdown."""
+        with self._preparation_lock:
+            self._preparations_closing = True
+            pending = tuple(self._preparation_receiving)
+        for source in pending:
+            self.receive_history_source(source)
+        with self._preparation_lock:
+            if self._preparation_owners:
+                raise RuntimeError(
+                    "canonical history service still has active original preparations"
+                )
+
+    def retain_history_source(self, source: PreparedHistorySource) -> None:
+        """Retain an original operation constructor before any Native schema work."""
+        with self._preparation_lock:
+            # An already admitted operation can reach this callback after a
+            # concurrent shutdown or another operation's failed close. Retain
+            # its exact constructor before refusal, so its finally receiver
+            # still owns any unconfirmed original directory cleanup. It stays
+            # active until that operation explicitly begins receiving.
+            self._preparation_owners.add(source)
+            self.require_history_preparation_admission()
+
+    def receive_history_source(self, source: PreparedHistorySource) -> None:
+        with self._preparation_lock:
+            if source not in self._preparation_owners:
+                raise RuntimeError("history preparation is not this service's retained original")
+            if source in self._preparation_close_calls:
+                raise RuntimeError("original history preparation receiving is already in progress")
+            self._preparation_receiving.add(source)
+            self._preparation_close_calls.add(source)
+        try:
+            source.close()
+            if source.cleanup_complete:
+                with self._preparation_lock:
+                    self._preparation_owners.remove(source)
+                    self._preparation_receiving.remove(source)
+        finally:
+            with self._preparation_lock:
+                self._preparation_close_calls.remove(source)
+
+    def require_history_preparation(
+        self,
+        collection_id: int,
+        artifact_id: ArtifactId,
+        *,
+        expected_root: str,
+        principal: Principal,
+    ) -> str:
+        """Fresh authorization and readable-copy admission; no retained access permit."""
+        normalized = validate_collection_id(collection_id)
+        scope = self._history_scope(normalized, expected_root, principal, artifact_id=artifact_id)
+        # Construction only selects a current exact readable copy; no archive
+        # metadata, history or source bytes are rescanned at this guard boundary.
+        self._archives.reader(normalized, attribution=_download_attribution(principal))
+        if (
+            self._history_scope(normalized, expected_root, principal, artifact_id=artifact_id)
+            != scope
+        ):
+            raise PreconditionFailed("source history scope changed during current admission")
+        return scope
+
+    def _history_scope(
+        self,
+        collection_id: int,
+        expected_root: str,
+        principal: Principal,
+        *,
+        artifact_id: ArtifactId | None = None,
+    ) -> str:
+        with read_snapshot(self._session_factory) as session:
+            collection = _authorized_collection(
+                session, collection_id, principal, permission=PROVENANCE_EXPORT
+            )
+            if collection.archive_root_sha256 != expected_root:
+                raise PreconditionFailed("collection archive root changed")
+            if artifact_id is not None:
+                require_artifact_scope(session, principal, collection_id, artifact_id)
+            selected_scope = artifact_scope_identity(session, principal)
+            return canonical_json_sha256(
+                {
+                    "format": "riverhog-history-source-scope/v1",
+                    "principal": str(principal.id),
+                    "key_id": principal.key_id,
+                    "authorization_view": principal.authorization_view_identity,
+                    "member_scope": selected_scope,
+                    "collection_id": str(collection_id),
+                    "archive_root_sha256": expected_root,
+                }
+            )
+
+    def iter_history_preparation(
+        self,
+        collection_id: int,
+        *,
+        expected_root: str,
+        principal: Principal,
+    ) -> Iterator[bytes]:
+        """Prepare the current authorized member selection in one bounded response."""
+        self.require_history_preparation_admission()
+        normalized = validate_collection_id(collection_id)
+        scope = self._history_scope(normalized, expected_root, principal)
+
+        def fence() -> None:
+            if self._history_scope(normalized, expected_root, principal) != scope:
+                raise PreconditionFailed("history source scope changed during preparation")
+            self._archives.reader(normalized, attribution=_download_attribution(principal))
+
+        def records() -> Iterator[dict[str, Any]]:
+            fence()
+            with self._cached_reader(normalized, principal, expected_root=expected_root) as reader:
+                with read_snapshot(self._session_factory) as session:
+                    state = session.get(CatalogSyncStateRecord, 1)
+                    if state is None:
+                        raise InvalidState("catalog source identity is absent")
+                    source_identity = state.source_identity
+                    collection = _authorized_collection(
+                        session, normalized, principal, permission=PROVENANCE_EXPORT
+                    )
+                    artifact_set = collection.artifact_set_identity
+                archive_root = self._archives.archive_root_preimage(
+                    normalized, attribution=_download_attribution(principal)
+                )
+                provenance_root = reader.scan().root.to_json_bytes()
+                yield {
+                    "kind": "root",
+                    "format": HISTORY_PREPARATION_FORMAT,
+                    "source_identity": source_identity,
+                    "collection_id": str(normalized),
+                    "archive_root_sha256": expected_root,
+                    "artifact_set_identity": artifact_set,
+                    "scope_identity": scope,
+                }
+                retained: list[PreparedHistorySource] = []
+
+                def retain(source: PreparedHistorySource) -> None:
+                    retained.append(source)
+                    self.retain_history_source(source)
+
+                try:
+                    source = prepare_archive_history(
+                        reader,
+                        require_current=fence,
+                        connection_factory=self._history_connection_factory,
+                        on_corpus_storage_open=self._on_history_storage_open,
+                        journal_connection_factory=self._provenance_connection_factory,
+                        on_journal_storage_open=self._on_provenance_storage_open,
+                        on_storage_open=retain,
+                    )
+                    program = source.corpus.history_facts()
+                    for selected_artifact_id in self._scoped_artifacts(normalized, principal):
+                        artifact_id = ArtifactId(selected_artifact_id)
+                        self._require_export_root(
+                            normalized, expected_root, principal, artifact_id=artifact_id
+                        )
+                        binding = reader.member_binding(artifact_id)
+                        tree = reader.binding_inclusion(artifact_id)
+                        if tree.target_index is None:
+                            raise InvalidState("root-authenticated member binding is absent")
+                        proof = SourceMemberHistoryBindingProof(
+                            source_identity=source_identity,
+                            collection_id=normalized,
+                            archive_root=archive_root,
+                            provenance_root=provenance_root,
+                            binding=binding,
+                            index=tree.target_index,
+                            siblings=tree.target_siblings,
+                        )
+                        program.admit_history(binding, RETAINED_HISTORY_EXTENT, source)
+                        yield {
+                            "kind": "member",
+                            "proof": history_preparation_bytes(proof.to_json_bytes()),
+                        }
+                    after = 0
+                    program.validate_complete_selections(source)
+                    while object_page := program.object_page(after=after, limit=64):
+                        for selected in object_page:
+                            fence()
+                            content = reader.structure_object(
+                                provenance_structure_object_id(selected.path)
+                            )
+                            yield {
+                                "kind": "structure",
+                                "path": selected.path,
+                                "content": history_preparation_bytes(content),
+                            }
+                            after = selected.ordinal
+                    cursor = None
+                    while journal_page := program.required_journal_page(after=cursor, limit=64):
+                        for anchor in journal_page:
+                            fence()
+                            yield {"kind": "journal", "anchor": anchor.to_mapping()}
+                            for chunk in source.journal_prefix(anchor):
+                                yield {"kind": "chunk", "content": history_preparation_bytes(chunk)}
+                            yield {"kind": "journal-end"}
+                            cursor = anchor.journal_id
+                    fence()
+                finally:
+                    if retained:
+                        self.receive_history_source(retained[0])
+
+        yield from encode_history_preparation(records())
 
     def rebuild_index(self, collection_id: int) -> str:
+        self.require_history_preparation_admission()
         return rebuild_canonical_index(
-            self._session_factory, self._archives, validate_collection_id(collection_id)
+            self._session_factory,
+            self._archives,
+            validate_collection_id(collection_id),
+            retain_history_source=self.retain_history_source,
+            receive_history_source=self.receive_history_source,
         )
 
     def list_artifacts(

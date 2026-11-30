@@ -1,0 +1,210 @@
+{
+  "artifacts": [
+    ".reference/README.md",
+    ".reference/proffer.json",
+    ".reference/live-upload/source.patch",
+    ".reference/live-upload/source.bundle",
+    ".reference/live-upload/source.json",
+    ".reference/live-upload/evidence.tar.xz",
+    ".reference/live-upload/SHA256SUMS.json",
+    ".reference/live-upload/verify.py",
+    ".reference/live-upload/bundle-verification.json"
+  ],
+  "checks": [
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python -c 'import os,sys,pytest; from scripts.validation_numeric import bind_numeric_environment,qualification_numeric_policy; bind_numeric_environment(os.environ,qualification_numeric_policy()); raise SystemExit(pytest.main(sys.argv[1:]))' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/f496214196e9/research-live/final-native-source/pytest.xml packages/riverhog-provenance/tests/test_corpus_completed_source.py packages/riverhog-provenance/tests/test_history_facts.py packages/riverhog-provenance/tests/test_history_source.py packages/riverhog-client/tests/test_history_preparation_transfer.py tests/unit/test_canonical_provenance_service.py packages/riverhog-archive-contracts/tests/test_member_binding_tree.py::test_one_indexed_tree_proves_all_members_without_replaying_binding_rows packages/riverhog-archive-contracts/tests/test_member_binding_tree.py::test_tree_rejects_duplicate_or_unordered_member_and_absent_target",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "49 passed; exact pre-adapter source. No composed growth acceptance. Receipt: evidence/research-live/final-native-source/result.json",
+      "result": "passed",
+      "source": {
+        "id": "7c79ffe18a152fe939a51e88ec5c87742edfdfc1",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python -c 'import os,sys,pytest; from scripts.validation_numeric import bind_numeric_environment,qualification_numeric_policy; bind_numeric_environment(os.environ,qualification_numeric_policy()); raise SystemExit(pytest.main(sys.argv[1:]))' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/f496214196e9/research-live/final-live-boundaries/pytest.xml tests/unit/test_upload_history_readiness.py tests/unit/test_live_history_receiving.py tests/unit/test_archive_artifact_custody.py::test_verified_member_custody_uses_actual_retained_dependencies_before_the_receipt tests/unit/test_archive_artifact_custody.py::test_verified_journal_selection_cannot_be_replaced_before_child_execution 'tests/unit/test_archive_artifact_custody.py::test_custody_selection_and_child_survive_actual_acknowledgement_loss[True-journal-association]' 'tests/unit/test_archive_artifact_custody.py::test_custody_selection_and_child_survive_actual_acknowledgement_loss[True-receipt-receipt]' tests/unit/test_journal_preparation_retirement.py::test_cleanup_publishes_original_parent_progress_without_false_scheduler_idle tests/unit/test_journal_preparation_retirement.py::test_failed_parent_progress_publication_rolls_back_original_cleanup tests/unit/test_journal_summary_consumers.py tests/unit/test_archive_write_reaper.py tests/unit/test_public_interface_parity.py tests/unit/test_response_contract_exactness.py",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "127 passed; exact pre-adapter source. Scope and original receiving controls. Receipt: evidence/research-live/final-live-boundaries/result.json",
+      "result": "passed",
+      "source": {
+        "id": "7c79ffe18a152fe939a51e88ec5c87742edfdfc1",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/f496214196e9/research-live/final-source-adapter/pytest.xml packages/riverhog-provenance/tests/test_history_source.py tests/unit/test_canonical_provenance_service.py tests/unit/test_journal_summary_consumers.py",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "16 passed; actual Native complete-gate adapter and source/service controls. Receipt: evidence/research-live/final-source-adapter/result.json",
+      "result": "passed",
+      "source": {
+        "id": "18897a9c15ed6fb9d804c39fc2ae84b5ac925348",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/f496214196e9/research-live/final-query-retirement/pytest.xml tests/unit/test_discovery_query_lifetime.py packages/http-api-contracts/tests/test_browse_tokens.py",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "20 passed; query ownership, tokens, writer deferral and actual close failures. Receipt: evidence/research-live/final-query-retirement/result.json",
+      "result": "passed",
+      "source": {
+        "id": "abe60031389007a1acd43b2171f14054180c381b",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/f496214196e9/research-live/final-maintenance-receiving/pytest.xml tests/unit/test_archive_maintenance_exception_receiving.py tests/unit/test_archive_write_reaper.py",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "7 passed; existing cadence, actual held originals and failed-sweep receiving. Receipt: evidence/research-live/final-maintenance-receiving/result.json",
+      "result": "passed",
+      "source": {
+        "id": "32764f15c2394e7e260b78c75529af680fa67969",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/f496214196e9/research-live/final-stream-adapter/pytest.xml tests/unit/test_operation_qualification.py::test_operation_timings_record_successful_responses tests/unit/test_operation_qualification.py::test_operation_adapter_keeps_original_history_response_until_receiving",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "2 passed; real-ASGI explicit HTTP response ownership and operation observations. Receipt: evidence/research-live/final-stream-adapter/result.json",
+      "result": "passed",
+      "source": {
+        "id": "45bc378a07aa0f495177fb59312d900e331fdc38",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python -c 'import os,sys,pytest; from scripts.validation_numeric import bind_numeric_environment,qualification_numeric_policy; bind_numeric_environment(os.environ,qualification_numeric_policy()); raise SystemExit(pytest.main(sys.argv[1:]))' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/f496214196e9/research-live/final-catalog-query/pytest.xml tests/unit/test_discovery_query_lifetime.py packages/http-api-contracts/tests/test_browse_tokens.py tests/unit/test_canonical_discovery_compact.py tests/unit/test_canonical_discovery_index.py tests/unit/test_canonical_discovery_search.py tests/unit/test_canonical_discovery_rebuild.py::test_archive_only_rebuild_retains_shared_roots_and_exact_member_scope tests/unit/test_canonical_discovery_rebuild.py::test_archive_rebuild_resumes_after_a_committed_member_and_preserves_the_old_generation tests/unit/test_canonical_discovery_rebuild.py::test_superseded_archive_rebuild_cannot_change_the_new_worker_fence tests/unit/test_canonical_discovery_rebuild.py::test_missing_archive_authority_fails_rebuild_and_retains_previous_publication tests/unit/test_catalog_schema.py tests/unit/test_runtime_config.py",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "Incomplete: 360-second cutoff; captured actual Native adapter TypeError; retained. Receipt: evidence/research-live/final-catalog-query/result.json",
+      "result": "failed",
+      "source": {
+        "id": "7c79ffe18a152fe939a51e88ec5c87742edfdfc1",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/f496214196e9/research-live/final-catalog-query-after-adapter/pytest.xml tests/unit/test_canonical_discovery_compact.py tests/unit/test_canonical_discovery_index.py tests/unit/test_canonical_discovery_search.py tests/unit/test_canonical_discovery_rebuild.py::test_archive_only_rebuild_retains_shared_roots_and_exact_member_scope tests/unit/test_canonical_discovery_rebuild.py::test_archive_rebuild_resumes_after_a_committed_member_and_preserves_the_old_generation tests/unit/test_canonical_discovery_rebuild.py::test_superseded_archive_rebuild_cannot_change_the_new_worker_fence tests/unit/test_canonical_discovery_rebuild.py::test_missing_archive_authority_fails_rebuild_and_retains_previous_publication tests/unit/test_catalog_schema.py tests/unit/test_runtime_config.py",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "Incomplete: 360-second cutoff in first publication fixture; no final passing test count. Receipt: evidence/research-live/final-catalog-query-after-adapter/result.json",
+      "result": "failed",
+      "source": {
+        "id": "18897a9c15ed6fb9d804c39fc2ae84b5ac925348",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "timeout --signal=TERM --kill-after=10s 360s .venv/bin/python /workspace/scratch/f496214196e9/compact-current-evidence/compare_current.py --base /workspace/scratch/f496214196e9/prior-custody-query/query/curated --output /workspace/scratch/f496214196e9/research-live/final-equality",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "39 saved cases,138 rows,147 pages,30 replays; seven valid four-key prefix ties. Principal=None finite bank. Exact source/observer/98 input files unchanged.",
+      "result": "passed",
+      "source": {
+        "id": "18897a9c15ed6fb9d804c39fc2ae84b5ac925348",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": ".venv/bin/python -m reuse lint",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "Pinned equivalent of the corresponding make lint recipe; make wrapper not invoked.",
+      "result": "passed",
+      "source": {
+        "id": "45bc378a07aa0f495177fb59312d900e331fdc38",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": ".venv/bin/python -m ruff format --check .",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "Pinned equivalent of the corresponding make lint recipe; make wrapper not invoked.",
+      "result": "passed",
+      "source": {
+        "id": "45bc378a07aa0f495177fb59312d900e331fdc38",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": ".venv/bin/python -m ruff check .",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "Pinned equivalent of the corresponding make lint recipe; make wrapper not invoked.",
+      "result": "passed",
+      "source": {
+        "id": "45bc378a07aa0f495177fb59312d900e331fdc38",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": ".venv/bin/python scripts/run_mypy.py",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json.",
+      "notes": "Pinned equivalent of the corresponding make lint recipe; make wrapper not invoked.",
+      "result": "passed",
+      "source": {
+        "id": "45bc378a07aa0f495177fb59312d900e331fdc38",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python /workspace/scratch/f496214196e9/research-live/publication-final-01/frozen-observer.py --child --repo /workspace/scratch/f496214196e9/riverhog-live --output /workspace/scratch/f496214196e9/research-live/publication-final-01 --inputs /workspace/scratch/f496214196e9/prior-custody-query/publication/inputs --workspace /workspace/scratch/f496214196e9/research-live/publication-final-01/runtime",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json. Existing lifecycle fixture: KDF1,raw threshold1,1MiB new-key allowance; fsync-backed encrypted fake-store port; official age1.3.1. Process360s/source240s/destination240s unchanged.",
+      "notes": "Attempt1; complete success=False; process receipt={\"elapsed_seconds\": 249.33850592100043, \"exit_code\": 1, \"original_child_exit_received\": true, \"process_deadline_seconds\": 360, \"runtime_removed_after_original_child_received\": false, \"timed_out\": false}. Full durable events, source/input/observer inventories, originals and any partial runtime are retained.",
+      "result": "failed",
+      "source": {
+        "id": "18897a9c15ed6fb9d804c39fc2ae84b5ac925348",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python /workspace/scratch/f496214196e9/research-live/publication-final-02/frozen-observer.py --child --repo /workspace/scratch/f496214196e9/riverhog-live --output /workspace/scratch/f496214196e9/research-live/publication-final-02 --inputs /workspace/scratch/f496214196e9/prior-custody-query/publication/inputs --workspace /workspace/scratch/f496214196e9/research-live/publication-final-02/runtime",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json. Existing lifecycle fixture: KDF1,raw threshold1,1MiB new-key allowance; fsync-backed encrypted fake-store port; official age1.3.1. Process360s/source240s/destination240s unchanged.",
+      "notes": "Attempt2; complete success=False; process receipt={\"elapsed_seconds\": 237.91262309800004, \"exit_code\": 1, \"original_child_exit_received\": true, \"process_deadline_seconds\": 360, \"runtime_removed_after_original_child_received\": false, \"timed_out\": false}. Full durable events, source/input/observer inventories, originals and any partial runtime are retained.",
+      "result": "failed",
+      "source": {
+        "id": "32764f15c2394e7e260b78c75529af680fa67969",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/f496214196e9/riverhog-live/.venv/bin/python /workspace/scratch/f496214196e9/research-live/publication-final-03/frozen-observer.py --child --repo /workspace/scratch/f496214196e9/riverhog-live --output /workspace/scratch/f496214196e9/research-live/publication-final-03 --inputs /workspace/scratch/f496214196e9/prior-custody-query/publication/inputs --workspace /workspace/scratch/f496214196e9/research-live/publication-final-03/runtime",
+      "environment": "Python3.12.3, locked uv0.11.24 environment, SQLite3.45.1; source-owned qualification_numeric_policy where growth hooks run. Local HTTP controls set NO_PROXY=* and no_proxy=*; complete environment identities are in evidence/research-live/toolchain.json. Existing lifecycle fixture: KDF1,raw threshold1,1MiB new-key allowance; fsync-backed encrypted fake-store port; official age1.3.1. Process360s/source240s/destination240s unchanged.",
+      "notes": "Attempt3; complete success=False; process receipt={\"elapsed_seconds\": 360.01763673500136, \"exit_code\": -15, \"original_child_exit_received\": true, \"process_deadline_seconds\": 360, \"runtime_removed_after_original_child_received\": false, \"timed_out\": true}. Full durable events, source/input/observer inventories, originals and any partial runtime are retained.",
+      "result": "failed",
+      "source": {
+        "id": "45bc378a07aa0f495177fb59312d900e331fdc38",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "Full integration CI and PostgreSQL plan execution",
+      "reason": "The request assigns full integration CI to the integration owner. Static compilation covers19 PostgreSQL statements and21 INSERT projections; no PostgreSQL execution is claimed.",
+      "result": "not-run"
+    }
+  ],
+  "first_step": "Read .reference/README.md; run python .reference/live-upload/verify.py; inspect the repeated-prefix counterexample and publication outcomes before selecting any integration work. Extract the evidence and fetch source.bundle to reproduce exact tested commits.",
+  "issue": "https://github.com/nashspence/riverhog/issues/991",
+  "kind": "handoff",
+  "limitations": [
+    "No complete real publication/retrieval/final-receiving witness passed. Final attempt03 hit the unchanged360-second process cutoff during destination append3 after2 returned appends. Destination publication, fresh independent archive recovery and final receiving remain unproved.",
+    "Composed ordinary-batch/next-generation and independent private-D/sibling-M growth acceptance is withheld. Subpath direct-fact controls are not a whole-operation bound.",
+    "Increasing accepted prefixes reuse capture bytes but rebuild Native/epoch/topology preparation over old bytes; all failed attempts and original receiving remain charged.",
+    "Finite query equality allows exact-prefix alternatives tied under the four existing support keys; it does not introduce additional ordering keys or claim byte equality of tied support choices.",
+    "Generic candidate applicability/history-visibility products are explicitly charged; there is no universal linear query bound.",
+    "Publication results are exactly as retained per attempt; an incomplete witness does not establish missing destination, scratch-removal, recovery or cleanup phases.",
+    "Finite test fixture encryption/provider/transport conditions do not qualify external providers, production security latency or full stove execution.",
+    "Schema validation verifies record shape, not the truth or acceptance of these claims."
+  ],
+  "producer": [
+    "ChatGPT external research agent with source/transfer, live-custody and compact-discovery review arms"
+  ],
+  "purpose": "Coordinated source preparation, live direct custody and compact discovery candidate, with explicit unresolved composed-growth counterexample and bounded publication evidence; not an integration or performance approval.",
+  "requester": "nashspence integration agent, issue991 comment7264002913",
+  "source": {
+    "base": {
+      "commit": "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af",
+      "ref": "PR1014 requested head"
+    },
+    "later_inspected": {
+      "commit": "806017f830e9be3b30b24e6a9534bf233049cd1c",
+      "ref": "main"
+    },
+    "repository": "nashspence/riverhog",
+    "work_state": "edited"
+  }
+}

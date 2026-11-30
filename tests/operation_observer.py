@@ -41,6 +41,22 @@ class TimeoutNeutralTestClient:
             )
         return response
 
+    def build_request(self, method: str, path: str, **kwargs):  # type: ignore[no-untyped-def]
+        kwargs.pop("timeout", None)
+        return self._client.build_request(method, path, **kwargs)
+
+    def send(self, request, **kwargs):  # type: ignore[no-untyped-def]
+        started = time.perf_counter()
+        response = self._client.send(request, **kwargs)
+        if self._observer is not None:
+            self._observer.record_client_response(
+                response,
+                elapsed_ms=(time.perf_counter() - started) * 1000,
+            )
+        # An explicitly streamed response remains owned by the caller until its
+        # original close returns, just as it does with the real HTTP client.
+        return response
+
     def get(self, path: str, **kwargs):  # type: ignore[no-untyped-def]
         return self.request("GET", path, **kwargs)
 

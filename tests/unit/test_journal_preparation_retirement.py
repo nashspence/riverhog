@@ -203,6 +203,59 @@ def test_epoch_coordinator_yields_after_one_retirement_unit_before_new_preparati
         assert engine.pool.checkedout() == 0
 
 
+def test_cleanup_publishes_original_parent_progress_without_false_scheduler_idle(tmp_path):
+    with retained(tmp_path, source(1, journal_id=JOURNAL)) as (_, factory):
+        old = prepare(factory)
+        populate(factory, old.attempt_id, 1, phases=(0,))
+        current = replace_attempt(factory, old, uid(900000))
+        source_before = owner._read_upload_journal_validation(factory, 1, JOURNAL)
+        before = owner._upload_journal_validation_stamp(factory, 1, JOURNAL)
+        for phase in range(len(cleanup._TABLES)):
+            valid, work = cleanup._begin(factory, current)
+            assert valid and work is not None and work.phase == phase
+            assert cleanup._commit(factory, work) == (1 if phase == 0 else 0)
+            after = owner._upload_journal_validation_stamp(factory, 1, JOURNAL)
+            assert after[:2] == before[:2] and after[3:] == before[3:]
+            assert after[2] == before[2] + 1
+            assert cleanup._commit(factory, work) is None
+            assert owner._upload_journal_validation_stamp(factory, 1, JOURNAL) == after
+            before = after
+        assert cleanup.advance_retired_upload_journal_preparation(factory, current)
+        assert owner._upload_journal_validation_stamp(factory, 1, JOURNAL) == before
+        assert owner._read_upload_journal_validation(factory, 1, JOURNAL) == source_before
+
+
+def test_failed_parent_progress_publication_rolls_back_original_cleanup(tmp_path):
+    with retained(tmp_path, source(1, journal_id=JOURNAL)) as (engine, factory):
+        old = prepare(factory)
+        populate(factory, old.attempt_id, 1, phases=(0,))
+        current = replace_attempt(factory, old, uid(900000))
+        valid, work = cleanup._begin(factory, current)
+        assert valid and work is not None
+        before = (
+            owner._upload_journal_validation_stamp(factory, 1, JOURNAL),
+            queued(factory),
+            counts(factory, old.attempt_id),
+        )
+
+        def fail_parent(_connection, _cursor, sql, _parameters, _context, _many):
+            if sql.startswith("UPDATE collection_upload_provenance_epoch_scans"):
+                raise RuntimeError("original parent publication interrupted")
+
+        event.listen(engine, "before_cursor_execute", fail_parent)
+        try:
+            with pytest.raises(RuntimeError, match="original parent publication interrupted"):
+                cleanup._commit(factory, work)
+        finally:
+            event.remove(engine, "before_cursor_execute", fail_parent)
+        assert (
+            owner._upload_journal_validation_stamp(factory, 1, JOURNAL),
+            queued(factory),
+            counts(factory, old.attempt_id),
+        ) == before
+        assert cleanup._commit(factory, work) == 1
+
+
 @pytest.mark.parametrize(
     "changed", ["capture_attempt_id", "capture_directory_id", "capture_version", "sha256"]
 )

@@ -7,6 +7,7 @@ from riverhog_archive_contracts import (
     MemberBindingTreeCheckpoint,
     MemberHistoryBinding,
     binding_tree_commitment,
+    indexed_binding_inclusion,
     verify_binding_inclusion,
 )
 
@@ -72,6 +73,42 @@ def test_tree_rejects_duplicate_or_unordered_member_and_absent_target() -> None:
         binding_tree_commitment((bindings[0], bindings[0]))
     with pytest.raises(ValueError, match="target is absent"):
         binding_tree_commitment(bindings, target_artifact_id="f" * 64)
+
+
+@pytest.mark.parametrize("count", [1, 3, 8, 9, 17])
+def test_one_indexed_tree_proves_all_members_without_replaying_binding_rows(count):
+    bindings, nodes = _bindings(count), {}
+
+    def remember(start, size, digest):
+        assert (start, size) not in nodes
+        nodes[start, size] = digest
+
+    tree = binding_tree_commitment(bindings, remember_subtree=remember)
+    assert len(nodes) == 2 * count - 1
+    for index, binding in enumerate(bindings):
+        reads = []
+
+        def read(start, size, reads=reads):
+            reads.append((start, size))
+            return nodes[start, size]
+
+        proof = indexed_binding_inclusion(
+            binding,
+            count=count,
+            index=index,
+            expected_root_sha256=tree.root_sha256,
+            read_subtree=read,
+        )
+        assert len(reads) <= (count - 1).bit_length()
+        assert proof == binding_tree_commitment(bindings, target_artifact_id=binding.artifact_id)
+        with pytest.raises(ValueError, match="differs from the source root"):
+            indexed_binding_inclusion(
+                replace(binding, bytes=binding.bytes + 1),
+                count=count,
+                index=index,
+                expected_root_sha256=tree.root_sha256,
+                read_subtree=read,
+            )
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 511, 512, 513, 1025])

@@ -11,9 +11,6 @@ from riverhog_core.archive_store_registry import ArchiveStoreRegistry
 from riverhog_core.canonical_discovery_index import (
     StaleIndexBuild,
     begin_index_build,
-    stage_entry_page,
-    stage_member,
-    stage_snapshot_header,
 )
 from riverhog_core.catalog_db import make_session_factory, session_scope
 from riverhog_core.catalog_models import (
@@ -49,6 +46,11 @@ from riverhog_protocol.transport import (
 )
 from riverhog_provenance import validate_journal
 
+from tests.support.discovery_index import (
+    stage_fixture_entries,
+    stage_fixture_prefix,
+    stage_incomplete_fixture_member,
+)
 from tests.unit.archive_object_fixtures import (
     COLLECTION_ID,
     UPLOADED_AT,
@@ -177,7 +179,7 @@ def test_deletion_fences_discovery_rebuilds_and_pending_pages(tmp_path: Path) ->
     with session_scope(factory) as session:
         build_id = begin_index_build(session, collection_id=COLLECTION_ID)
         session.flush()
-        stage_snapshot_header(session, build_id=build_id, summary=summary)
+        stage_fixture_prefix(session, build_id=build_id, summary=summary)
 
     challenge = str(service.plan(COLLECTION_ID)["challenge"])
     assert service.delete(COLLECTION_ID, challenge=challenge, initiator=DELETER)["status"] == (
@@ -185,7 +187,7 @@ def test_deletion_fences_discovery_rebuilds_and_pending_pages(tmp_path: Path) ->
     )
     with pytest.raises(StaleIndexBuild, match="deletion fenced"):
         with session_scope(factory) as session:
-            stage_entry_page(session, build_id=build_id, summary=summary, start=0)
+            stage_fixture_entries(session, build_id=build_id, summary=summary)
     with pytest.raises(StaleIndexBuild, match="deletion fenced"):
         with session_scope(factory) as session:
             begin_index_build(session, collection_id=COLLECTION_ID)
@@ -313,17 +315,16 @@ def test_catalog_teardown_is_bounded_and_event_publishes_only_when_complete(
         for _ in range(205):
             build_id = begin_index_build(session, collection_id=COLLECTION_ID)
             session.flush()
-            stage_snapshot_header(session, build_id=build_id, summary=summary)
+            stage_fixture_prefix(session, build_id=build_id, summary=summary)
             session.flush()
-            stage_entry_page(session, build_id=build_id, summary=summary, start=0)
-            stage_member(
+            stage_fixture_entries(session, build_id=build_id, summary=summary)
+            stage_incomplete_fixture_member(
                 session,
                 build_id=build_id,
                 artifact_id=member.artifact_id,
                 bytes=member.bytes,
                 sha256=member.sha256,
-                journal_id=summary.journal_id,
-                prefix_sha256=summary.journal_sha256,
+                summary=summary,
                 delivery_association_id=history.primary.delivery_association_id,
             )
             session.flush()

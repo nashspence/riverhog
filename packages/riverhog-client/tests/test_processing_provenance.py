@@ -43,8 +43,10 @@ from riverhog_provenance import (
     validate_journal,
 )
 
+from tests.support.history_preparation import HistoryJournalReceiverApi, HistoryPreparationApi
 
-class ProvenanceApi:
+
+class ProvenanceApi(HistoryPreparationApi):
     def __init__(self) -> None:
         self.root = CollectionRootIdentity(1, "a" * 64, "b" * 64)
         self.artifact = ClaimedArtifact(self.root, "c" * 64, 3, hashlib.sha256(b"abc").hexdigest())
@@ -89,6 +91,11 @@ class ProvenanceApi:
         self.calls: list[str] = []
         self.structure_reads: list[str] = []
         self.proof_reads = 0
+        self.root = replace(
+            self.root,
+            archive_root_sha256=hashlib.sha256(_source_proof(self).archive_root).hexdigest(),
+        )
+        self.artifact = replace(self.artifact, root=self.root)
 
     def get_collection(self, collection_id: int) -> dict[str, Any]:
         assert collection_id == 1
@@ -193,7 +200,7 @@ def test_claimed_provenance_verifies_member_root_and_streams_exact_journal() -> 
     assert view.bound_summary().anchor == api.summary.anchor
     with view.stream_journal(journals[0]) as chunks:
         assert b"".join(chunks) == api.journal
-    assert api.calls == ["detail", "journals", "journals", "stream", "stream"]
+    assert api.calls == ["journals", "journals", "stream", "stream"]
 
 
 def test_claimed_provenance_rejects_unselected_artifact_and_changed_root() -> None:
@@ -258,6 +265,10 @@ def _add_selected(api: ProvenanceApi, *, inclusion: str = "bound", retract: bool
         api.history_binding, api.history = builder.seal()
         for raw in builder.objects():
             api.objects[provenance_structure_identity(raw).object_id] = raw
+    api.root = replace(
+        api.root, archive_root_sha256=hashlib.sha256(_source_proof(api).archive_root).hexdigest()
+    )
+    api.artifact = replace(api.artifact, root=api.root)
     return snapshot.journal_id
 
 
@@ -327,10 +338,18 @@ def test_history_transfer_reuses_one_validated_selection_and_preserves_retained_
     api.artifact = replace(api.artifact, root=api.root)
     view = _reader(api).provenance(api.artifact)
 
-    class Receiver:
+    class Receiver(HistoryJournalReceiverApi):
         def __init__(self) -> None:
             self.objects: dict[str, bytes] = {}
             self.journals: dict[str, bytes] = {}
+
+        def get_collection_upload_session(self, collection_id):
+            return {
+                "state": "open",
+                "construction_identity_sha256": "a" * 64,
+                "archive_generation": "b" * 64,
+                "delivery_context_id": "delivery",
+            }
 
         def stage_collection_upload_session_history_structure(self, collection_id, content):
             assert collection_id == 2
@@ -366,7 +385,7 @@ def test_history_transfer_reuses_one_validated_selection_and_preserves_retained_
         assert {a.journal_id for a in closure.journal_anchors()} == {api.journal_id, late}
 
 
-def test_claimed_history_replay_checks_root_and_next_selection_reads_fresh_objects() -> None:
+def test_claimed_history_replay_reuses_immutable_objects_after_fresh_source_admission() -> None:
     api = ProvenanceApi()
     view = _reader(api).provenance(api.artifact)
     with view.history_closure(extent=BOUND_HISTORY_EXTENT) as closure:
@@ -375,14 +394,22 @@ def test_claimed_history_replay_checks_root_and_next_selection_reads_fresh_objec
     reads = len(api.structure_reads)
     with view.history_closure(extent=BOUND_HISTORY_EXTENT):
         pass
-    assert len(api.structure_reads) == 2 * reads
+    assert len(api.structure_reads) == reads
     with pytest.raises(RuntimeError, match="claimed collection root changed"):
         with view.history_closure(extent=BOUND_HISTORY_EXTENT) as closure:
             api.root = replace(api.root, archive_root_sha256="d" * 64)
             tuple(closure.structure_objects())
     api.root = api.artifact.root
     api.objects.clear()
-    with pytest.raises(KeyError):
+    with view.history_closure(extent=BOUND_HISTORY_EXTENT):
+        pass
+    assert len(api.structure_reads) == reads
+
+    def revoked(*_args, **_kwargs):
+        raise PermissionError("current claim member access revoked")
+
+    api.require_collection_history_preparation = revoked
+    with pytest.raises(PermissionError, match="revoked"):
         with view.history_closure(extent=BOUND_HISTORY_EXTENT):
             pass
 

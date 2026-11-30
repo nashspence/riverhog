@@ -1,0 +1,14 @@
+{
+  "bundle_sha256": "746d85af5ba1ab703bdfc4bcf22c0fb435029c9ec0b3d601be7bcac151fe74db",
+  "base_objects_seeded": 2806,
+  "base_only_seed_no_alternates": true,
+  "fetch_and_full_fsck_passed": true,
+  "refs": {
+    "work/991-live-coordinated": "45bc378a07aa0f495177fb59312d900e331fdc38",
+    "work/991-live-custody": "fe1f491a923d11525419bc9d46ad60f7feba9b23",
+    "work/991-source-transfer": "2efaad1594effe71b383c8ab782e8f044cf18125",
+    "work/991-compact-discovery": "df65b71d6b0e91defed36bce0271d45b269e8a7a"
+  },
+  "exact_source_tree": "d722012af45010427ebf08fb1f8208d39bea11c5",
+  "counter_and_finite_checkpoints_available": true
+}

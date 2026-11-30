@@ -1,0 +1,18 @@
+{
+  "base": "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af",
+  "base_tree": "ce4e245c1d278247a65b33a0b60c76fb696bf298",
+  "bundle_notes": "Built using isolated Git metadata with only the requested base as the shallow boundary, preserving exact objects and all four source-arm refs. The supplied original checkout is unchanged.",
+  "bundle_prerequisite": "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af",
+  "evidence_files": 721,
+  "evidence_uncompressed_bytes": 143753789,
+  "later_inspected_main": "806017f830e9be3b30b24e6a9534bf233049cd1c",
+  "native_input": "2a3b05552d636fd3724300f6034ed4246ca59398",
+  "notes": [
+    "source.bundle retains exact local tested commits and arm checkpoints.",
+    "The published reconstructed commit is verified separately by whole-tree identity.",
+    "Evidence includes disposable in-process fixture credentials; these have no external service authority."
+  ],
+  "proffer_contract": "2ce5e15c3191fcdc2be70213c0170f57c852a883",
+  "source": "45bc378a07aa0f495177fb59312d900e331fdc38",
+  "source_tree": "d722012af45010427ebf08fb1f8208d39bea11c5"
+}

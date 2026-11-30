@@ -28,6 +28,57 @@ from riverhog_api.schemas.provenance import (
 
 router = RiverhogRouter(tags=["provenance"])
 
+
+@router.head(
+    "/collections/{collection_id}/provenance/preparation",
+    response_class=Response,
+    openapi_extra=operation_interface("client-only-primitive"),
+)
+def require_collection_history_preparation(
+    collection_id: CollectionIdParameter,
+    artifact_id: ArtifactId,
+    principal: ProvenanceExporter,
+    container: ContainerDep,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+) -> Response:
+    if if_match is None:
+        raise PreconditionRequired("history preparation requires its archive root If-Match")
+    root = parse_quoted_sha256_identity(if_match)
+    scope = container.provenance.require_history_preparation(
+        collection_id, artifact_id, expected_root=root, principal=principal
+    )
+    return Response(headers={"ETag": f'"{root}"', "X-Riverhog-History-Scope": scope})
+
+
+@router.get(
+    "/collections/{collection_id}/provenance/preparation",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Bounded exact authorized history preparation records.",
+            "content": {"application/json-seq": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+    openapi_extra=operation_interface("client-only-primitive"),
+)
+def stream_collection_history_preparation(
+    collection_id: CollectionIdParameter,
+    principal: ProvenanceExporter,
+    container: ContainerDep,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+) -> Response:
+    if if_match is None:
+        raise PreconditionRequired("history preparation requires its archive root If-Match")
+    root = parse_quoted_sha256_identity(if_match)
+    return StreamingResponse(
+        container.provenance.iter_history_preparation(
+            collection_id, expected_root=root, principal=principal
+        ),
+        media_type="application/json-seq",
+        headers={"ETag": f'"{root}"'},
+    )
+
+
 _STRUCTURE_RESPONSE: dict[int | str, dict[str, Any]] = {
     200: {
         "description": "Exact bounded canonical archive structure, pinned to its enclosing root.",

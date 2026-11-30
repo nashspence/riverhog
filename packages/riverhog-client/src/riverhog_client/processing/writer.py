@@ -322,12 +322,22 @@ class IncrementalDerivedCollectionWriter:
                 }
             },
         )
+        self._history_transfer = CanonicalHistoryTransfer(
+            api,
+            self.producer.collection_id,
+            expected_generation=(
+                self.producer.construction_identity_sha256,
+                self.producer.archive_generation,
+                self.producer.delivery_context_id,
+            ),
+        )
 
     def heartbeat(self) -> None:
         self.producer.heartbeat()
 
     def stop(self) -> None:
         self.producer.stop()
+        self._history_transfer.close()
 
     def append(
         self,
@@ -340,7 +350,8 @@ class IncrementalDerivedCollectionWriter:
     ) -> tuple[ProducerArtifactCustody, ...]:
         if source.artifact_id != identity.artifact_id:
             raise ValueError("incremental transform source artifact differs from its identity")
-        transfer = CanonicalHistoryTransfer(self.api, self.producer.collection_id)
+        transfer = self._history_transfer
+        transfer.api = self.api
         # This bounded per-output declaration is provided by the selected target;
         # neither workspace names nor provenance lookup choose its causal inputs.
         imports = tuple(transfer.accept(value, extent=history_extent) for value in source_histories)

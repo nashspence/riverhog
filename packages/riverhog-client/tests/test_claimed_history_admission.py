@@ -65,10 +65,11 @@ def test_claimed_history_refusal_precedes_structural_reads_or_journal_work(api):
     population.refuse = True
     view = reader(api, population, handles).provenance(api.artifact)
     before = list(api.calls)
+    prepared_reads = list(api.structure_reads)
     with pytest.raises(Capacity):
         with view.history_closure(extent=BOUND_HISTORY_EXTENT):
             pytest.fail("refused closure returned")
-    assert not api.structure_reads and api.calls == before and not handles
+    assert api.structure_reads == prepared_reads and api.calls == before and not handles
     assert population.active == 0
     shutil.rmtree(population.attempts[0][0].parent)
 

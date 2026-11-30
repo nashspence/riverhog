@@ -605,30 +605,52 @@ CREATE INDEX ix_collection_processing_claims_owner_work_id ON collection_process
 CREATE INDEX ix_collection_processing_claims_work ON collection_processing_claims (work_id, consumer_app)
     """.strip(),
     """
+CREATE TABLE collection_provenance_queries (
+	query_id VARCHAR(36) NOT NULL, 
+	query_identity VARCHAR(64) NOT NULL, 
+	read_identity VARCHAR(64) NOT NULL, 
+	complete BOOLEAN NOT NULL, 
+	created_at BIGINT NOT NULL, 
+	expires_at BIGINT NOT NULL, 
+	max_token_expiry BIGINT, 
+	result_count BIGINT NOT NULL, 
+	result_sha256 VARCHAR(64), 
+	retiring BOOLEAN NOT NULL, 
+	work_json BLOB, 
+	PRIMARY KEY (query_id), 
+	CONSTRAINT ck_collection_provenance_queries_query_identity_hex CHECK (length(query_identity) = 64 AND lower(query_identity) = query_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(query_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_queries_read_identity_hex CHECK (length(read_identity) = 64 AND lower(read_identity) = read_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(read_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_queries_result_sha256_hex CHECK (result_sha256 IS NULL OR length(result_sha256) = 64 AND lower(result_sha256) = result_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(result_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_query_expiry ON collection_provenance_queries (expires_at, query_id)
+    """.strip(),
+    """
 CREATE TABLE collection_provenance_index_generations (
-	build_id VARCHAR(36) NOT NULL,
-	collection_id INTEGER NOT NULL,
-	archive_generation VARCHAR(64) NOT NULL,
-	archive_root_sha256 VARCHAR(64) NOT NULL,
-	provenance_identity VARCHAR(64) NOT NULL,
-	core_contract_sha256 VARCHAR(64) NOT NULL,
-	extraction_contract_sha256 VARCHAR(64) NOT NULL,
-	dataset_sha256 VARCHAR(64),
-	generation_id VARCHAR(64),
-	complete BOOLEAN NOT NULL,
-	expected_epoch BIGINT NOT NULL,
-	created_at VARCHAR NOT NULL,
-	completed_at VARCHAR,
-	PRIMARY KEY (build_id),
-	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_generation_epoch CHECK (expected_epoch >= 1),
-	CONSTRAINT ck_provenance_index_generation_complete CHECK (complete = false OR dataset_sha256 IS NOT NULL AND generation_id IS NOT NULL),
-	CONSTRAINT ck_sha256_a31549d68f2cf907 CHECK (length(archive_generation) = 64 AND lower(archive_generation) = archive_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_38d95a1c5333b85a CHECK (length(archive_root_sha256) = 64 AND lower(archive_root_sha256) = archive_root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_2186884c8f926f01 CHECK (length(provenance_identity) = 64 AND lower(provenance_identity) = provenance_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(provenance_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_28b6df56427a7530 CHECK (length(core_contract_sha256) = 64 AND lower(core_contract_sha256) = core_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(core_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_9057b9dbd8d2d5aa CHECK (length(extraction_contract_sha256) = 64 AND lower(extraction_contract_sha256) = extraction_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(extraction_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_05a8fa01de862d85 CHECK (dataset_sha256 IS NULL OR length(dataset_sha256) = 64 AND lower(dataset_sha256) = dataset_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dataset_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	build_id VARCHAR(36) NOT NULL, 
+	collection_id INTEGER NOT NULL, 
+	archive_generation VARCHAR(64) NOT NULL, 
+	archive_root_sha256 VARCHAR(64) NOT NULL, 
+	provenance_identity VARCHAR(64) NOT NULL, 
+	core_contract_sha256 VARCHAR(64) NOT NULL, 
+	extraction_contract_sha256 VARCHAR(64) NOT NULL, 
+	dataset_sha256 VARCHAR(64), 
+	generation_id VARCHAR(64), 
+	complete BOOLEAN NOT NULL, 
+	expected_epoch BIGINT NOT NULL, 
+	created_at VARCHAR NOT NULL, 
+	completed_at VARCHAR, 
+	PRIMARY KEY (build_id), 
+	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_generation_epoch CHECK (expected_epoch >= 1), 
+	CONSTRAINT ck_provenance_index_generation_complete CHECK (complete = false OR dataset_sha256 IS NOT NULL AND generation_id IS NOT NULL), 
+	CONSTRAINT ck_sha256_a31549d68f2cf907 CHECK (length(archive_generation) = 64 AND lower(archive_generation) = archive_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_38d95a1c5333b85a CHECK (length(archive_root_sha256) = 64 AND lower(archive_root_sha256) = archive_root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_2186884c8f926f01 CHECK (length(provenance_identity) = 64 AND lower(provenance_identity) = provenance_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(provenance_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_28b6df56427a7530 CHECK (length(core_contract_sha256) = 64 AND lower(core_contract_sha256) = core_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(core_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_9057b9dbd8d2d5aa CHECK (length(extraction_contract_sha256) = 64 AND lower(extraction_contract_sha256) = extraction_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(extraction_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_05a8fa01de862d85 CHECK (dataset_sha256 IS NULL OR length(dataset_sha256) = 64 AND lower(dataset_sha256) = dataset_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dataset_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
 	CONSTRAINT ck_collection_provenance_index_generations_generation_id_hex CHECK (generation_id IS NULL OR length(generation_id) = 64 AND lower(generation_id) = generation_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(generation_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
     """.strip(),
@@ -636,18 +658,280 @@ CREATE TABLE collection_provenance_index_generations (
 CREATE INDEX ix_provenance_index_generations_collection ON collection_provenance_index_generations (collection_id, complete)
     """.strip(),
     """
+CREATE INDEX ix_provenance_index_generations_retirement ON collection_provenance_index_generations (collection_id, build_id)
+    """.strip(),
+    """
 CREATE TABLE collection_provenance_index_state (
-	collection_id INTEGER NOT NULL,
-	epoch BIGINT NOT NULL,
-	active_build_id VARCHAR(36),
-	pending_build_id VARCHAR(36),
-	phase VARCHAR NOT NULL,
-	failure TEXT,
-	PRIMARY KEY (collection_id),
-	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_state_epoch CHECK (epoch >= 1),
+	collection_id INTEGER NOT NULL, 
+	epoch BIGINT NOT NULL, 
+	active_build_id VARCHAR(36), 
+	pending_build_id VARCHAR(36), 
+	phase VARCHAR NOT NULL, 
+	failure TEXT, 
+	PRIMARY KEY (collection_id), 
+	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_state_epoch CHECK (epoch >= 1), 
 	CONSTRAINT ck_provenance_index_state_phase CHECK (phase IN ('indexing','ready','failed'))
 )
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_query_hits (
+	query_id VARCHAR(36) NOT NULL, 
+	collection_id INTEGER NOT NULL, 
+	artifact_id VARCHAR(64) NOT NULL, 
+	ordinal BIGINT NOT NULL, 
+	payload BLOB NOT NULL, 
+	PRIMARY KEY (query_id, collection_id, artifact_id), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_query_hit_ordinal CHECK (ordinal >= 0), 
+	CONSTRAINT ck_collection_provenance_query_hits_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE UNIQUE INDEX ix_provenance_query_hit_ordinal ON collection_provenance_query_hits (query_id, ordinal)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_query_links (
+	query_id VARCHAR(36) NOT NULL, 
+	build_id VARCHAR(36) NOT NULL, 
+	lane VARCHAR(80) NOT NULL, 
+	source VARCHAR(160) NOT NULL, 
+	target VARCHAR(160) NOT NULL, 
+	PRIMARY KEY (query_id, build_id, lane, source, target), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_query_link_reverse ON collection_provenance_query_links (query_id, build_id, lane, target, source)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_query_nodes (
+	query_id VARCHAR(36) NOT NULL, 
+	build_id VARCHAR(36) NOT NULL, 
+	lane VARCHAR(80) NOT NULL, 
+	node_key VARCHAR(160) NOT NULL, 
+	payload BLOB NOT NULL, 
+	done BOOLEAN NOT NULL, 
+	rank_journal VARCHAR(45) NOT NULL, 
+	rank_sequence BIGINT NOT NULL, 
+	rank_assertion VARCHAR(45) NOT NULL, 
+	rank_scope VARCHAR(24) NOT NULL, 
+	PRIMARY KEY (query_id, build_id, lane, node_key), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_query_pending ON collection_provenance_query_nodes (query_id, build_id, lane, done, rank_journal, rank_sequence, rank_assertion, rank_scope, node_key)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_entries (
+	build_id VARCHAR(36) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	sequence BIGINT NOT NULL, 
+	entry_id VARCHAR(45) NOT NULL, 
+	json_sha256 VARCHAR(64) NOT NULL, 
+	entry_kind VARCHAR NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	prefix_bytes BIGINT NOT NULL, 
+	PRIMARY KEY (build_id, journal_id, sequence), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_entry_sequence CHECK (sequence >= 0), 
+	CONSTRAINT ck_collection_provenance_index_entries_json_sha256_hex CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_entries_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_entries_identity ON collection_provenance_index_entries (build_id, entry_id)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_facts (
+	build_id VARCHAR(36) NOT NULL, 
+	kind VARCHAR(32) NOT NULL, 
+	fact_key VARCHAR(160) NOT NULL, 
+	payload BLOB NOT NULL, 
+	owner_key VARCHAR(64), 
+	PRIMARY KEY (build_id, kind, fact_key), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_facts_owner_key_hex CHECK (owner_key IS NULL OR length(owner_key) = 64 AND lower(owner_key) = owner_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(owner_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_fact_owner ON collection_provenance_index_facts (build_id, kind, owner_key, fact_key)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_links (
+	build_id VARCHAR(36) NOT NULL, 
+	source VARCHAR(160) NOT NULL, 
+	target VARCHAR(160) NOT NULL, 
+	role VARCHAR(32) NOT NULL, 
+	PRIMARY KEY (build_id, source, target, role), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_link_reverse ON collection_provenance_index_links (build_id, target, role, source)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_members (
+	build_id VARCHAR(36) NOT NULL, 
+	artifact_id VARCHAR(64) NOT NULL, 
+	bytes BIGINT NOT NULL, 
+	sha256 VARCHAR(64) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	delivery_association_id VARCHAR(45) NOT NULL, 
+	history_node VARCHAR(80) NOT NULL, 
+	selected_state_json BLOB NOT NULL, 
+	delivery_context_id VARCHAR(45) NOT NULL, 
+	PRIMARY KEY (build_id, artifact_id), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_member_bytes CHECK (bytes >= 0), 
+	CONSTRAINT ck_collection_provenance_index_members_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_members_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_members_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_member_digest ON collection_provenance_index_members (build_id, sha256)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_member_history ON collection_provenance_index_members (build_id, history_node, artifact_id)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_snapshots (
+	build_id VARCHAR(36) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	prefix_bytes BIGINT NOT NULL, 
+	through_entry_id VARCHAR(45) NOT NULL, 
+	through_sequence BIGINT NOT NULL, 
+	through_json_sha256 VARCHAR(64) NOT NULL, 
+	node_key VARCHAR(160) NOT NULL, 
+	PRIMARY KEY (build_id, journal_id, prefix_sha256), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_snapshot_bytes CHECK (prefix_bytes > 0), 
+	CONSTRAINT ck_collection_provenance_index_snapshots_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_773ccd413216bc02 CHECK (length(through_json_sha256) = 64 AND lower(through_json_sha256) = through_json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(through_json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_snapshot_node ON collection_provenance_index_snapshots (build_id, node_key)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_snapshots_journal ON collection_provenance_index_snapshots (journal_id, prefix_sha256)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_assertions (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	sequence BIGINT NOT NULL, 
+	retired_sequence BIGINT, 
+	entry_id VARCHAR(45) NOT NULL, 
+	assertion_id VARCHAR(45) NOT NULL, 
+	referent_id VARCHAR(45) NOT NULL, 
+	kind VARCHAR(160) NOT NULL, 
+	assertion_sha256 VARCHAR(64) NOT NULL, 
+	canonical_json BLOB NOT NULL, 
+	PRIMARY KEY (build_id, row_key), 
+	FOREIGN KEY(build_id, journal_id, sequence) REFERENCES collection_provenance_index_entries (build_id, journal_id, sequence) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_assertion_retirement CHECK (retired_sequence IS NULL OR retired_sequence >= sequence), 
+	CONSTRAINT ck_collection_provenance_index_assertions_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_a8279d5d6a0dd0a0 CHECK (length(assertion_sha256) = 64 AND lower(assertion_sha256) = assertion_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(assertion_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_assertion_identity ON collection_provenance_index_assertions (build_id, journal_id, assertion_id)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_assertion_kind ON collection_provenance_index_assertions (build_id, journal_id, kind, row_key)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_assertion_referent ON collection_provenance_index_assertions (build_id, journal_id, referent_id, sequence)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_edges (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	ordinal INTEGER NOT NULL, 
+	role VARCHAR(80) NOT NULL, 
+	target_id VARCHAR(45) NOT NULL, 
+	target_type VARCHAR(80) NOT NULL, 
+	target_scope VARCHAR(16) NOT NULL, 
+	exact_foreign_reference_json BLOB, 
+	PRIMARY KEY (build_id, row_key, ordinal), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_edges_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_edge_target ON collection_provenance_index_edges (build_id, target_id, role)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_profiles (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	pointer VARCHAR(4096) NOT NULL, 
+	contract_id VARCHAR(1024) NOT NULL, 
+	contract_sha256 VARCHAR(64) NOT NULL, 
+	schema_id VARCHAR(1024) NOT NULL, 
+	PRIMARY KEY (build_id, row_key, pointer), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_profiles_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_profiles_contract_sha256_hex CHECK (length(contract_sha256) = 64 AND lower(contract_sha256) = contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_profile_pin ON collection_provenance_index_profiles (build_id, contract_sha256, schema_id, row_key)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_values (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	ordinal INTEGER NOT NULL, 
+	pointer VARCHAR(4096) NOT NULL, 
+	representation VARCHAR(32) NOT NULL, 
+	scalar_type VARCHAR(16) NOT NULL, 
+	source_value_sha256 VARCHAR(64) NOT NULL, 
+	exact_json BLOB NOT NULL, 
+	text_value TEXT, 
+	folded_text TEXT, 
+	PRIMARY KEY (build_id, row_key, ordinal), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_value_ordinal CHECK (ordinal >= 0), 
+	CONSTRAINT ck_provenance_index_value_representation CHECK (representation IN ('json-scalar','declared-text','byte-escape','exact-bytes')), 
+	CONSTRAINT ck_provenance_index_value_type CHECK (scalar_type IN ('string','integer','boolean','null')), 
+	CONSTRAINT ck_collection_provenance_index_values_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_779c8bf1303b33c1 CHECK (length(source_value_sha256) = 64 AND lower(source_value_sha256) = source_value_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_value_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_value_pointer ON collection_provenance_index_values (build_id, pointer, representation)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_value_type ON collection_provenance_index_values (build_id, scalar_type, source_value_sha256)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_text_chunks (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	value_ordinal INTEGER NOT NULL, 
+	chunk_ordinal INTEGER NOT NULL, 
+	codepoint_offset BIGINT NOT NULL, 
+	text_chunk TEXT NOT NULL, 
+	folded_chunk TEXT NOT NULL, 
+	PRIMARY KEY (build_id, row_key, value_ordinal, chunk_ordinal), 
+	FOREIGN KEY(build_id, row_key, value_ordinal) REFERENCES collection_provenance_index_values (build_id, row_key, ordinal) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_text_ordinal CHECK (chunk_ordinal >= 0), 
+	CONSTRAINT ck_provenance_index_text_offset CHECK (codepoint_offset >= 0), 
+	CONSTRAINT ck_collection_provenance_index_text_chunks_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_folded_trgm ON collection_provenance_index_text_chunks (folded_chunk)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_text_trgm ON collection_provenance_index_text_chunks (text_chunk)
     """.strip(),
     """
 CREATE TABLE collection_provenance_journals (
@@ -1395,7 +1679,36 @@ CREATE TABLE collection_mutable_document_publication_attempts (
     """
 CREATE INDEX ix_mutable_document_publication_attempts_created ON collection_mutable_document_publication_attempts (created_at, collection_id, store, document_kind)
     """.strip(),
-    "\nCREATE TABLE collection_processing_capabilities (\n\tid VARCHAR(32) NOT NULL, \n\tclaim_id VARCHAR(64) NOT NULL, \n\tfence BIGINT NOT NULL, \n\taudience VARCHAR(300) NOT NULL, \n\ttoken_sha256 VARCHAR(64) NOT NULL, \n\tactions_json TEXT NOT NULL, \n\tartifact_scope_capability_id VARCHAR(32), \n\tartifact_count BIGINT NOT NULL, \n\tartifact_bytes BIGINT NOT NULL, \n\tartifact_hash_state TEXT, \n\tartifact_set_sha256 VARCHAR(64), \n\tartifacts_sealed_at VARCHAR, \n\tstate VARCHAR NOT NULL, \n\texpires_at VARCHAR NOT NULL, \n\tcreated_at VARCHAR NOT NULL, \n\trevoked_at VARCHAR, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_collection_processing_capabilities_state CHECK (state IN ('receiving','active','revoked')), \n\tCONSTRAINT ck_collection_processing_capabilities_fence CHECK (fence >= 1), \n\tCONSTRAINT ck_collection_processing_capabilities_artifact_totals CHECK (artifact_count >= 0 AND artifact_bytes >= 0), \n\tFOREIGN KEY(claim_id) REFERENCES collection_processing_claims (id) ON DELETE CASCADE, \n\tUNIQUE (token_sha256), \n\tFOREIGN KEY(artifact_scope_capability_id) REFERENCES collection_processing_capabilities (id) ON DELETE CASCADE, \n\tCONSTRAINT ck_collection_processing_capabilities_claim_id_hex CHECK (length(claim_id) = 64 AND lower(claim_id) = claim_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(claim_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), \n\tCONSTRAINT ck_collection_processing_capabilities_token_sha256_hex CHECK (length(token_sha256) = 64 AND lower(token_sha256) = token_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(token_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), \n\tCONSTRAINT ck_sha256_f421ad4e24e487cb CHECK (artifact_set_sha256 IS NULL OR length(artifact_set_sha256) = 64 AND lower(artifact_set_sha256) = artifact_set_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_set_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)\n\n".strip(),
+    """
+CREATE TABLE collection_processing_capabilities (
+	id VARCHAR(32) NOT NULL, 
+	claim_id VARCHAR(64) NOT NULL, 
+	fence BIGINT NOT NULL, 
+	audience VARCHAR(300) NOT NULL, 
+	token_sha256 VARCHAR(64) NOT NULL, 
+	actions_json TEXT NOT NULL, 
+	artifact_scope_capability_id VARCHAR(32), 
+	artifact_count BIGINT NOT NULL, 
+	artifact_bytes BIGINT NOT NULL, 
+	artifact_hash_state TEXT, 
+	artifact_set_sha256 VARCHAR(64), 
+	artifacts_sealed_at VARCHAR, 
+	state VARCHAR NOT NULL, 
+	expires_at VARCHAR NOT NULL, 
+	created_at VARCHAR NOT NULL, 
+	revoked_at VARCHAR, 
+	PRIMARY KEY (id), 
+	CONSTRAINT ck_collection_processing_capabilities_state CHECK (state IN ('receiving','active','revoked')), 
+	CONSTRAINT ck_collection_processing_capabilities_fence CHECK (fence >= 1), 
+	CONSTRAINT ck_collection_processing_capabilities_artifact_totals CHECK (artifact_count >= 0 AND artifact_bytes >= 0), 
+	FOREIGN KEY(claim_id) REFERENCES collection_processing_claims (id) ON DELETE CASCADE, 
+	UNIQUE (token_sha256), 
+	FOREIGN KEY(artifact_scope_capability_id) REFERENCES collection_processing_capabilities (id) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_processing_capabilities_claim_id_hex CHECK (length(claim_id) = 64 AND lower(claim_id) = claim_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(claim_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_processing_capabilities_token_sha256_hex CHECK (length(token_sha256) = 64 AND lower(token_sha256) = token_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(token_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_f421ad4e24e487cb CHECK (artifact_set_sha256 IS NULL OR length(artifact_set_sha256) = 64 AND lower(artifact_set_sha256) = artifact_set_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_set_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
     """
 CREATE INDEX ix_collection_processing_capabilities_claim_state ON collection_processing_capabilities (claim_id, state, expires_at)
     """.strip(),
@@ -1592,47 +1905,6 @@ CREATE TABLE collection_provenance_external_state_references (
     """.strip(),
     """
 CREATE INDEX ix_collection_provenance_external_state_references_target ON collection_provenance_external_state_references (collection_id, to_journal_id)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_members (
-	build_id VARCHAR(36) NOT NULL,
-	artifact_id VARCHAR(64) NOT NULL,
-	bytes BIGINT NOT NULL,
-	sha256 VARCHAR(64) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	delivery_association_id VARCHAR(45) NOT NULL,
-	PRIMARY KEY (build_id, artifact_id),
-	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_member_bytes CHECK (bytes >= 0),
-	CONSTRAINT ck_collection_provenance_index_members_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_members_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_members_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_member_digest ON collection_provenance_index_members (build_id, sha256)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_snapshots (
-	build_id VARCHAR(36) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	prefix_bytes BIGINT NOT NULL,
-	through_entry_id VARCHAR(45) NOT NULL,
-	through_sequence BIGINT NOT NULL,
-	through_json_sha256 VARCHAR(64) NOT NULL,
-	assertion_count BIGINT NOT NULL,
-	PRIMARY KEY (build_id, journal_id, prefix_sha256),
-	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_snapshot_bytes CHECK (prefix_bytes > 0),
-	CONSTRAINT ck_provenance_index_snapshot_assertions CHECK (assertion_count >= 0),
-	CONSTRAINT ck_collection_provenance_index_snapshots_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_773ccd413216bc02 CHECK (length(through_json_sha256) = 64 AND lower(through_json_sha256) = through_json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(through_json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_snapshots_journal ON collection_provenance_index_snapshots (journal_id, prefix_sha256)
     """.strip(),
     """
 CREATE TABLE collection_provenance_journal_agents (
@@ -2177,25 +2449,6 @@ CREATE TABLE collection_processing_consideration_subjects (
 )
     """.strip(),
     """
-CREATE TABLE collection_provenance_index_entries (
-	build_id VARCHAR(36) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	sequence BIGINT NOT NULL,
-	entry_id VARCHAR(45) NOT NULL,
-	json_sha256 VARCHAR(64) NOT NULL,
-	entry_kind VARCHAR NOT NULL,
-	PRIMARY KEY (build_id, journal_id, prefix_sha256, sequence),
-	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_entry_sequence CHECK (sequence >= 0),
-	CONSTRAINT ck_collection_provenance_index_entries_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_entries_json_sha256_hex CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_entries_identity ON collection_provenance_index_entries (build_id, entry_id)
-    """.strip(),
-    """
 CREATE TABLE collection_tag_node_gc (
 	collection_id INTEGER NOT NULL,
 	store VARCHAR NOT NULL,
@@ -2483,37 +2736,6 @@ CREATE TABLE collection_processing_dispositions (
 CREATE UNIQUE INDEX ix_processing_dispositions_order ON collection_processing_dispositions (claim_id, disposition_order)
     """.strip(),
     """
-CREATE TABLE collection_provenance_index_assertions (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	sequence BIGINT NOT NULL,
-	entry_id VARCHAR(45) NOT NULL,
-	assertion_id VARCHAR(45) NOT NULL,
-	referent_id VARCHAR(45) NOT NULL,
-	kind VARCHAR(160) NOT NULL,
-	assertion_state VARCHAR NOT NULL,
-	assertion_sha256 VARCHAR(64) NOT NULL,
-	canonical_json BLOB NOT NULL,
-	PRIMARY KEY (build_id, row_key),
-	FOREIGN KEY(build_id, journal_id, prefix_sha256, sequence) REFERENCES collection_provenance_index_entries (build_id, journal_id, prefix_sha256, sequence) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_assertion_state CHECK (assertion_state IN ('effective','retracted')),
-	CONSTRAINT ck_collection_provenance_index_assertions_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_assertions_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_a8279d5d6a0dd0a0 CHECK (length(assertion_sha256) = 64 AND lower(assertion_sha256) = assertion_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(assertion_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_assertion_identity ON collection_provenance_index_assertions (build_id, assertion_id)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_assertion_kind ON collection_provenance_index_assertions (build_id, kind, assertion_state, row_key)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_assertion_referent ON collection_provenance_index_assertions (build_id, referent_id)
-    """.strip(),
-    """
 CREATE TABLE retrieval_cache_leases (
 	owner VARCHAR NOT NULL,
 	source_store VARCHAR NOT NULL,
@@ -2591,119 +2813,51 @@ CREATE UNIQUE INDEX ix_processing_disposition_outputs_order ON collection_proces
 CREATE INDEX ix_processing_disposition_outputs_source ON collection_processing_disposition_outputs (claim_id, input_collection_id, input_artifact_id, output_artifact_id)
     """.strip(),
     """
-CREATE TABLE collection_provenance_index_edges (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	ordinal INTEGER NOT NULL,
-	role VARCHAR(80) NOT NULL,
-	target_id VARCHAR(45) NOT NULL,
-	target_type VARCHAR(80) NOT NULL,
-	target_scope VARCHAR(16) NOT NULL,
-	exact_foreign_reference_json BLOB,
-	PRIMARY KEY (build_id, row_key, ordinal),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_collection_provenance_index_edges_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_edge_target ON collection_provenance_index_edges (build_id, target_id, role)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_memberships (
-	build_id VARCHAR(36) NOT NULL,
-	artifact_id VARCHAR(64) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	scope VARCHAR(24) NOT NULL,
-	PRIMARY KEY (build_id, artifact_id, row_key, scope),
-	FOREIGN KEY(build_id, artifact_id) REFERENCES collection_provenance_index_members (build_id, artifact_id) ON DELETE CASCADE,
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_membership_scope CHECK (scope IN ('member','input-history','collection','recorded-history')),
-	CONSTRAINT ck_collection_provenance_index_memberships_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_memberships_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_membership_row ON collection_provenance_index_memberships (build_id, row_key, scope)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_profiles (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	pointer VARCHAR(4096) NOT NULL,
-	contract_id VARCHAR(1024) NOT NULL,
-	contract_sha256 VARCHAR(64) NOT NULL,
-	schema_id VARCHAR(1024) NOT NULL,
-	PRIMARY KEY (build_id, row_key, pointer),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_collection_provenance_index_profiles_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_profiles_contract_sha256_hex CHECK (length(contract_sha256) = 64 AND lower(contract_sha256) = contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_profile_pin ON collection_provenance_index_profiles (build_id, contract_sha256, schema_id, row_key)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_values (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	ordinal INTEGER NOT NULL,
-	pointer VARCHAR(4096) NOT NULL,
-	representation VARCHAR(32) NOT NULL,
-	scalar_type VARCHAR(16) NOT NULL,
-	source_value_sha256 VARCHAR(64) NOT NULL,
-	exact_json BLOB NOT NULL,
-	text_value TEXT,
-	folded_text TEXT,
-	PRIMARY KEY (build_id, row_key, ordinal),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_value_ordinal CHECK (ordinal >= 0),
-	CONSTRAINT ck_provenance_index_value_representation CHECK (representation IN ('json-scalar','declared-text','byte-escape','exact-bytes')),
-	CONSTRAINT ck_provenance_index_value_type CHECK (scalar_type IN ('string','integer','boolean','null')),
-	CONSTRAINT ck_collection_provenance_index_values_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_779c8bf1303b33c1 CHECK (length(source_value_sha256) = 64 AND lower(source_value_sha256) = source_value_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_value_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_value_pointer ON collection_provenance_index_values (build_id, pointer, representation)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_value_type ON collection_provenance_index_values (build_id, scalar_type, source_value_sha256)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_text_chunks (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	value_ordinal INTEGER NOT NULL,
-	chunk_ordinal INTEGER NOT NULL,
-	codepoint_offset BIGINT NOT NULL,
-	text_chunk TEXT NOT NULL,
-	folded_chunk TEXT NOT NULL,
-	PRIMARY KEY (build_id, row_key, value_ordinal, chunk_ordinal),
-	FOREIGN KEY(build_id, row_key, value_ordinal) REFERENCES collection_provenance_index_values (build_id, row_key, ordinal) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_text_ordinal CHECK (chunk_ordinal >= 0),
-	CONSTRAINT ck_provenance_index_text_offset CHECK (codepoint_offset >= 0),
-	CONSTRAINT ck_collection_provenance_index_text_chunks_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_folded_trgm ON collection_provenance_index_text_chunks (folded_chunk)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_text_trgm ON collection_provenance_index_text_chunks (text_chunk)
-    """.strip(),
-    """
 CREATE INDEX ix_collection_artifacts_bytes ON collection_artifacts (bytes, collection_id, artifact_id)
-""",
+    """.strip(),
     """
 CREATE INDEX ix_collection_artifacts_id ON collection_artifacts (artifact_id, collection_id)
-""",
+    """.strip(),
     """
 CREATE INDEX ix_collection_artifacts_id_trgm ON collection_artifacts (artifact_id)
-""",
+    """.strip(),
     """
 CREATE INDEX ix_collection_artifacts_sha_trgm ON collection_artifacts (sha256)
-""",
-    "CREATE TABLE cache_population_begins (\n\tid VARCHAR(64) NOT NULL,\n\tcollection_id INTEGER NOT NULL,\n\tsource_store VARCHAR NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tpopulation_generation VARCHAR(64) NOT NULL,\n\tcache_store VARCHAR NOT NULL,\n\tcache_incarnation_id VARCHAR(36) NOT NULL,\n\tcompletion_call_id VARCHAR(64),\n\texecutor_id VARCHAR(64) NOT NULL,\n\tdispatch_sha256 VARCHAR(64) NOT NULL,\n\trequest_sha256 VARCHAR(64) NOT NULL,\n\trequest_json TEXT NOT NULL,\n\tstate VARCHAR NOT NULL,\n\tunresolved BOOLEAN NOT NULL,\n\tcontrol_bytes BIGINT NOT NULL,\n\tresult_capacity_bytes BIGINT NOT NULL,\n\tcleanup_capacity_bytes BIGINT NOT NULL,\n\tobservation_json TEXT,\n\tresult_json TEXT,\n\tPRIMARY KEY (id),\n\tCONSTRAINT uq_cache_population_begins_generation UNIQUE (population_generation),\n\tCONSTRAINT ck_cache_population_begins_state CHECK (state IN ('armed','uncertain','settled')),\n\tCONSTRAINT ck_cache_population_begins_capacity CHECK (control_bytes > 0 AND result_capacity_bytes > 0 AND cleanup_capacity_bytes > 0),\n\tCONSTRAINT ck_cache_population_begins_outcome CHECK (state = 'settled' AND unresolved IS false AND result_json IS NOT NULL OR state IN ('armed','uncertain') AND unresolved IS true AND result_json IS NULL),\n\tCONSTRAINT ck_cache_population_begins_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_completion_call_id_hex CHECK (completion_call_id IS NULL OR length(completion_call_id) = 64 AND lower(completion_call_id) = completion_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(completion_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)".strip(),
+    """.strip(),
+    """
+CREATE TABLE cache_population_begins (
+	id VARCHAR(64) NOT NULL,
+	collection_id INTEGER NOT NULL,
+	source_store VARCHAR NOT NULL,
+	object_id VARCHAR NOT NULL,
+	population_generation VARCHAR(64) NOT NULL,
+	cache_store VARCHAR NOT NULL,
+	cache_incarnation_id VARCHAR(36) NOT NULL,
+	completion_call_id VARCHAR(64),
+	executor_id VARCHAR(64) NOT NULL,
+	dispatch_sha256 VARCHAR(64) NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	request_json TEXT NOT NULL,
+	state VARCHAR NOT NULL,
+	unresolved BOOLEAN NOT NULL,
+	control_bytes BIGINT NOT NULL,
+	result_capacity_bytes BIGINT NOT NULL,
+	cleanup_capacity_bytes BIGINT NOT NULL,
+	observation_json TEXT,
+	result_json TEXT,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_cache_population_begins_generation UNIQUE (population_generation),
+	CONSTRAINT ck_cache_population_begins_state CHECK (state IN ('armed','uncertain','settled')),
+	CONSTRAINT ck_cache_population_begins_capacity CHECK (control_bytes > 0 AND result_capacity_bytes > 0 AND cleanup_capacity_bytes > 0),
+	CONSTRAINT ck_cache_population_begins_outcome CHECK (state = 'settled' AND unresolved IS false AND result_json IS NOT NULL OR state IN ('armed','uncertain') AND unresolved IS true AND result_json IS NULL),
+	CONSTRAINT ck_cache_population_begins_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_completion_call_id_hex CHECK (completion_call_id IS NULL OR length(completion_call_id) = 64 AND lower(completion_call_id) = completion_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(completion_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
     """
 CREATE INDEX ix_cache_population_begins_capacity ON cache_population_begins (collection_id, id)
     """.strip(),
@@ -2724,6 +2878,806 @@ CREATE INDEX ix_upload_members_custody_history ON collection_upload_artifacts (c
     """.strip(),
     """
 CREATE INDEX ix_upload_members_custody_primary ON collection_upload_artifacts (collection_id, artifact_id) WHERE custody_schedule_stage >= 1
+    """.strip(),
+    """
+CREATE INDEX ix_collection_processing_capability_scope_owner ON collection_processing_capabilities (artifact_scope_capability_id, id)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_capture_segments (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	directory_id VARCHAR NOT NULL,
+	ordinal VARCHAR(64) NOT NULL,
+	content BLOB NOT NULL,
+	sha256 VARCHAR(64) NOT NULL,
+	PRIMARY KEY (collection_id, journal_id, directory_id, ordinal),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_capture_segments_ordinal CHECK (length(ordinal) = 64 AND lower(ordinal) = ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_capture_segments_extent CHECK (length(content) > 0 AND length(content) <= 65536),
+	CONSTRAINT ck_upload_capture_segments_digest CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_collection_upload_provenance_capture_segments_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_epoch_scans (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	attempt_id VARCHAR NOT NULL,
+	directory_id VARCHAR NOT NULL,
+	algorithm VARCHAR NOT NULL,
+	version VARCHAR(64) NOT NULL,
+	next_frame VARCHAR(64) NOT NULL,
+	byte_offset BIGINT NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	state VARCHAR NOT NULL,
+	topology_algorithm VARCHAR NOT NULL,
+	topology_next_frame VARCHAR(64) NOT NULL,
+	topology_state VARCHAR NOT NULL,
+	topology_cursor_json TEXT NOT NULL,
+	union_algorithm VARCHAR NOT NULL,
+	union_next_frame VARCHAR(64) NOT NULL,
+	union_state VARCHAR NOT NULL,
+	union_cursor_json TEXT NOT NULL,
+	rank_algorithm VARCHAR NOT NULL,
+	rank_state VARCHAR NOT NULL,
+	rank_cursor_json TEXT NOT NULL,
+	replay_binding_json TEXT,
+	PRIMARY KEY (collection_id, journal_id),
+	CONSTRAINT ck_upload_rank_state CHECK (rank_state IN ('ranking','complete')),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_epoch_version CHECK (length(version) = 64 AND lower(version) = version AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_frame CHECK (length(next_frame) = 64 AND lower(next_frame) = next_frame AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(next_frame, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_ordinal CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_offset CHECK (byte_offset >= 0),
+	CONSTRAINT ck_upload_union_frame CHECK (length(union_next_frame) = 64 AND lower(union_next_frame) = union_next_frame AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(union_next_frame, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_union_state CHECK (union_state IN ('building','complete','deferred')),
+	CONSTRAINT ck_upload_topology_frame CHECK (length(topology_next_frame) = 64 AND lower(topology_next_frame) = topology_next_frame AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(topology_next_frame, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_topology_state CHECK (topology_state IN ('scanning','complete','deferred')),
+	CONSTRAINT ck_upload_epoch_state CHECK (state IN ('scanning','complete','deferred'))
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_topology_facts (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	attempt_id VARCHAR NOT NULL,
+	frame_ordinal VARCHAR(64) NOT NULL,
+	array_kind VARCHAR NOT NULL,
+	item_ordinal VARCHAR(64) NOT NULL,
+	directory_id VARCHAR NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	byte_offset BIGINT NOT NULL,
+	json_bytes BIGINT NOT NULL,
+	json_sha256 VARCHAR(64) NOT NULL,
+	assertion_id VARCHAR NOT NULL,
+	kind VARCHAR NOT NULL,
+	source_id VARCHAR,
+	target_id VARCHAR,
+	PRIMARY KEY (collection_id, journal_id, attempt_id, frame_ordinal, array_kind, item_ordinal),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_topology_fact_frame CHECK (length(frame_ordinal) = 64 AND lower(frame_ordinal) = frame_ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(frame_ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_topology_fact_item CHECK (length(item_ordinal) = 64 AND lower(item_ordinal) = item_ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(item_ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_topology_fact_epoch CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_topology_fact_extent CHECK (byte_offset >= 0 AND json_bytes > 0 AND json_bytes <= 8388608),
+	CONSTRAINT ck_upload_topology_fact_array CHECK (array_kind IN ('retracts','relations')),
+	CONSTRAINT ck_upload_topology_fact_binding CHECK (kind = 'retraction' AND array_kind = 'retracts' AND source_id IS NULL AND target_id IS NULL OR kind IN ('derivation','specialization') AND array_kind = 'relations' AND source_id IS NOT NULL AND target_id IS NOT NULL),
+	CONSTRAINT ck_sha256_7a53648bf3dd0cbd CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_active_edges (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	attempt_id VARCHAR NOT NULL,
+	assertion_id VARCHAR NOT NULL,
+	frame_ordinal VARCHAR(64) NOT NULL,
+	item_ordinal VARCHAR(64) NOT NULL,
+	kind VARCHAR NOT NULL,
+	source_id VARCHAR NOT NULL,
+	target_id VARCHAR NOT NULL,
+	active BOOLEAN NOT NULL,
+	PRIMARY KEY (collection_id, journal_id, attempt_id, assertion_id),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_active_edge_frame CHECK (length(frame_ordinal) = 64 AND lower(frame_ordinal) = frame_ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(frame_ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_active_edge_item CHECK (length(item_ordinal) = 64 AND lower(item_ordinal) = item_ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(item_ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_active_edge_kind CHECK (kind IN ('derivation','specialization'))
+)
+    """.strip(),
+    """
+CREATE INDEX ix_upload_active_edge_seed ON collection_upload_provenance_active_edges (collection_id, journal_id, attempt_id, active, assertion_id)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_epoch_graphs (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	attempt_id VARCHAR NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	kind VARCHAR NOT NULL,
+	vertex_count VARCHAR(64) NOT NULL,
+	arc_count VARCHAR(64) NOT NULL,
+	state VARCHAR NOT NULL,
+	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_epoch_graph_ordinal CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_graph_vertices CHECK (length(vertex_count) = 64 AND lower(vertex_count) = vertex_count AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(vertex_count, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_graph_arcs CHECK (length(arc_count) = 64 AND lower(arc_count) = arc_count AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(arc_count, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_graph_kind CHECK (kind IN ('derivation','specialization')),
+	CONSTRAINT ck_upload_epoch_graph_state CHECK (state IN ('building','complete'))
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_epoch_arcs (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	attempt_id VARCHAR NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	kind VARCHAR NOT NULL,
+	source_id VARCHAR NOT NULL,
+	target_id VARCHAR NOT NULL,
+	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind, source_id, target_id),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_epoch_arc_ordinal CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_arc_kind CHECK (kind IN ('derivation','specialization'))
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_epoch_vertices (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	attempt_id VARCHAR NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	kind VARCHAR NOT NULL,
+	vertex_id VARCHAR NOT NULL,
+	indegree VARCHAR(64) NOT NULL,
+	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind, vertex_id),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_epoch_vertex_ordinal CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_vertex_degree CHECK (length(indegree) = 64 AND lower(indegree) = indegree AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(indegree, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_epoch_vertex_kind CHECK (kind IN ('derivation','specialization'))
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_epoch_rank_graphs (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	attempt_id VARCHAR NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	kind VARCHAR NOT NULL,
+	vertex_count VARCHAR(64) NOT NULL,
+	arc_count VARCHAR(64) NOT NULL,
+	settled_vertices VARCHAR(64) NOT NULL,
+	visited_arcs VARCHAR(64) NOT NULL,
+	state VARCHAR NOT NULL,
+	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_rank_graph_epoch CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_rank_graph_vertices CHECK (length(vertex_count) = 64 AND lower(vertex_count) = vertex_count AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(vertex_count, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_rank_graph_arcs CHECK (length(arc_count) = 64 AND lower(arc_count) = arc_count AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(arc_count, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_rank_graph_settled CHECK (length(settled_vertices) = 64 AND lower(settled_vertices) = settled_vertices AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(settled_vertices, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_rank_graph_visited CHECK (length(visited_arcs) = 64 AND lower(visited_arcs) = visited_arcs AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(visited_arcs, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_rank_graph_kind CHECK (kind IN ('derivation','specialization')),
+	CONSTRAINT ck_upload_rank_graph_state CHECK (state IN ('acyclic','cyclic'))
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_epoch_rank_vertices (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	attempt_id VARCHAR NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	kind VARCHAR NOT NULL,
+	vertex_id VARCHAR NOT NULL,
+	remaining_degree VARCHAR(64) NOT NULL,
+	rank VARCHAR(64),
+	ready BOOLEAN NOT NULL,
+	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind, vertex_id),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_rank_vertex_epoch CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_rank_vertex_degree CHECK (length(remaining_degree) = 64 AND lower(remaining_degree) = remaining_degree AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(remaining_degree, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_rank_vertex_rank CHECK (rank IS NULL OR length(rank) = 64 AND lower(rank) = rank AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(rank, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_rank_vertex_kind CHECK (kind IN ('derivation','specialization'))
+)
+    """.strip(),
+    """
+CREATE INDEX ix_upload_epoch_rank_ready ON collection_upload_provenance_epoch_rank_vertices (collection_id, journal_id, attempt_id, epoch, kind, ready, vertex_id)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_retired_preparations (
+	collection_id INTEGER NOT NULL,
+	journal_id VARCHAR NOT NULL,
+	retired_attempt_id VARCHAR NOT NULL,
+	directory_id VARCHAR NOT NULL,
+	algorithm VARCHAR NOT NULL,
+	version VARCHAR(64) NOT NULL,
+	phase INTEGER NOT NULL,
+	PRIMARY KEY (collection_id, journal_id, retired_attempt_id),
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
+	CONSTRAINT ck_upload_retired_preparation_version CHECK (length(version) = 64 AND lower(version) = version AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_upload_retired_preparation_phase CHECK (phase >= 0 AND phase < 7)
+)
+    """.strip(),
+    """
+CREATE TABLE journal_validation_jobs (
+	workspace_id VARCHAR(32) NOT NULL, 
+	collection_id INTEGER, 
+	journal_id VARCHAR(45), 
+	attempt_id VARCHAR NOT NULL, 
+	source_binding_json TEXT NOT NULL, 
+	certificate_binding_json TEXT NOT NULL, 
+	worker_epoch BIGINT NOT NULL, 
+	version VARCHAR(64) NOT NULL, 
+	state VARCHAR NOT NULL, 
+	progress_json TEXT, 
+	outcome_json TEXT, 
+	failure TEXT, 
+	PRIMARY KEY (workspace_id), 
+	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE SET NULL, 
+	CONSTRAINT ck_journal_validation_source_link CHECK ((collection_id IS NULL) = (journal_id IS NULL)), 
+	CONSTRAINT ck_journal_validation_retired_source CHECK (state NOT IN ('retiring','directory') OR collection_id IS NULL), 
+	CONSTRAINT ck_journal_validation_worker_epoch CHECK (worker_epoch >= 0), 
+	CONSTRAINT ck_journal_validation_state CHECK (state IN ('opening','active','complete','failed','lost','retiring','directory')), 
+	CONSTRAINT ck_journal_validation_workspace CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id, '0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0), 
+	CONSTRAINT ck_journal_validation_outcome CHECK (state NOT IN ('complete','failed') OR outcome_json IS NOT NULL), 
+	CONSTRAINT ck_journal_validation_jobs_version_hex CHECK (length(version) = 64 AND lower(version) = version AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_journal_validation_orphan_workspace ON journal_validation_jobs (workspace_id) WHERE collection_id IS NULL AND state NOT IN ('retiring','directory')
+    """.strip(),
+    """
+CREATE INDEX ix_journal_validation_state_workspace ON journal_validation_jobs (state, workspace_id)
+    """.strip(),
+    """
+CREATE UNIQUE INDEX uq_journal_validation_source ON journal_validation_jobs (collection_id, journal_id) WHERE collection_id IS NOT NULL
+    """.strip(),
+    """
+CREATE TABLE discovery_validation_jobs (
+	workspace_id VARCHAR(32) NOT NULL,
+	build_id VARCHAR(36),
+	original_build_id VARCHAR(36) NOT NULL,
+	attempt_id VARCHAR(32) NOT NULL,
+	admission_sha256 VARCHAR(64) NOT NULL,
+	archive_generation VARCHAR(64) NOT NULL,
+	archive_root_sha256 VARCHAR(64) NOT NULL,
+	provenance_identity VARCHAR(64) NOT NULL,
+	artifact_set_identity VARCHAR(64) NOT NULL,
+	journal_count TEXT NOT NULL,
+	build_epoch BIGINT NOT NULL,
+	policy_sha256 VARCHAR(64) NOT NULL,
+	catalog_sha256 VARCHAR(64) NOT NULL,
+	worker_epoch BIGINT NOT NULL,
+	version VARCHAR(64) NOT NULL,
+	state VARCHAR NOT NULL,
+	source_manifest_sha256 VARCHAR(64),
+	source_count TEXT,
+	selection_manifest_sha256 VARCHAR(64),
+	selection_count TEXT,
+	failure TEXT,
+	reclamation_phase VARCHAR,
+	storage_state VARCHAR NOT NULL,
+	reclamation_journal_id TEXT,
+	reclamation_directory_id VARCHAR(32),
+	PRIMARY KEY (workspace_id),
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE SET NULL,
+	CONSTRAINT ck_discovery_validation_original_build CHECK (build_id IS NULL OR build_id = original_build_id),
+	CONSTRAINT ck_discovery_validation_build_epoch CHECK (build_epoch >= 1),
+	CONSTRAINT ck_discovery_validation_worker_epoch CHECK (worker_epoch >= 0),
+	CONSTRAINT ck_discovery_validation_state CHECK (state IN ('preparing','seeding','ready','active','lost','retiring','directory')),
+	CONSTRAINT ck_discovery_validation_retired CHECK (state NOT IN ('retiring','directory') OR build_id IS NULL),
+	CONSTRAINT ck_discovery_validation_reclamation_live_phase CHECK (state IN ('retiring','directory') OR reclamation_phase IS NULL),
+	CONSTRAINT ck_discovery_validation_reclamation_retired_phase CHECK (state NOT IN ('retiring','directory') OR reclamation_phase IS NOT NULL),
+	CONSTRAINT ck_discovery_validation_reclamation_phase CHECK (reclamation_phase IS NULL OR reclamation_phase IN ('children','child_directory','corpus','journals_root','metadata','directory')),
+	CONSTRAINT ck_discovery_validation_reclamation_directory CHECK (state != 'directory' OR reclamation_phase = 'directory'),
+	CONSTRAINT ck_discovery_validation_reclamation_files CHECK (state != 'retiring' OR reclamation_phase != 'directory'),
+	CONSTRAINT ck_discovery_validation_reclamation_confirmed CHECK (reclamation_phase IS NULL OR storage_state = 'confirmed' OR reclamation_phase IN ('metadata','directory')),
+	CONSTRAINT ck_discovery_validation_reclamation_live_journal CHECK (state IN ('retiring','directory') OR reclamation_journal_id IS NULL),
+	CONSTRAINT ck_discovery_validation_reclamation_live_child CHECK (state IN ('retiring','directory') OR reclamation_directory_id IS NULL),
+	CONSTRAINT ck_discovery_validation_reclamation_child_journal CHECK (reclamation_phase IS NULL OR reclamation_phase != 'child_directory' OR reclamation_journal_id IS NOT NULL),
+	CONSTRAINT ck_discovery_validation_reclamation_child_identity CHECK (reclamation_phase IS NULL OR reclamation_phase != 'child_directory' OR reclamation_directory_id IS NOT NULL),
+	CONSTRAINT ck_discovery_validation_reclamation_child_nonempty CHECK (reclamation_phase IS NULL OR reclamation_phase != 'child_directory' OR length(reclamation_journal_id) > 0),
+	CONSTRAINT ck_discovery_validation_reclamation_unselected_journal CHECK (reclamation_phase = 'child_directory' OR reclamation_journal_id IS NULL),
+	CONSTRAINT ck_discovery_validation_reclamation_unselected_child CHECK (reclamation_phase = 'child_directory' OR reclamation_directory_id IS NULL),
+	CONSTRAINT ck_discovery_validation_storage CHECK (storage_state IN ('unconfirmed','confirmed')),
+	CONSTRAINT ck_discovery_validation_storage_preparing CHECK (state != 'preparing' OR storage_state = 'unconfirmed'),
+	CONSTRAINT ck_discovery_validation_storage_confirmed CHECK (state NOT IN ('seeding','ready','active') OR storage_state = 'confirmed'),
+	CONSTRAINT ck_discovery_validation_pinned_inputs CHECK (source_manifest_sha256 IS NULL AND source_count IS NULL AND selection_manifest_sha256 IS NULL AND selection_count IS NULL OR source_manifest_sha256 IS NOT NULL AND source_count IS NOT NULL AND selection_manifest_sha256 IS NOT NULL AND selection_count IS NOT NULL),
+	CONSTRAINT ck_discovery_validation_ready_inputs CHECK (state NOT IN ('ready','active') OR source_manifest_sha256 IS NOT NULL),
+	CONSTRAINT ck_discovery_validation_lost_reason CHECK (state != 'lost' OR failure IS NOT NULL),
+	CONSTRAINT ck_discovery_validation_workspace_id CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
+	CONSTRAINT ck_discovery_validation_attempt_id CHECK (length(attempt_id) = 32 AND lower(attempt_id) = attempt_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(attempt_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
+	CONSTRAINT ck_discovery_validation_reclamation_directory_id CHECK (length(reclamation_directory_id) = 32 AND lower(reclamation_directory_id) = reclamation_directory_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(reclamation_directory_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
+	CONSTRAINT ck_discovery_validation_jobs_admission_sha256_hex CHECK (length(admission_sha256) = 64 AND lower(admission_sha256) = admission_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(admission_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_archive_generation_hex CHECK (length(archive_generation) = 64 AND lower(archive_generation) = archive_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_archive_root_sha256_hex CHECK (length(archive_root_sha256) = 64 AND lower(archive_root_sha256) = archive_root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_provenance_identity_hex CHECK (length(provenance_identity) = 64 AND lower(provenance_identity) = provenance_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(provenance_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_artifact_set_identity_hex CHECK (length(artifact_set_identity) = 64 AND lower(artifact_set_identity) = artifact_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_policy_sha256_hex CHECK (length(policy_sha256) = 64 AND lower(policy_sha256) = policy_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(policy_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_catalog_sha256_hex CHECK (length(catalog_sha256) = 64 AND lower(catalog_sha256) = catalog_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(catalog_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_version_hex CHECK (length(version) = 64 AND lower(version) = version AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_source_manifest_sha256_hex CHECK (source_manifest_sha256 IS NULL OR length(source_manifest_sha256) = 64 AND lower(source_manifest_sha256) = source_manifest_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_manifest_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_discovery_validation_jobs_selection_manifest_sha256_hex CHECK (selection_manifest_sha256 IS NULL OR length(selection_manifest_sha256) = 64 AND lower(selection_manifest_sha256) = selection_manifest_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(selection_manifest_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_discovery_validation_orphan_workspace ON discovery_validation_jobs (workspace_id) WHERE build_id IS NULL AND state NOT IN ('retiring','directory')
+    """.strip(),
+    """
+CREATE INDEX ix_discovery_validation_state_workspace ON discovery_validation_jobs (state, workspace_id)
+    """.strip(),
+    """
+CREATE UNIQUE INDEX uq_discovery_validation_build ON discovery_validation_jobs (build_id) WHERE build_id IS NOT NULL
+    """.strip(),
+    """
+CREATE TABLE collection_registrations (
+	id VARCHAR(64) NOT NULL,
+	collection_id INTEGER NOT NULL,
+	principal_id VARCHAR NOT NULL,
+	construction_json TEXT NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	request_json TEXT NOT NULL,
+	new_members_json TEXT NOT NULL,
+	base_checkpoint_json TEXT NOT NULL,
+	base_revision TEXT NOT NULL,
+	stage_frontier_json TEXT NOT NULL,
+	verify_frontier_json TEXT NOT NULL,
+	stage_chain VARCHAR(64) NOT NULL,
+	verify_chain VARCHAR(64) NOT NULL,
+	stage_totals_json TEXT NOT NULL,
+	verify_totals_json TEXT NOT NULL,
+	coverage_audit_after_artifact_id VARCHAR(64),
+	coverage_audit_after_object_id VARCHAR,
+	coverage_audited_rows TEXT NOT NULL,
+	phase VARCHAR NOT NULL,
+	execution_epoch VARCHAR(64) NOT NULL,
+	authorized_tag_set_identity VARCHAR(64) NOT NULL,
+	key_id VARCHAR,
+	key_app VARCHAR,
+	key_generation VARCHAR(64),
+	claim_id VARCHAR,
+	acknowledgement_json TEXT,
+	failure_json TEXT,
+	disposition_json TEXT,
+	cleanup_phase VARCHAR,
+	due_at VARCHAR,
+	created_at VARCHAR NOT NULL,
+	updated_at VARCHAR NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT ck_collection_registrations_phase CHECK (phase IN ('staging','verifying','auditing','ready','published','paused','cleaning','disposed','failed')),
+	CONSTRAINT ck_collection_registrations_key CHECK (key_id IS NULL AND key_app IS NULL AND key_generation IS NULL OR key_id IS NOT NULL AND key_app IS NOT NULL AND key_generation IS NOT NULL),
+	CONSTRAINT ck_collection_registrations_ack CHECK (phase <> 'published' OR acknowledgement_json IS NOT NULL),
+	CONSTRAINT ck_collection_registrations_published CHECK (acknowledgement_json IS NULL OR phase = 'published'),
+	CONSTRAINT ck_collection_registrations_cleanup CHECK (cleanup_phase IS NULL OR cleanup_phase IN ('coverage','plans','members','summaries','finish','done')),
+	CONSTRAINT ck_collection_registrations_disposition CHECK (phase NOT IN ('cleaning','disposed') OR disposition_json IS NOT NULL),
+	CONSTRAINT ck_collection_registrations_cleanup_required CHECK (phase NOT IN ('cleaning','disposed') OR cleanup_phase IS NOT NULL),
+	CONSTRAINT ck_collection_registrations_disposed CHECK (phase <> 'disposed' OR cleanup_phase = 'done'),
+	CONSTRAINT ck_collection_registrations_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_collection_registrations_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_collection_registrations_stage_chain_hex CHECK (length(stage_chain) = 64 AND lower(stage_chain) = stage_chain AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(stage_chain, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_collection_registrations_verify_chain_hex CHECK (length(verify_chain) = 64 AND lower(verify_chain) = verify_chain AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(verify_chain, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_sha256_57c49f0cfe6bea1d CHECK (coverage_audit_after_artifact_id IS NULL OR length(coverage_audit_after_artifact_id) = 64 AND lower(coverage_audit_after_artifact_id) = coverage_audit_after_artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(coverage_audit_after_artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_collection_registrations_execution_epoch_hex CHECK (length(execution_epoch) = 64 AND lower(execution_epoch) = execution_epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(execution_epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_collection_registrations_authorized_tag_set_identity_hex CHECK (length(authorized_tag_set_identity) = 64 AND lower(authorized_tag_set_identity) = authorized_tag_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(authorized_tag_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_collection_registrations_key_generation_hex CHECK (key_generation IS NULL OR length(key_generation) = 64 AND lower(key_generation) = key_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(key_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_registrations_collection ON collection_registrations (collection_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_registrations_due ON collection_registrations (phase, due_at, collection_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_registrations_request ON collection_registrations (collection_id, request_sha256)
+    """.strip(),
+    """
+CREATE TABLE collection_registration_volumes (
+	registration_id VARCHAR(64) NOT NULL,
+	sequence VARCHAR(64) NOT NULL,
+	object_id VARCHAR NOT NULL,
+	kind VARCHAR NOT NULL,
+	PRIMARY KEY (registration_id, sequence),
+	FOREIGN KEY(registration_id) REFERENCES collection_registrations (id),
+	CONSTRAINT ck_collection_registration_volumes_sequence CHECK (length(sequence) = 64 AND lower(sequence) = sequence AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sequence, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
+	CONSTRAINT ck_collection_registration_volumes_kind CHECK (kind IN ('pack','segment')),
+	CONSTRAINT ck_collection_registration_volumes_registration_id_hex CHECK (length(registration_id) = 64 AND lower(registration_id) = registration_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(registration_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE archive_write_controls (
+	collection_id INTEGER NOT NULL,
+	construction_json TEXT NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	gate VARCHAR NOT NULL,
+	next_call TEXT NOT NULL,
+	custody_revision TEXT DEFAULT '0' NOT NULL,
+	terminal_id VARCHAR(64),
+	custody_primary_count BIGINT DEFAULT 0 NOT NULL,
+	custody_history_count BIGINT DEFAULT 0 NOT NULL,
+	custody_due_count BIGINT DEFAULT 0 NOT NULL,
+	custody_requires_history BOOLEAN DEFAULT false NOT NULL,
+	custody_after_artifact_id VARCHAR(64),
+	PRIMARY KEY (collection_id),
+	CONSTRAINT ck_archive_write_controls_gate CHECK (gate IN ('open','closed')),
+	CONSTRAINT ck_archive_write_controls_custody_schedule CHECK (custody_primary_count >= 0 AND custody_history_count >= 0 AND custody_history_count <= custody_primary_count AND custody_due_count >= 0 AND custody_due_count <= custody_primary_count),
+	CONSTRAINT ck_archive_write_controls_terminal CHECK (terminal_id IS NULL OR gate = 'closed'),
+	CONSTRAINT ck_archive_write_controls_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_controls_terminal_id_hex CHECK (terminal_id IS NULL OR length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_controls_custody_after_artifact_id_hex CHECK (custody_after_artifact_id IS NULL OR length(custody_after_artifact_id) = 64 AND lower(custody_after_artifact_id) = custody_after_artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(custody_after_artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE archive_write_preparations (
+	collection_id INTEGER NOT NULL,
+	object_id VARCHAR NOT NULL,
+	identity_json TEXT NOT NULL,
+	preparation_json TEXT NOT NULL,
+	PRIMARY KEY (collection_id, object_id),
+	FOREIGN KEY(collection_id) REFERENCES archive_write_controls (collection_id)
+)
+    """.strip(),
+    """
+CREATE TABLE archive_write_effects (
+	id VARCHAR(64) NOT NULL,
+	collection_id INTEGER NOT NULL,
+	object_id VARCHAR NOT NULL,
+	sequence TEXT NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	executor_id VARCHAR(64) NOT NULL,
+	dispatch_sha256 VARCHAR(64) NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	request_json TEXT NOT NULL,
+	resource VARCHAR NOT NULL,
+	kind VARCHAR NOT NULL,
+	state VARCHAR NOT NULL,
+	unresolved BOOLEAN NOT NULL,
+	control_bytes BIGINT NOT NULL,
+	result_capacity_bytes BIGINT NOT NULL,
+	observation_json TEXT,
+	result_json TEXT,
+	PRIMARY KEY (id),
+	FOREIGN KEY(collection_id, object_id) REFERENCES archive_write_preparations (collection_id, object_id),
+	CONSTRAINT ck_archive_write_effects_kind CHECK (kind IN ('begin','part','complete','lookup','put')),
+	CONSTRAINT ck_archive_write_effects_state CHECK (state IN ('armed','uncertain','settled')),
+	CONSTRAINT ck_archive_write_effects_bytes CHECK (control_bytes > 0 AND result_capacity_bytes > 0),
+	CONSTRAINT ck_archive_write_effects_result CHECK (state <> 'settled' OR result_json IS NOT NULL),
+	CONSTRAINT ck_archive_write_effects_unsettled CHECK (state = 'settled' OR result_json IS NULL),
+	CONSTRAINT ck_archive_write_effects_unresolved CHECK (state = 'settled' AND unresolved IS false OR state IN ('armed','uncertain') AND unresolved IS true),
+	CONSTRAINT ck_archive_write_effects_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_effects_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_effects_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_effects_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_effects_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_write_effects_capacity ON archive_write_effects (collection_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_write_effects_pending ON archive_write_effects (collection_id, unresolved, id)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_write_effects_volume ON archive_write_effects (collection_id, object_id, unresolved, resource)
+    """.strip(),
+    """
+CREATE TABLE archive_upload_terminals (
+	id VARCHAR(64) NOT NULL,
+	collection_id INTEGER NOT NULL,
+	request_json TEXT NOT NULL,
+	principal_id VARCHAR NOT NULL,
+	key_id VARCHAR,
+	kind VARCHAR NOT NULL,
+	phase VARCHAR NOT NULL,
+	frontier TEXT NOT NULL,
+	original_epoch VARCHAR(64) NOT NULL,
+	custody_revision TEXT DEFAULT '0' NOT NULL,
+	drain_next_attempt_at VARCHAR DEFAULT '1970-01-01T00:00:00.000000000Z' NOT NULL,
+	execution_next_attempt_at VARCHAR DEFAULT '1970-01-01T00:00:00.000000000Z',
+	control_capacity_bytes BIGINT NOT NULL,
+	result_preparation_json TEXT,
+	original_result_json TEXT,
+	result_json TEXT,
+	CONSTRAINT ck_archive_upload_terminals_execution_due CHECK (execution_next_attempt_at IS NOT NULL OR phase IN ('refused-sealed','needs-reconfirmation','done')),
+	PRIMARY KEY (id),
+	FOREIGN KEY(collection_id) REFERENCES archive_write_controls (collection_id),
+	CONSTRAINT ck_archive_upload_terminals_control_capacity CHECK (control_capacity_bytes > 0),
+	CONSTRAINT ck_archive_upload_terminals_kind CHECK (kind IN ('cancel','discard')),
+	CONSTRAINT ck_archive_upload_terminals_phase CHECK (phase IN ('draining','refused-sealed','needs-reconfirmation','cleanup-ready','cleaning','done')),
+	CONSTRAINT ck_archive_upload_terminals_result CHECK (phase <> 'done' OR result_json IS NOT NULL AND original_result_json IS NULL),
+	CONSTRAINT ck_archive_upload_terminals_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_upload_terminals_original_epoch_hex CHECK (length(original_epoch) = 64 AND lower(original_epoch) = original_epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(original_epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_upload_terminals_collection ON archive_upload_terminals (collection_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_write_controls_custody_due ON archive_write_controls (collection_id) WHERE gate = 'open' AND custody_due_count > 0
+    """.strip(),
+    """
+CREATE TABLE collection_archive_object_upload_units (
+	collection_id INTEGER NOT NULL,
+	object_id VARCHAR NOT NULL,
+	unit INTEGER NOT NULL,
+	PRIMARY KEY (collection_id, object_id, unit),
+	FOREIGN KEY(collection_id, object_id) REFERENCES collection_archive_object_uploads (collection_id, object_id) ON DELETE CASCADE,
+	CONSTRAINT ck_archive_object_upload_units_unit CHECK (unit >= 0)
+)
+    """.strip(),
+    """
+CREATE TABLE cache_population_write_effects (
+	id VARCHAR(64) NOT NULL,
+	collection_id INTEGER NOT NULL,
+	source_store VARCHAR NOT NULL,
+	object_id VARCHAR NOT NULL,
+	population_generation VARCHAR(64) NOT NULL,
+	cache_store VARCHAR NOT NULL,
+	cache_incarnation_id VARCHAR(36) NOT NULL,
+	begin_call_id VARCHAR(64) NOT NULL,
+	kind VARCHAR NOT NULL,
+	resource VARCHAR NOT NULL,
+	executor_id VARCHAR(64) NOT NULL,
+	dispatch_sha256 VARCHAR(64) NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	request_json TEXT NOT NULL,
+	state VARCHAR NOT NULL,
+	unresolved BOOLEAN NOT NULL,
+	control_bytes BIGINT NOT NULL,
+	result_capacity_bytes BIGINT NOT NULL,
+	cleanup_capacity_bytes BIGINT NOT NULL,
+	observation_json TEXT,
+	result_json TEXT,
+	PRIMARY KEY (id),
+	CONSTRAINT ck_cache_write_effects_kind CHECK (kind IN ('part','complete')),
+	CONSTRAINT ck_cache_write_effects_state CHECK (state IN ('armed','uncertain','settled')),
+	CONSTRAINT ck_cache_write_effects_capacity CHECK (control_bytes > 0 AND result_capacity_bytes > 0 AND cleanup_capacity_bytes > 0),
+	CONSTRAINT ck_cache_write_effects_outcome CHECK (state = 'settled' AND unresolved IS false AND result_json IS NOT NULL OR state IN ('armed','uncertain') AND unresolved IS true AND result_json IS NULL),
+	CONSTRAINT ck_cache_population_write_effects_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_begin_call_id_hex CHECK (length(begin_call_id) = 64 AND lower(begin_call_id) = begin_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(begin_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_write_effects_capacity ON cache_population_write_effects (collection_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_write_effects_pending ON cache_population_write_effects (collection_id, unresolved, id)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_write_effects_session ON cache_population_write_effects (begin_call_id, unresolved, resource, id)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_write_effects_object ON cache_population_write_effects (source_store, collection_id, object_id)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_journal_publications (
+	collection_id INTEGER NOT NULL,
+	plaintext_sha256 VARCHAR(64) NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	PRIMARY KEY (collection_id, plaintext_sha256),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_provenance_journal_publication_source CHECK (length(source_json) > 0),
+	CONSTRAINT ck_sha256_b2d44a0b6ebd9697 CHECK (length(plaintext_sha256) = 64 AND lower(plaintext_sha256) = plaintext_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(plaintext_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_sha256_565b9cec51421e53 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_volume_publications (
+	collection_id INTEGER NOT NULL,
+	sequence VARCHAR(64) NOT NULL,
+	document_json TEXT NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	binding_payload_sha256 VARCHAR(64),
+	payload_receipt_json TEXT,
+	metadata_receipt_json TEXT,
+	progress_receipt_json TEXT,
+	PRIMARY KEY (collection_id, sequence),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT uq_provenance_volume_publication_binding_payload UNIQUE (collection_id, binding_payload_sha256),
+	CONSTRAINT ck_provenance_volume_publication_source CHECK (length(document_json) > 0 AND length(source_json) > 0),
+	CONSTRAINT ck_sha256_b1573a8532a0665b CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_sha256_749d13725ffed583 CHECK (binding_payload_sha256 IS NULL OR length(binding_payload_sha256) = 64 AND lower(binding_payload_sha256) = binding_payload_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(binding_payload_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_authority_publications (
+	collection_id INTEGER NOT NULL,
+	role VARCHAR NOT NULL,
+	document_json TEXT NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	progress_receipt_json TEXT,
+	PRIMARY KEY (collection_id, role),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_provenance_authority_role CHECK (role IN ('terminal','root')),
+	CONSTRAINT ck_provenance_authority_source CHECK (length(document_json) > 0 AND length(source_json) > 0),
+	CONSTRAINT ck_sha256_12eb1cba1c399936 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_initial_descriptions (
+	collection_id INTEGER NOT NULL,
+	document_json TEXT,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	progress_receipt_json TEXT,
+	PRIMARY KEY (collection_id),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_initial_description_source CHECK (length(source_json) > 0),
+	CONSTRAINT ck_initial_description_physical_receipt CHECK (document_json IS NOT NULL OR receipt_json IS NULL),
+	CONSTRAINT ck_collection_upload_initial_descriptions_source_sha256_hex CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_initial_tag_publications (
+	collection_id INTEGER NOT NULL,
+	object_id VARCHAR NOT NULL,
+	role VARCHAR NOT NULL,
+	document_bytes BLOB NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	progress_receipt_json TEXT,
+	PRIMARY KEY (collection_id, object_id),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_initial_tag_publication_source CHECK (role IN ('state','expand','node','head') AND length(document_bytes) > 0 AND length(source_json) > 0),
+	CONSTRAINT ck_initial_tag_physical_receipt CHECK (role IN ('node','head') OR receipt_json IS NULL),
+	CONSTRAINT ck_sha256_2ea99c99b63cd9a9 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_upload_terminals_draining_due ON archive_upload_terminals (drain_next_attempt_at, id) WHERE phase = 'draining'
+    """.strip(),
+    """
+CREATE TABLE object_cleanup_pages (
+	scope_id VARCHAR(64) NOT NULL,
+	terminal_id VARCHAR(64) NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	inventory_call_id VARCHAR(64) NOT NULL,
+	inventory_request_json TEXT NOT NULL,
+	request_json TEXT NOT NULL,
+	disposed_json TEXT NOT NULL,
+	PRIMARY KEY (scope_id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	CONSTRAINT ck_object_cleanup_pages_scope_id_hex CHECK (length(scope_id) = 64 AND lower(scope_id) = scope_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(scope_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_pages_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_pages_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_pages_inventory_call_id_hex CHECK (length(inventory_call_id) = 64 AND lower(inventory_call_id) = inventory_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(inventory_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE object_cleanup_attempts (
+	id VARCHAR(64) NOT NULL,
+	terminal_id VARCHAR(64) NOT NULL,
+	scope_id VARCHAR(64) NOT NULL,
+	page_sha256 VARCHAR(64),
+	dispatch_sha256 VARCHAR(64) NOT NULL,
+	invocation_json TEXT NOT NULL,
+	unresolved BOOLEAN NOT NULL,
+	control_bytes TEXT NOT NULL,
+	provider_requests TEXT NOT NULL,
+	in_flight TEXT NOT NULL,
+	response_json TEXT,
+	PRIMARY KEY (id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	CONSTRAINT ck_object_cleanup_attempts_closed CHECK (unresolved IS true OR response_json IS NOT NULL),
+	CONSTRAINT ck_object_cleanup_attempts_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_attempts_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_attempts_scope_id_hex CHECK (length(scope_id) = 64 AND lower(scope_id) = scope_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(scope_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_attempts_page_sha256_hex CHECK (page_sha256 IS NULL OR length(page_sha256) = 64 AND lower(page_sha256) = page_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(page_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_attempts_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_object_cleanup_attempts_terminal ON object_cleanup_attempts (terminal_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_archive_object_uploads_sealed ON collection_archive_object_uploads (collection_id, object_id) WHERE state = 'sealed'
+    """.strip(),
+    """
+CREATE TABLE archive_upload_terminal_tags (
+	terminal_id VARCHAR(64) NOT NULL,
+	root_sha256 VARCHAR(64),
+	tag_set_identity VARCHAR(64) NOT NULL,
+	PRIMARY KEY (terminal_id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	FOREIGN KEY(root_sha256) REFERENCES collection_tag_nodes (digest) ON DELETE RESTRICT,
+	CONSTRAINT ck_archive_upload_terminal_tags_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_upload_terminal_tags_root_sha256_hex CHECK (root_sha256 IS NULL OR length(root_sha256) = 64 AND lower(root_sha256) = root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_upload_terminal_tags_tag_set_identity_hex CHECK (length(tag_set_identity) = 64 AND lower(tag_set_identity) = tag_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(tag_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_upload_terminal_tags_root ON archive_upload_terminal_tags (root_sha256, terminal_id)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_archive_object_uploads_receiving ON collection_archive_object_uploads (collection_id, sequence) WHERE state = 'sealed' AND sealed_receipt_json IS NULL
+    """.strip(),
+    """
+CREATE TABLE terminal_cleanup_capacity (
+	terminal_id VARCHAR(64) NOT NULL,
+	calls TEXT NOT NULL,
+	control_bytes TEXT NOT NULL,
+	provider_requests TEXT NOT NULL,
+	in_flight TEXT NOT NULL,
+	PRIMARY KEY (terminal_id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	CONSTRAINT ck_terminal_cleanup_capacity_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_object_cleanup_attempts_scope ON object_cleanup_attempts (scope_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_object_cleanup_pages_terminal ON object_cleanup_pages (terminal_id, scope_id)
+    """.strip(),
+    """
+CREATE TABLE cache_population_dispositions (
+	id VARCHAR(64) NOT NULL,
+	terminal_id VARCHAR(64) NOT NULL,
+	source_store VARCHAR NOT NULL,
+	collection_id INTEGER NOT NULL,
+	object_id VARCHAR NOT NULL,
+	population_generation VARCHAR(64) NOT NULL,
+	receipt_json TEXT NOT NULL,
+	outcome_json TEXT NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	CONSTRAINT uq_cache_population_dispositions_original UNIQUE (source_store, collection_id, object_id, terminal_id),
+	CONSTRAINT ck_cache_population_dispositions_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_dispositions_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_dispositions_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_population_dispositions_terminal ON cache_population_dispositions (terminal_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_retrieval_cache_populations_native_cleanup_due ON retrieval_cache_populations (updated_at, source_store, collection_id, object_id) WHERE state = 'abandoning' AND abandonment_receipt_json IS NOT NULL
+    """.strip(),
+    """
+CREATE INDEX ix_archive_upload_terminals_execution_due ON archive_upload_terminals (execution_next_attempt_at, id) WHERE execution_next_attempt_at IS NOT NULL AND phase <> 'done'
+    """.strip(),
+    """
+CREATE INDEX ix_collection_upload_copy_intents_terminal_cleanup ON collection_upload_copy_intents (collection_id, state, destination_store)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_processing_claims_output ON collection_processing_claims (output_collection_id, id)
+    """.strip(),
+    """
+CREATE TABLE primary_facts_jobs (
+	workspace_id VARCHAR(32) NOT NULL,
+	collection_id INTEGER NOT NULL,
+	construction TEXT NOT NULL,
+	epoch VARCHAR(64) NOT NULL,
+	owner_id VARCHAR(32) NOT NULL,
+	root_identity TEXT NOT NULL,
+	namespace_identity TEXT,
+	state VARCHAR NOT NULL,
+	version VARCHAR(32) NOT NULL,
+	failure TEXT,
+	PRIMARY KEY (workspace_id),
+	CONSTRAINT ck_primary_facts_state CHECK (state IN ('allocated','pinned','corpus','memo','directory')),
+	CONSTRAINT ck_primary_facts_unconfirmed CHECK (state != 'allocated' OR namespace_identity IS NULL),
+	CONSTRAINT ck_primary_facts_confirmed CHECK (state != 'pinned' OR namespace_identity IS NOT NULL),
+	CONSTRAINT ck_primary_facts_workspace_id CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
+	CONSTRAINT ck_primary_facts_owner_id CHECK (length(owner_id) = 32 AND lower(owner_id) = owner_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(owner_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
+	CONSTRAINT ck_primary_facts_version CHECK (length(version) = 32 AND lower(version) = version AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
+	CONSTRAINT ck_primary_facts_jobs_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_primary_facts_state_workspace ON primary_facts_jobs (state, workspace_id)
+    """.strip(),
+    """
+CREATE UNIQUE INDEX uq_primary_facts_collection ON primary_facts_jobs (collection_id)
     """.strip(),
 )
 
@@ -3328,30 +4282,52 @@ CREATE INDEX ix_collection_processing_claims_owner_work_id ON collection_process
 CREATE INDEX ix_collection_processing_claims_work ON collection_processing_claims (work_id, consumer_app)
     """.strip(),
     """
+CREATE TABLE collection_provenance_queries (
+	query_id VARCHAR(36) NOT NULL, 
+	query_identity VARCHAR(64) NOT NULL, 
+	read_identity VARCHAR(64) NOT NULL, 
+	complete BOOLEAN NOT NULL, 
+	created_at BIGINT NOT NULL, 
+	expires_at BIGINT NOT NULL, 
+	max_token_expiry BIGINT, 
+	result_count BIGINT NOT NULL, 
+	result_sha256 VARCHAR(64), 
+	retiring BOOLEAN NOT NULL, 
+	work_json BYTEA, 
+	PRIMARY KEY (query_id), 
+	CONSTRAINT ck_collection_provenance_queries_query_identity_hex CHECK (length(query_identity) = 64 AND lower(query_identity) = query_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(query_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_queries_read_identity_hex CHECK (length(read_identity) = 64 AND lower(read_identity) = read_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(read_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_queries_result_sha256_hex CHECK (result_sha256 IS NULL OR length(result_sha256) = 64 AND lower(result_sha256) = result_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(result_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_query_expiry ON collection_provenance_queries (expires_at, query_id)
+    """.strip(),
+    """
 CREATE TABLE collection_provenance_index_generations (
-	build_id VARCHAR(36) NOT NULL,
-	collection_id BIGINT NOT NULL,
-	archive_generation VARCHAR(64) NOT NULL,
-	archive_root_sha256 VARCHAR(64) NOT NULL,
-	provenance_identity VARCHAR(64) NOT NULL,
-	core_contract_sha256 VARCHAR(64) NOT NULL,
-	extraction_contract_sha256 VARCHAR(64) NOT NULL,
-	dataset_sha256 VARCHAR(64),
-	generation_id VARCHAR(64),
-	complete BOOLEAN NOT NULL,
-	expected_epoch BIGINT NOT NULL,
-	created_at VARCHAR NOT NULL,
-	completed_at VARCHAR,
-	PRIMARY KEY (build_id),
-	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_generation_epoch CHECK (expected_epoch >= 1),
-	CONSTRAINT ck_provenance_index_generation_complete CHECK (complete = false OR dataset_sha256 IS NOT NULL AND generation_id IS NOT NULL),
-	CONSTRAINT ck_sha256_a31549d68f2cf907 CHECK (length(archive_generation) = 64 AND lower(archive_generation) = archive_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_38d95a1c5333b85a CHECK (length(archive_root_sha256) = 64 AND lower(archive_root_sha256) = archive_root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_2186884c8f926f01 CHECK (length(provenance_identity) = 64 AND lower(provenance_identity) = provenance_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(provenance_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_28b6df56427a7530 CHECK (length(core_contract_sha256) = 64 AND lower(core_contract_sha256) = core_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(core_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_9057b9dbd8d2d5aa CHECK (length(extraction_contract_sha256) = 64 AND lower(extraction_contract_sha256) = extraction_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(extraction_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_05a8fa01de862d85 CHECK (dataset_sha256 IS NULL OR length(dataset_sha256) = 64 AND lower(dataset_sha256) = dataset_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dataset_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	build_id VARCHAR(36) NOT NULL, 
+	collection_id BIGINT NOT NULL, 
+	archive_generation VARCHAR(64) NOT NULL, 
+	archive_root_sha256 VARCHAR(64) NOT NULL, 
+	provenance_identity VARCHAR(64) NOT NULL, 
+	core_contract_sha256 VARCHAR(64) NOT NULL, 
+	extraction_contract_sha256 VARCHAR(64) NOT NULL, 
+	dataset_sha256 VARCHAR(64), 
+	generation_id VARCHAR(64), 
+	complete BOOLEAN NOT NULL, 
+	expected_epoch BIGINT NOT NULL, 
+	created_at VARCHAR NOT NULL, 
+	completed_at VARCHAR, 
+	PRIMARY KEY (build_id), 
+	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_generation_epoch CHECK (expected_epoch >= 1), 
+	CONSTRAINT ck_provenance_index_generation_complete CHECK (complete = false OR dataset_sha256 IS NOT NULL AND generation_id IS NOT NULL), 
+	CONSTRAINT ck_sha256_a31549d68f2cf907 CHECK (length(archive_generation) = 64 AND lower(archive_generation) = archive_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_38d95a1c5333b85a CHECK (length(archive_root_sha256) = 64 AND lower(archive_root_sha256) = archive_root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_2186884c8f926f01 CHECK (length(provenance_identity) = 64 AND lower(provenance_identity) = provenance_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(provenance_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_28b6df56427a7530 CHECK (length(core_contract_sha256) = 64 AND lower(core_contract_sha256) = core_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(core_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_9057b9dbd8d2d5aa CHECK (length(extraction_contract_sha256) = 64 AND lower(extraction_contract_sha256) = extraction_contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(extraction_contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_05a8fa01de862d85 CHECK (dataset_sha256 IS NULL OR length(dataset_sha256) = 64 AND lower(dataset_sha256) = dataset_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dataset_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
 	CONSTRAINT ck_collection_provenance_index_generations_generation_id_hex CHECK (generation_id IS NULL OR length(generation_id) = 64 AND lower(generation_id) = generation_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(generation_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
     """.strip(),
@@ -3359,18 +4335,280 @@ CREATE TABLE collection_provenance_index_generations (
 CREATE INDEX ix_provenance_index_generations_collection ON collection_provenance_index_generations (collection_id, complete)
     """.strip(),
     """
+CREATE INDEX ix_provenance_index_generations_retirement ON collection_provenance_index_generations (collection_id, build_id)
+    """.strip(),
+    """
 CREATE TABLE collection_provenance_index_state (
-	collection_id BIGINT NOT NULL,
-	epoch BIGINT NOT NULL,
-	active_build_id VARCHAR(36),
-	pending_build_id VARCHAR(36),
-	phase VARCHAR NOT NULL,
-	failure TEXT,
-	PRIMARY KEY (collection_id),
-	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_state_epoch CHECK (epoch >= 1),
+	collection_id BIGINT NOT NULL, 
+	epoch BIGINT NOT NULL, 
+	active_build_id VARCHAR(36), 
+	pending_build_id VARCHAR(36), 
+	phase VARCHAR NOT NULL, 
+	failure TEXT, 
+	PRIMARY KEY (collection_id), 
+	FOREIGN KEY(collection_id) REFERENCES collections (id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_state_epoch CHECK (epoch >= 1), 
 	CONSTRAINT ck_provenance_index_state_phase CHECK (phase IN ('indexing','ready','failed'))
 )
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_query_hits (
+	query_id VARCHAR(36) NOT NULL, 
+	collection_id BIGINT NOT NULL, 
+	artifact_id VARCHAR(64) NOT NULL, 
+	ordinal BIGINT NOT NULL, 
+	payload BYTEA NOT NULL, 
+	PRIMARY KEY (query_id, collection_id, artifact_id), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_query_hit_ordinal CHECK (ordinal >= 0), 
+	CONSTRAINT ck_collection_provenance_query_hits_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE UNIQUE INDEX ix_provenance_query_hit_ordinal ON collection_provenance_query_hits (query_id, ordinal)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_query_links (
+	query_id VARCHAR(36) NOT NULL, 
+	build_id VARCHAR(36) NOT NULL, 
+	lane VARCHAR(80) NOT NULL, 
+	source VARCHAR(160) NOT NULL, 
+	target VARCHAR(160) NOT NULL, 
+	PRIMARY KEY (query_id, build_id, lane, source, target), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_query_link_reverse ON collection_provenance_query_links (query_id, build_id, lane, target, source)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_query_nodes (
+	query_id VARCHAR(36) NOT NULL, 
+	build_id VARCHAR(36) NOT NULL, 
+	lane VARCHAR(80) NOT NULL, 
+	node_key VARCHAR(160) NOT NULL, 
+	payload BYTEA NOT NULL, 
+	done BOOLEAN NOT NULL, 
+	rank_journal VARCHAR(45) NOT NULL, 
+	rank_sequence BIGINT NOT NULL, 
+	rank_assertion VARCHAR(45) NOT NULL, 
+	rank_scope VARCHAR(24) NOT NULL, 
+	PRIMARY KEY (query_id, build_id, lane, node_key), 
+	FOREIGN KEY(query_id) REFERENCES collection_provenance_queries (query_id) ON DELETE CASCADE
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_query_pending ON collection_provenance_query_nodes (query_id, build_id, lane, done, rank_journal, rank_sequence, rank_assertion, rank_scope, node_key)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_entries (
+	build_id VARCHAR(36) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	sequence BIGINT NOT NULL, 
+	entry_id VARCHAR(45) NOT NULL, 
+	json_sha256 VARCHAR(64) NOT NULL, 
+	entry_kind VARCHAR NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	prefix_bytes BIGINT NOT NULL, 
+	PRIMARY KEY (build_id, journal_id, sequence), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_entry_sequence CHECK (sequence >= 0), 
+	CONSTRAINT ck_collection_provenance_index_entries_json_sha256_hex CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_entries_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_entries_identity ON collection_provenance_index_entries (build_id, entry_id)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_facts (
+	build_id VARCHAR(36) NOT NULL, 
+	kind VARCHAR(32) NOT NULL, 
+	fact_key VARCHAR(160) NOT NULL, 
+	payload BYTEA NOT NULL, 
+	owner_key VARCHAR(64), 
+	PRIMARY KEY (build_id, kind, fact_key), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_facts_owner_key_hex CHECK (owner_key IS NULL OR length(owner_key) = 64 AND lower(owner_key) = owner_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(owner_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_fact_owner ON collection_provenance_index_facts (build_id, kind, owner_key, fact_key)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_links (
+	build_id VARCHAR(36) NOT NULL, 
+	source VARCHAR(160) NOT NULL, 
+	target VARCHAR(160) NOT NULL, 
+	role VARCHAR(32) NOT NULL, 
+	PRIMARY KEY (build_id, source, target, role), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_link_reverse ON collection_provenance_index_links (build_id, target, role, source)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_members (
+	build_id VARCHAR(36) NOT NULL, 
+	artifact_id VARCHAR(64) NOT NULL, 
+	bytes BIGINT NOT NULL, 
+	sha256 VARCHAR(64) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	delivery_association_id VARCHAR(45) NOT NULL, 
+	history_node VARCHAR(80) NOT NULL, 
+	selected_state_json BYTEA NOT NULL, 
+	delivery_context_id VARCHAR(45) NOT NULL, 
+	PRIMARY KEY (build_id, artifact_id), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_member_bytes CHECK (bytes >= 0), 
+	CONSTRAINT ck_collection_provenance_index_members_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_members_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_members_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_member_digest ON collection_provenance_index_members (build_id, sha256)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_member_history ON collection_provenance_index_members (build_id, history_node, artifact_id)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_snapshots (
+	build_id VARCHAR(36) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	prefix_sha256 VARCHAR(64) NOT NULL, 
+	prefix_bytes BIGINT NOT NULL, 
+	through_entry_id VARCHAR(45) NOT NULL, 
+	through_sequence BIGINT NOT NULL, 
+	through_json_sha256 VARCHAR(64) NOT NULL, 
+	node_key VARCHAR(160) NOT NULL, 
+	PRIMARY KEY (build_id, journal_id, prefix_sha256), 
+	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_snapshot_bytes CHECK (prefix_bytes > 0), 
+	CONSTRAINT ck_collection_provenance_index_snapshots_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_773ccd413216bc02 CHECK (length(through_json_sha256) = 64 AND lower(through_json_sha256) = through_json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(through_json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_snapshot_node ON collection_provenance_index_snapshots (build_id, node_key)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_snapshots_journal ON collection_provenance_index_snapshots (journal_id, prefix_sha256)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_assertions (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	journal_id VARCHAR(45) NOT NULL, 
+	sequence BIGINT NOT NULL, 
+	retired_sequence BIGINT, 
+	entry_id VARCHAR(45) NOT NULL, 
+	assertion_id VARCHAR(45) NOT NULL, 
+	referent_id VARCHAR(45) NOT NULL, 
+	kind VARCHAR(160) NOT NULL, 
+	assertion_sha256 VARCHAR(64) NOT NULL, 
+	canonical_json BYTEA NOT NULL, 
+	PRIMARY KEY (build_id, row_key), 
+	FOREIGN KEY(build_id, journal_id, sequence) REFERENCES collection_provenance_index_entries (build_id, journal_id, sequence) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_assertion_retirement CHECK (retired_sequence IS NULL OR retired_sequence >= sequence), 
+	CONSTRAINT ck_collection_provenance_index_assertions_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_a8279d5d6a0dd0a0 CHECK (length(assertion_sha256) = 64 AND lower(assertion_sha256) = assertion_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(assertion_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_assertion_identity ON collection_provenance_index_assertions (build_id, journal_id, assertion_id)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_assertion_kind ON collection_provenance_index_assertions (build_id, journal_id, kind, row_key)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_assertion_referent ON collection_provenance_index_assertions (build_id, journal_id, referent_id, sequence)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_edges (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	ordinal INTEGER NOT NULL, 
+	role VARCHAR(80) NOT NULL, 
+	target_id VARCHAR(45) NOT NULL, 
+	target_type VARCHAR(80) NOT NULL, 
+	target_scope VARCHAR(16) NOT NULL, 
+	exact_foreign_reference_json BYTEA, 
+	PRIMARY KEY (build_id, row_key, ordinal), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_edges_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_edge_target ON collection_provenance_index_edges (build_id, target_id, role)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_profiles (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	pointer VARCHAR(4096) NOT NULL, 
+	contract_id VARCHAR(1024) NOT NULL, 
+	contract_sha256 VARCHAR(64) NOT NULL, 
+	schema_id VARCHAR(1024) NOT NULL, 
+	PRIMARY KEY (build_id, row_key, pointer), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_provenance_index_profiles_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_provenance_index_profiles_contract_sha256_hex CHECK (length(contract_sha256) = 64 AND lower(contract_sha256) = contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_profile_pin ON collection_provenance_index_profiles (build_id, contract_sha256, schema_id, row_key)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_values (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	ordinal INTEGER NOT NULL, 
+	pointer VARCHAR(4096) NOT NULL, 
+	representation VARCHAR(32) NOT NULL, 
+	scalar_type VARCHAR(16) NOT NULL, 
+	source_value_sha256 VARCHAR(64) NOT NULL, 
+	exact_json BYTEA NOT NULL, 
+	text_value TEXT, 
+	folded_text TEXT, 
+	PRIMARY KEY (build_id, row_key, ordinal), 
+	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_value_ordinal CHECK (ordinal >= 0), 
+	CONSTRAINT ck_provenance_index_value_representation CHECK (representation IN ('json-scalar','declared-text','byte-escape','exact-bytes')), 
+	CONSTRAINT ck_provenance_index_value_type CHECK (scalar_type IN ('string','integer','boolean','null')), 
+	CONSTRAINT ck_collection_provenance_index_values_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_779c8bf1303b33c1 CHECK (length(source_value_sha256) = 64 AND lower(source_value_sha256) = source_value_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_value_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_value_pointer ON collection_provenance_index_values (build_id, pointer, representation)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_value_type ON collection_provenance_index_values (build_id, scalar_type, source_value_sha256)
+    """.strip(),
+    """
+CREATE TABLE collection_provenance_index_text_chunks (
+	build_id VARCHAR(36) NOT NULL, 
+	row_key VARCHAR(64) NOT NULL, 
+	value_ordinal INTEGER NOT NULL, 
+	chunk_ordinal INTEGER NOT NULL, 
+	codepoint_offset BIGINT NOT NULL, 
+	text_chunk TEXT NOT NULL, 
+	folded_chunk TEXT NOT NULL, 
+	PRIMARY KEY (build_id, row_key, value_ordinal, chunk_ordinal), 
+	FOREIGN KEY(build_id, row_key, value_ordinal) REFERENCES collection_provenance_index_values (build_id, row_key, ordinal) ON DELETE CASCADE, 
+	CONSTRAINT ck_provenance_index_text_ordinal CHECK (chunk_ordinal >= 0), 
+	CONSTRAINT ck_provenance_index_text_offset CHECK (codepoint_offset >= 0), 
+	CONSTRAINT ck_collection_provenance_index_text_chunks_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_folded_trgm ON collection_provenance_index_text_chunks USING gin (folded_chunk gin_trgm_ops)
+    """.strip(),
+    """
+CREATE INDEX ix_provenance_index_text_trgm ON collection_provenance_index_text_chunks USING gin (text_chunk gin_trgm_ops)
     """.strip(),
     """
 CREATE TABLE collection_provenance_journals (
@@ -4119,7 +5357,36 @@ CREATE TABLE collection_mutable_document_publication_attempts (
     """
 CREATE INDEX ix_mutable_document_publication_attempts_created ON collection_mutable_document_publication_attempts (created_at, collection_id, store, document_kind)
     """.strip(),
-    "\nCREATE TABLE collection_processing_capabilities (\n\tid VARCHAR(32) NOT NULL, \n\tclaim_id VARCHAR(64) NOT NULL, \n\tfence BIGINT NOT NULL, \n\taudience VARCHAR(300) NOT NULL, \n\ttoken_sha256 VARCHAR(64) NOT NULL, \n\tactions_json TEXT NOT NULL, \n\tartifact_scope_capability_id VARCHAR(32), \n\tartifact_count BIGINT NOT NULL, \n\tartifact_bytes BIGINT NOT NULL, \n\tartifact_hash_state TEXT, \n\tartifact_set_sha256 VARCHAR(64), \n\tartifacts_sealed_at VARCHAR, \n\tstate VARCHAR NOT NULL, \n\texpires_at VARCHAR NOT NULL, \n\tcreated_at VARCHAR NOT NULL, \n\trevoked_at VARCHAR, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_collection_processing_capabilities_state CHECK (state IN ('receiving','active','revoked')), \n\tCONSTRAINT ck_collection_processing_capabilities_fence CHECK (fence >= 1), \n\tCONSTRAINT ck_collection_processing_capabilities_artifact_totals CHECK (artifact_count >= 0 AND artifact_bytes >= 0), \n\tFOREIGN KEY(claim_id) REFERENCES collection_processing_claims (id) ON DELETE CASCADE, \n\tUNIQUE (token_sha256), \n\tFOREIGN KEY(artifact_scope_capability_id) REFERENCES collection_processing_capabilities (id) ON DELETE CASCADE, \n\tCONSTRAINT ck_collection_processing_capabilities_claim_id_hex CHECK (length(claim_id) = 64 AND lower(claim_id) = claim_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(claim_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), \n\tCONSTRAINT ck_collection_processing_capabilities_token_sha256_hex CHECK (length(token_sha256) = 64 AND lower(token_sha256) = token_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(token_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), \n\tCONSTRAINT ck_sha256_f421ad4e24e487cb CHECK (artifact_set_sha256 IS NULL OR length(artifact_set_sha256) = 64 AND lower(artifact_set_sha256) = artifact_set_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_set_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)\n\n".strip(),
+    """
+CREATE TABLE collection_processing_capabilities (
+	id VARCHAR(32) NOT NULL, 
+	claim_id VARCHAR(64) NOT NULL, 
+	fence BIGINT NOT NULL, 
+	audience VARCHAR(300) NOT NULL, 
+	token_sha256 VARCHAR(64) NOT NULL, 
+	actions_json TEXT NOT NULL, 
+	artifact_scope_capability_id VARCHAR(32), 
+	artifact_count BIGINT NOT NULL, 
+	artifact_bytes BIGINT NOT NULL, 
+	artifact_hash_state TEXT, 
+	artifact_set_sha256 VARCHAR(64), 
+	artifacts_sealed_at VARCHAR, 
+	state VARCHAR NOT NULL, 
+	expires_at VARCHAR NOT NULL, 
+	created_at VARCHAR NOT NULL, 
+	revoked_at VARCHAR, 
+	PRIMARY KEY (id), 
+	CONSTRAINT ck_collection_processing_capabilities_state CHECK (state IN ('receiving','active','revoked')), 
+	CONSTRAINT ck_collection_processing_capabilities_fence CHECK (fence >= 1), 
+	CONSTRAINT ck_collection_processing_capabilities_artifact_totals CHECK (artifact_count >= 0 AND artifact_bytes >= 0), 
+	FOREIGN KEY(claim_id) REFERENCES collection_processing_claims (id) ON DELETE CASCADE, 
+	UNIQUE (token_sha256), 
+	FOREIGN KEY(artifact_scope_capability_id) REFERENCES collection_processing_capabilities (id) ON DELETE CASCADE, 
+	CONSTRAINT ck_collection_processing_capabilities_claim_id_hex CHECK (length(claim_id) = 64 AND lower(claim_id) = claim_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(claim_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_collection_processing_capabilities_token_sha256_hex CHECK (length(token_sha256) = 64 AND lower(token_sha256) = token_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(token_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''), 
+	CONSTRAINT ck_sha256_f421ad4e24e487cb CHECK (artifact_set_sha256 IS NULL OR length(artifact_set_sha256) = 64 AND lower(artifact_set_sha256) = artifact_set_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_set_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
     """
 CREATE INDEX ix_collection_processing_capabilities_claim_state ON collection_processing_capabilities (claim_id, state, expires_at)
     """.strip(),
@@ -4316,47 +5583,6 @@ CREATE TABLE collection_provenance_external_state_references (
     """.strip(),
     """
 CREATE INDEX ix_collection_provenance_external_state_references_target ON collection_provenance_external_state_references (collection_id, to_journal_id)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_members (
-	build_id VARCHAR(36) NOT NULL,
-	artifact_id VARCHAR(64) NOT NULL,
-	bytes BIGINT NOT NULL,
-	sha256 VARCHAR(64) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	delivery_association_id VARCHAR(45) NOT NULL,
-	PRIMARY KEY (build_id, artifact_id),
-	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_member_bytes CHECK (bytes >= 0),
-	CONSTRAINT ck_collection_provenance_index_members_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_members_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_members_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_member_digest ON collection_provenance_index_members (build_id, sha256)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_snapshots (
-	build_id VARCHAR(36) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	prefix_bytes BIGINT NOT NULL,
-	through_entry_id VARCHAR(45) NOT NULL,
-	through_sequence BIGINT NOT NULL,
-	through_json_sha256 VARCHAR(64) NOT NULL,
-	assertion_count BIGINT NOT NULL,
-	PRIMARY KEY (build_id, journal_id, prefix_sha256),
-	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_snapshot_bytes CHECK (prefix_bytes > 0),
-	CONSTRAINT ck_provenance_index_snapshot_assertions CHECK (assertion_count >= 0),
-	CONSTRAINT ck_collection_provenance_index_snapshots_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_773ccd413216bc02 CHECK (length(through_json_sha256) = 64 AND lower(through_json_sha256) = through_json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(through_json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_snapshots_journal ON collection_provenance_index_snapshots (journal_id, prefix_sha256)
     """.strip(),
     """
 CREATE TABLE collection_provenance_journal_agents (
@@ -4901,25 +6127,6 @@ CREATE TABLE collection_processing_consideration_subjects (
 )
     """.strip(),
     """
-CREATE TABLE collection_provenance_index_entries (
-	build_id VARCHAR(36) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	sequence BIGINT NOT NULL,
-	entry_id VARCHAR(45) NOT NULL,
-	json_sha256 VARCHAR(64) NOT NULL,
-	entry_kind VARCHAR NOT NULL,
-	PRIMARY KEY (build_id, journal_id, prefix_sha256, sequence),
-	FOREIGN KEY(build_id, journal_id, prefix_sha256) REFERENCES collection_provenance_index_snapshots (build_id, journal_id, prefix_sha256) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_entry_sequence CHECK (sequence >= 0),
-	CONSTRAINT ck_collection_provenance_index_entries_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_entries_json_sha256_hex CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_entries_identity ON collection_provenance_index_entries (build_id, entry_id)
-    """.strip(),
-    """
 CREATE TABLE collection_tag_node_gc (
 	collection_id BIGINT NOT NULL,
 	store VARCHAR NOT NULL,
@@ -5207,37 +6414,6 @@ CREATE TABLE collection_processing_dispositions (
 CREATE UNIQUE INDEX ix_processing_dispositions_order ON collection_processing_dispositions (claim_id, disposition_order)
     """.strip(),
     """
-CREATE TABLE collection_provenance_index_assertions (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	journal_id VARCHAR(45) NOT NULL,
-	prefix_sha256 VARCHAR(64) NOT NULL,
-	sequence BIGINT NOT NULL,
-	entry_id VARCHAR(45) NOT NULL,
-	assertion_id VARCHAR(45) NOT NULL,
-	referent_id VARCHAR(45) NOT NULL,
-	kind VARCHAR(160) NOT NULL,
-	assertion_state VARCHAR NOT NULL,
-	assertion_sha256 VARCHAR(64) NOT NULL,
-	canonical_json BYTEA NOT NULL,
-	PRIMARY KEY (build_id, row_key),
-	FOREIGN KEY(build_id, journal_id, prefix_sha256, sequence) REFERENCES collection_provenance_index_entries (build_id, journal_id, prefix_sha256, sequence) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_assertion_state CHECK (assertion_state IN ('effective','retracted')),
-	CONSTRAINT ck_collection_provenance_index_assertions_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_assertions_prefix_sha256_hex CHECK (length(prefix_sha256) = 64 AND lower(prefix_sha256) = prefix_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(prefix_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_a8279d5d6a0dd0a0 CHECK (length(assertion_sha256) = 64 AND lower(assertion_sha256) = assertion_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(assertion_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_assertion_identity ON collection_provenance_index_assertions (build_id, assertion_id)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_assertion_kind ON collection_provenance_index_assertions (build_id, kind, assertion_state, row_key)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_assertion_referent ON collection_provenance_index_assertions (build_id, referent_id)
-    """.strip(),
-    """
 CREATE TABLE retrieval_cache_leases (
 	owner VARCHAR NOT NULL,
 	source_store VARCHAR NOT NULL,
@@ -5315,119 +6491,51 @@ CREATE UNIQUE INDEX ix_processing_disposition_outputs_order ON collection_proces
 CREATE INDEX ix_processing_disposition_outputs_source ON collection_processing_disposition_outputs (claim_id, input_collection_id, input_artifact_id, output_artifact_id)
     """.strip(),
     """
-CREATE TABLE collection_provenance_index_edges (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	ordinal INTEGER NOT NULL,
-	role VARCHAR(80) NOT NULL,
-	target_id VARCHAR(45) NOT NULL,
-	target_type VARCHAR(80) NOT NULL,
-	target_scope VARCHAR(16) NOT NULL,
-	exact_foreign_reference_json BYTEA,
-	PRIMARY KEY (build_id, row_key, ordinal),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_collection_provenance_index_edges_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_edge_target ON collection_provenance_index_edges (build_id, target_id, role)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_memberships (
-	build_id VARCHAR(36) NOT NULL,
-	artifact_id VARCHAR(64) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	scope VARCHAR(24) NOT NULL,
-	PRIMARY KEY (build_id, artifact_id, row_key, scope),
-	FOREIGN KEY(build_id, artifact_id) REFERENCES collection_provenance_index_members (build_id, artifact_id) ON DELETE CASCADE,
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_membership_scope CHECK (scope IN ('member','input-history','collection','recorded-history')),
-	CONSTRAINT ck_collection_provenance_index_memberships_artifact_id_hex CHECK (length(artifact_id) = 64 AND lower(artifact_id) = artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_memberships_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_membership_row ON collection_provenance_index_memberships (build_id, row_key, scope)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_profiles (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	pointer VARCHAR(4096) NOT NULL,
-	contract_id VARCHAR(1024) NOT NULL,
-	contract_sha256 VARCHAR(64) NOT NULL,
-	schema_id VARCHAR(1024) NOT NULL,
-	PRIMARY KEY (build_id, row_key, pointer),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_collection_provenance_index_profiles_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_provenance_index_profiles_contract_sha256_hex CHECK (length(contract_sha256) = 64 AND lower(contract_sha256) = contract_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(contract_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_profile_pin ON collection_provenance_index_profiles (build_id, contract_sha256, schema_id, row_key)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_values (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	ordinal INTEGER NOT NULL,
-	pointer VARCHAR(4096) NOT NULL,
-	representation VARCHAR(32) NOT NULL,
-	scalar_type VARCHAR(16) NOT NULL,
-	source_value_sha256 VARCHAR(64) NOT NULL,
-	exact_json BYTEA NOT NULL,
-	text_value TEXT,
-	folded_text TEXT,
-	PRIMARY KEY (build_id, row_key, ordinal),
-	FOREIGN KEY(build_id, row_key) REFERENCES collection_provenance_index_assertions (build_id, row_key) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_value_ordinal CHECK (ordinal >= 0),
-	CONSTRAINT ck_provenance_index_value_representation CHECK (representation IN ('json-scalar','declared-text','byte-escape','exact-bytes')),
-	CONSTRAINT ck_provenance_index_value_type CHECK (scalar_type IN ('string','integer','boolean','null')),
-	CONSTRAINT ck_collection_provenance_index_values_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_779c8bf1303b33c1 CHECK (length(source_value_sha256) = 64 AND lower(source_value_sha256) = source_value_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_value_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_value_pointer ON collection_provenance_index_values (build_id, pointer, representation)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_value_type ON collection_provenance_index_values (build_id, scalar_type, source_value_sha256)
-    """.strip(),
-    """
-CREATE TABLE collection_provenance_index_text_chunks (
-	build_id VARCHAR(36) NOT NULL,
-	row_key VARCHAR(64) NOT NULL,
-	value_ordinal INTEGER NOT NULL,
-	chunk_ordinal INTEGER NOT NULL,
-	codepoint_offset BIGINT NOT NULL,
-	text_chunk TEXT NOT NULL,
-	folded_chunk TEXT NOT NULL,
-	PRIMARY KEY (build_id, row_key, value_ordinal, chunk_ordinal),
-	FOREIGN KEY(build_id, row_key, value_ordinal) REFERENCES collection_provenance_index_values (build_id, row_key, ordinal) ON DELETE CASCADE,
-	CONSTRAINT ck_provenance_index_text_ordinal CHECK (chunk_ordinal >= 0),
-	CONSTRAINT ck_provenance_index_text_offset CHECK (codepoint_offset >= 0),
-	CONSTRAINT ck_collection_provenance_index_text_chunks_row_key_hex CHECK (length(row_key) = 64 AND lower(row_key) = row_key AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(row_key, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_folded_trgm ON collection_provenance_index_text_chunks USING gin (folded_chunk gin_trgm_ops)
-    """.strip(),
-    """
-CREATE INDEX ix_provenance_index_text_trgm ON collection_provenance_index_text_chunks USING gin (text_chunk gin_trgm_ops)
-    """.strip(),
-    """
 CREATE INDEX ix_collection_artifacts_bytes ON collection_artifacts (bytes, collection_id, artifact_id)
-""",
+    """.strip(),
     """
 CREATE INDEX ix_collection_artifacts_id ON collection_artifacts (artifact_id, collection_id)
-""",
+    """.strip(),
     """
 CREATE INDEX ix_collection_artifacts_id_trgm ON collection_artifacts USING gin (artifact_id gin_trgm_ops)
-""",
+    """.strip(),
     """
 CREATE INDEX ix_collection_artifacts_sha_trgm ON collection_artifacts USING gin (sha256 gin_trgm_ops)
-""",
-    "CREATE TABLE cache_population_begins (\n\tid VARCHAR(64) NOT NULL,\n\tcollection_id BIGINT NOT NULL,\n\tsource_store VARCHAR NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tpopulation_generation VARCHAR(64) NOT NULL,\n\tcache_store VARCHAR NOT NULL,\n\tcache_incarnation_id VARCHAR(36) NOT NULL,\n\tcompletion_call_id VARCHAR(64),\n\texecutor_id VARCHAR(64) NOT NULL,\n\tdispatch_sha256 VARCHAR(64) NOT NULL,\n\trequest_sha256 VARCHAR(64) NOT NULL,\n\trequest_json TEXT NOT NULL,\n\tstate VARCHAR NOT NULL,\n\tunresolved BOOLEAN NOT NULL,\n\tcontrol_bytes BIGINT NOT NULL,\n\tresult_capacity_bytes BIGINT NOT NULL,\n\tcleanup_capacity_bytes BIGINT NOT NULL,\n\tobservation_json TEXT,\n\tresult_json TEXT,\n\tPRIMARY KEY (id),\n\tCONSTRAINT uq_cache_population_begins_generation UNIQUE (population_generation),\n\tCONSTRAINT ck_cache_population_begins_state CHECK (state IN ('armed','uncertain','settled')),\n\tCONSTRAINT ck_cache_population_begins_capacity CHECK (control_bytes > 0 AND result_capacity_bytes > 0 AND cleanup_capacity_bytes > 0),\n\tCONSTRAINT ck_cache_population_begins_outcome CHECK (state = 'settled' AND unresolved IS false AND result_json IS NOT NULL OR state IN ('armed','uncertain') AND unresolved IS true AND result_json IS NULL),\n\tCONSTRAINT ck_cache_population_begins_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_completion_call_id_hex CHECK (completion_call_id IS NULL OR length(completion_call_id) = 64 AND lower(completion_call_id) = completion_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(completion_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_begins_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)".strip(),
+    """.strip(),
+    """
+CREATE TABLE cache_population_begins (
+	id VARCHAR(64) NOT NULL,
+	collection_id BIGINT NOT NULL,
+	source_store VARCHAR NOT NULL,
+	object_id VARCHAR NOT NULL,
+	population_generation VARCHAR(64) NOT NULL,
+	cache_store VARCHAR NOT NULL,
+	cache_incarnation_id VARCHAR(36) NOT NULL,
+	completion_call_id VARCHAR(64),
+	executor_id VARCHAR(64) NOT NULL,
+	dispatch_sha256 VARCHAR(64) NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	request_json TEXT NOT NULL,
+	state VARCHAR NOT NULL,
+	unresolved BOOLEAN NOT NULL,
+	control_bytes BIGINT NOT NULL,
+	result_capacity_bytes BIGINT NOT NULL,
+	cleanup_capacity_bytes BIGINT NOT NULL,
+	observation_json TEXT,
+	result_json TEXT,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_cache_population_begins_generation UNIQUE (population_generation),
+	CONSTRAINT ck_cache_population_begins_state CHECK (state IN ('armed','uncertain','settled')),
+	CONSTRAINT ck_cache_population_begins_capacity CHECK (control_bytes > 0 AND result_capacity_bytes > 0 AND cleanup_capacity_bytes > 0),
+	CONSTRAINT ck_cache_population_begins_outcome CHECK (state = 'settled' AND unresolved IS false AND result_json IS NOT NULL OR state IN ('armed','uncertain') AND unresolved IS true AND result_json IS NULL),
+	CONSTRAINT ck_cache_population_begins_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_completion_call_id_hex CHECK (completion_call_id IS NULL OR length(completion_call_id) = 64 AND lower(completion_call_id) = completion_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(completion_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_begins_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
     """
 CREATE INDEX ix_cache_population_begins_capacity ON cache_population_begins (collection_id, id)
     """.strip(),
@@ -5449,36 +6557,9 @@ CREATE INDEX ix_upload_members_custody_history ON collection_upload_artifacts (c
     """
 CREATE INDEX ix_upload_members_custody_primary ON collection_upload_artifacts (collection_id, artifact_id) WHERE custody_schedule_stage >= 1
     """.strip(),
-)
-
-SQLITE_DDL += (
-    "CREATE INDEX ix_collection_processing_capability_scope_owner ON collection_processing_capabilities (artifact_scope_capability_id, id)",
-)
-
-POSTGRESQL_DDL += (
-    "CREATE INDEX ix_collection_processing_capability_scope_owner ON collection_processing_capabilities (artifact_scope_capability_id, id)",
-)
-
-SQLITE_DDL += (
     """
-CREATE TABLE collection_upload_provenance_capture_segments (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	directory_id VARCHAR NOT NULL,
-	ordinal VARCHAR(64) NOT NULL,
-	content BLOB NOT NULL,
-	sha256 VARCHAR(64) NOT NULL,
-	PRIMARY KEY (collection_id, journal_id, directory_id, ordinal),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_capture_segments_ordinal CHECK (length(ordinal) = 64 AND lower(ordinal) = ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_capture_segments_extent CHECK (length(content) > 0 AND length(content) <= 65536),
-	CONSTRAINT ck_upload_capture_segments_digest CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_collection_upload_provenance_capture_segments_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
+CREATE INDEX ix_collection_processing_capability_scope_owner ON collection_processing_capabilities (artifact_scope_capability_id, id)
     """.strip(),
-)
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE collection_upload_provenance_capture_segments (
 	collection_id BIGINT NOT NULL,
@@ -5495,50 +6576,6 @@ CREATE TABLE collection_upload_provenance_capture_segments (
 	CONSTRAINT ck_collection_upload_provenance_capture_segments_sha256_hex CHECK (length(sha256) = 64 AND lower(sha256) = sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
     """.strip(),
-)
-
-SQLITE_DDL += (
-    """
-CREATE TABLE collection_upload_provenance_epoch_scans (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	attempt_id VARCHAR NOT NULL,
-	directory_id VARCHAR NOT NULL,
-	algorithm VARCHAR NOT NULL,
-	version VARCHAR(64) NOT NULL,
-	next_frame VARCHAR(64) NOT NULL,
-	byte_offset BIGINT NOT NULL,
-	epoch VARCHAR(64) NOT NULL,
-	state VARCHAR NOT NULL,
-	topology_algorithm VARCHAR NOT NULL,
-	topology_next_frame VARCHAR(64) NOT NULL,
-	topology_state VARCHAR NOT NULL,
-	topology_cursor_json TEXT NOT NULL,
-	union_algorithm VARCHAR NOT NULL,
-	union_next_frame VARCHAR(64) NOT NULL,
-	union_state VARCHAR NOT NULL,
-	union_cursor_json TEXT NOT NULL,
-	rank_algorithm VARCHAR NOT NULL,
-	rank_state VARCHAR NOT NULL,
-	rank_cursor_json TEXT NOT NULL,
-	replay_binding_json TEXT,
-	PRIMARY KEY (collection_id, journal_id),
-	CONSTRAINT ck_upload_rank_state CHECK (rank_state IN ('ranking','complete')),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_epoch_version CHECK (length(version) = 64 AND lower(version) = version AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_frame CHECK (length(next_frame) = 64 AND lower(next_frame) = next_frame AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(next_frame, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_ordinal CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_offset CHECK (byte_offset >= 0),
-	CONSTRAINT ck_upload_union_frame CHECK (length(union_next_frame) = 64 AND lower(union_next_frame) = union_next_frame AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(union_next_frame, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_union_state CHECK (union_state IN ('building','complete','deferred')),
-	CONSTRAINT ck_upload_topology_frame CHECK (length(topology_next_frame) = 64 AND lower(topology_next_frame) = topology_next_frame AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(topology_next_frame, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_topology_state CHECK (topology_state IN ('scanning','complete','deferred')),
-	CONSTRAINT ck_upload_epoch_state CHECK (state IN ('scanning','complete','deferred'))
-)
-    """.strip(),
-)
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE collection_upload_provenance_epoch_scans (
 	collection_id BIGINT NOT NULL,
@@ -5577,42 +6614,6 @@ CREATE TABLE collection_upload_provenance_epoch_scans (
 	CONSTRAINT ck_upload_epoch_state CHECK (state IN ('scanning','complete','deferred'))
 )
     """.strip(),
-)
-
-
-SQLITE_DDL += (
-    """
-CREATE TABLE collection_upload_provenance_topology_facts (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	attempt_id VARCHAR NOT NULL,
-	frame_ordinal VARCHAR(64) NOT NULL,
-	array_kind VARCHAR NOT NULL,
-	item_ordinal VARCHAR(64) NOT NULL,
-	directory_id VARCHAR NOT NULL,
-	epoch VARCHAR(64) NOT NULL,
-	byte_offset BIGINT NOT NULL,
-	json_bytes BIGINT NOT NULL,
-	json_sha256 VARCHAR(64) NOT NULL,
-	assertion_id VARCHAR NOT NULL,
-	kind VARCHAR NOT NULL,
-	source_id VARCHAR,
-	target_id VARCHAR,
-	PRIMARY KEY (collection_id, journal_id, attempt_id, frame_ordinal, array_kind, item_ordinal),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_topology_fact_frame CHECK (length(frame_ordinal) = 64 AND lower(frame_ordinal) = frame_ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(frame_ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_topology_fact_item CHECK (length(item_ordinal) = 64 AND lower(item_ordinal) = item_ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(item_ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_topology_fact_epoch CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_topology_fact_extent CHECK (byte_offset >= 0 AND json_bytes > 0 AND json_bytes <= 8388608),
-	CONSTRAINT ck_upload_topology_fact_array CHECK (array_kind IN ('retracts','relations')),
-	CONSTRAINT ck_upload_topology_fact_binding CHECK (kind = 'retraction' AND array_kind = 'retracts' AND source_id IS NULL AND target_id IS NULL OR kind IN ('derivation','specialization') AND array_kind = 'relations' AND source_id IS NOT NULL AND target_id IS NOT NULL),
-	CONSTRAINT ck_sha256_7a53648bf3dd0cbd CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-)
-
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE collection_upload_provenance_topology_facts (
 	collection_id BIGINT NOT NULL,
@@ -5641,86 +6642,6 @@ CREATE TABLE collection_upload_provenance_topology_facts (
 	CONSTRAINT ck_sha256_7a53648bf3dd0cbd CHECK (length(json_sha256) = 64 AND lower(json_sha256) = json_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(json_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
     """.strip(),
-)
-
-
-SQLITE_DDL += (
-    """
-CREATE TABLE collection_upload_provenance_active_edges (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	attempt_id VARCHAR NOT NULL,
-	assertion_id VARCHAR NOT NULL,
-	frame_ordinal VARCHAR(64) NOT NULL,
-	item_ordinal VARCHAR(64) NOT NULL,
-	kind VARCHAR NOT NULL,
-	source_id VARCHAR NOT NULL,
-	target_id VARCHAR NOT NULL,
-	active BOOLEAN NOT NULL,
-	PRIMARY KEY (collection_id, journal_id, attempt_id, assertion_id),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_active_edge_frame CHECK (length(frame_ordinal) = 64 AND lower(frame_ordinal) = frame_ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(frame_ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_active_edge_item CHECK (length(item_ordinal) = 64 AND lower(item_ordinal) = item_ordinal AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(item_ordinal, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_active_edge_kind CHECK (kind IN ('derivation','specialization'))
-)
-    """.strip(),
-    """
-CREATE INDEX ix_upload_active_edge_seed ON collection_upload_provenance_active_edges (collection_id, journal_id, attempt_id, active, assertion_id)
-    """.strip(),
-    """
-CREATE TABLE collection_upload_provenance_epoch_graphs (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	attempt_id VARCHAR NOT NULL,
-	epoch VARCHAR(64) NOT NULL,
-	kind VARCHAR NOT NULL,
-	vertex_count VARCHAR(64) NOT NULL,
-	arc_count VARCHAR(64) NOT NULL,
-	state VARCHAR NOT NULL,
-	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_epoch_graph_ordinal CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_graph_vertices CHECK (length(vertex_count) = 64 AND lower(vertex_count) = vertex_count AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(vertex_count, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_graph_arcs CHECK (length(arc_count) = 64 AND lower(arc_count) = arc_count AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(arc_count, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_graph_kind CHECK (kind IN ('derivation','specialization')),
-	CONSTRAINT ck_upload_epoch_graph_state CHECK (state IN ('building','complete'))
-)
-    """.strip(),
-    """
-CREATE TABLE collection_upload_provenance_epoch_arcs (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	attempt_id VARCHAR NOT NULL,
-	epoch VARCHAR(64) NOT NULL,
-	kind VARCHAR NOT NULL,
-	source_id VARCHAR NOT NULL,
-	target_id VARCHAR NOT NULL,
-	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind, source_id, target_id),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_epoch_arc_ordinal CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_arc_kind CHECK (kind IN ('derivation','specialization'))
-)
-    """.strip(),
-    """
-CREATE TABLE collection_upload_provenance_epoch_vertices (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	attempt_id VARCHAR NOT NULL,
-	epoch VARCHAR(64) NOT NULL,
-	kind VARCHAR NOT NULL,
-	vertex_id VARCHAR NOT NULL,
-	indegree VARCHAR(64) NOT NULL,
-	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind, vertex_id),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_epoch_vertex_ordinal CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_vertex_degree CHECK (length(indegree) = 64 AND lower(indegree) = indegree AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(indegree, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_epoch_vertex_kind CHECK (kind IN ('derivation','specialization'))
-)
-    """.strip(),
-)
-
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE collection_upload_provenance_active_edges (
 	collection_id BIGINT NOT NULL,
@@ -5793,57 +6714,6 @@ CREATE TABLE collection_upload_provenance_epoch_vertices (
 	CONSTRAINT ck_upload_epoch_vertex_kind CHECK (kind IN ('derivation','specialization'))
 )
     """.strip(),
-)
-
-SQLITE_DDL += (
-    """
-CREATE TABLE collection_upload_provenance_epoch_rank_graphs (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	attempt_id VARCHAR NOT NULL,
-	epoch VARCHAR(64) NOT NULL,
-	kind VARCHAR NOT NULL,
-	vertex_count VARCHAR(64) NOT NULL,
-	arc_count VARCHAR(64) NOT NULL,
-	settled_vertices VARCHAR(64) NOT NULL,
-	visited_arcs VARCHAR(64) NOT NULL,
-	state VARCHAR NOT NULL,
-	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_rank_graph_epoch CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_rank_graph_vertices CHECK (length(vertex_count) = 64 AND lower(vertex_count) = vertex_count AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(vertex_count, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_rank_graph_arcs CHECK (length(arc_count) = 64 AND lower(arc_count) = arc_count AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(arc_count, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_rank_graph_settled CHECK (length(settled_vertices) = 64 AND lower(settled_vertices) = settled_vertices AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(settled_vertices, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_rank_graph_visited CHECK (length(visited_arcs) = 64 AND lower(visited_arcs) = visited_arcs AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(visited_arcs, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_rank_graph_kind CHECK (kind IN ('derivation','specialization')),
-	CONSTRAINT ck_upload_rank_graph_state CHECK (state IN ('acyclic','cyclic'))
-)
-    """.strip(),
-    """
-CREATE TABLE collection_upload_provenance_epoch_rank_vertices (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	attempt_id VARCHAR NOT NULL,
-	epoch VARCHAR(64) NOT NULL,
-	kind VARCHAR NOT NULL,
-	vertex_id VARCHAR NOT NULL,
-	remaining_degree VARCHAR(64) NOT NULL,
-	rank VARCHAR(64),
-	ready BOOLEAN NOT NULL,
-	PRIMARY KEY (collection_id, journal_id, attempt_id, epoch, kind, vertex_id),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_rank_vertex_epoch CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_rank_vertex_degree CHECK (length(remaining_degree) = 64 AND lower(remaining_degree) = remaining_degree AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(remaining_degree, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_rank_vertex_rank CHECK (rank IS NULL OR length(rank) = 64 AND lower(rank) = rank AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(rank, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_rank_vertex_kind CHECK (kind IN ('derivation','specialization'))
-)
-    """.strip(),
-    """
-CREATE INDEX ix_upload_epoch_rank_ready ON collection_upload_provenance_epoch_rank_vertices (collection_id, journal_id, attempt_id, epoch, kind, ready, vertex_id)
-    """.strip(),
-)
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE collection_upload_provenance_epoch_rank_graphs (
 	collection_id BIGINT NOT NULL,
@@ -5889,29 +6759,6 @@ CREATE TABLE collection_upload_provenance_epoch_rank_vertices (
     """
 CREATE INDEX ix_upload_epoch_rank_ready ON collection_upload_provenance_epoch_rank_vertices (collection_id, journal_id, attempt_id, epoch, kind, ready, vertex_id)
     """.strip(),
-)
-
-
-SQLITE_DDL += (
-    """
-CREATE TABLE collection_upload_provenance_retired_preparations (
-	collection_id INTEGER NOT NULL,
-	journal_id VARCHAR NOT NULL,
-	retired_attempt_id VARCHAR NOT NULL,
-	directory_id VARCHAR NOT NULL,
-	algorithm VARCHAR NOT NULL,
-	version VARCHAR(64) NOT NULL,
-	phase INTEGER NOT NULL,
-	PRIMARY KEY (collection_id, journal_id, retired_attempt_id),
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE CASCADE,
-	CONSTRAINT ck_upload_retired_preparation_version CHECK (length(version) = 64 AND lower(version) = version AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_upload_retired_preparation_phase CHECK (phase >= 0 AND phase < 7)
-)
-    """.strip(),
-)
-
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE collection_upload_provenance_retired_preparations (
 	collection_id BIGINT NOT NULL,
@@ -5927,46 +6774,6 @@ CREATE TABLE collection_upload_provenance_retired_preparations (
 	CONSTRAINT ck_upload_retired_preparation_phase CHECK (phase >= 0 AND phase < 7)
 )
     """.strip(),
-)
-
-SQLITE_DDL += (
-    """
-CREATE TABLE journal_validation_jobs (
-	workspace_id VARCHAR(32) NOT NULL, 
-	collection_id INTEGER, 
-	journal_id VARCHAR(45), 
-	attempt_id VARCHAR NOT NULL, 
-	source_binding_json TEXT NOT NULL, 
-	certificate_binding_json TEXT NOT NULL, 
-	worker_epoch BIGINT NOT NULL, 
-	version VARCHAR(64) NOT NULL, 
-	state VARCHAR NOT NULL, 
-	progress_json TEXT, 
-	outcome_json TEXT, 
-	failure TEXT, 
-	PRIMARY KEY (workspace_id), 
-	FOREIGN KEY(collection_id, journal_id) REFERENCES collection_upload_provenance_journals (collection_id, journal_id) ON DELETE SET NULL, 
-	CONSTRAINT ck_journal_validation_source_link CHECK ((collection_id IS NULL) = (journal_id IS NULL)), 
-	CONSTRAINT ck_journal_validation_retired_source CHECK (state NOT IN ('retiring','directory') OR collection_id IS NULL), 
-	CONSTRAINT ck_journal_validation_worker_epoch CHECK (worker_epoch >= 0), 
-	CONSTRAINT ck_journal_validation_state CHECK (state IN ('opening','active','complete','failed','lost','retiring','directory')), 
-	CONSTRAINT ck_journal_validation_workspace CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id, '0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0), 
-	CONSTRAINT ck_journal_validation_outcome CHECK (state NOT IN ('complete','failed') OR outcome_json IS NOT NULL), 
-	CONSTRAINT ck_journal_validation_jobs_version_hex CHECK (length(version) = 64 AND lower(version) = version AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_journal_validation_orphan_workspace ON journal_validation_jobs (workspace_id) WHERE collection_id IS NULL AND state NOT IN ('retiring','directory')
-    """.strip(),
-    """
-CREATE INDEX ix_journal_validation_state_workspace ON journal_validation_jobs (state, workspace_id)
-    """.strip(),
-    """
-CREATE UNIQUE INDEX uq_journal_validation_source ON journal_validation_jobs (collection_id, journal_id) WHERE collection_id IS NOT NULL
-    """.strip(),
-)
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE journal_validation_jobs (
 	workspace_id VARCHAR(32) NOT NULL, 
@@ -6001,9 +6808,6 @@ CREATE INDEX ix_journal_validation_state_workspace ON journal_validation_jobs (s
     """
 CREATE UNIQUE INDEX uq_journal_validation_source ON journal_validation_jobs (collection_id, journal_id) WHERE collection_id IS NOT NULL
     """.strip(),
-)
-
-SQLITE_DDL += (
     """
 CREATE TABLE discovery_validation_jobs (
 	workspace_id VARCHAR(32) NOT NULL,
@@ -6081,169 +6885,6 @@ CREATE INDEX ix_discovery_validation_state_workspace ON discovery_validation_job
     """
 CREATE UNIQUE INDEX uq_discovery_validation_build ON discovery_validation_jobs (build_id) WHERE build_id IS NOT NULL
     """.strip(),
-)
-
-POSTGRESQL_DDL += (
-    """
-CREATE TABLE discovery_validation_jobs (
-	workspace_id VARCHAR(32) NOT NULL,
-	build_id VARCHAR(36),
-	original_build_id VARCHAR(36) NOT NULL,
-	attempt_id VARCHAR(32) NOT NULL,
-	admission_sha256 VARCHAR(64) NOT NULL,
-	archive_generation VARCHAR(64) NOT NULL,
-	archive_root_sha256 VARCHAR(64) NOT NULL,
-	provenance_identity VARCHAR(64) NOT NULL,
-	artifact_set_identity VARCHAR(64) NOT NULL,
-	journal_count TEXT NOT NULL,
-	build_epoch BIGINT NOT NULL,
-	policy_sha256 VARCHAR(64) NOT NULL,
-	catalog_sha256 VARCHAR(64) NOT NULL,
-	worker_epoch BIGINT NOT NULL,
-	version VARCHAR(64) NOT NULL,
-	state VARCHAR NOT NULL,
-	source_manifest_sha256 VARCHAR(64),
-	source_count TEXT,
-	selection_manifest_sha256 VARCHAR(64),
-	selection_count TEXT,
-	failure TEXT,
-	reclamation_phase VARCHAR,
-	storage_state VARCHAR NOT NULL,
-	reclamation_journal_id TEXT,
-	reclamation_directory_id VARCHAR(32),
-	PRIMARY KEY (workspace_id),
-	FOREIGN KEY(build_id) REFERENCES collection_provenance_index_generations (build_id) ON DELETE SET NULL,
-	CONSTRAINT ck_discovery_validation_original_build CHECK (build_id IS NULL OR build_id = original_build_id),
-	CONSTRAINT ck_discovery_validation_build_epoch CHECK (build_epoch >= 1),
-	CONSTRAINT ck_discovery_validation_worker_epoch CHECK (worker_epoch >= 0),
-	CONSTRAINT ck_discovery_validation_state CHECK (state IN ('preparing','seeding','ready','active','lost','retiring','directory')),
-	CONSTRAINT ck_discovery_validation_retired CHECK (state NOT IN ('retiring','directory') OR build_id IS NULL),
-	CONSTRAINT ck_discovery_validation_reclamation_live_phase CHECK (state IN ('retiring','directory') OR reclamation_phase IS NULL),
-	CONSTRAINT ck_discovery_validation_reclamation_retired_phase CHECK (state NOT IN ('retiring','directory') OR reclamation_phase IS NOT NULL),
-	CONSTRAINT ck_discovery_validation_reclamation_phase CHECK (reclamation_phase IS NULL OR reclamation_phase IN ('children','child_directory','corpus','journals_root','metadata','directory')),
-	CONSTRAINT ck_discovery_validation_reclamation_directory CHECK (state != 'directory' OR reclamation_phase = 'directory'),
-	CONSTRAINT ck_discovery_validation_reclamation_files CHECK (state != 'retiring' OR reclamation_phase != 'directory'),
-	CONSTRAINT ck_discovery_validation_reclamation_confirmed CHECK (reclamation_phase IS NULL OR storage_state = 'confirmed' OR reclamation_phase IN ('metadata','directory')),
-	CONSTRAINT ck_discovery_validation_reclamation_live_journal CHECK (state IN ('retiring','directory') OR reclamation_journal_id IS NULL),
-	CONSTRAINT ck_discovery_validation_reclamation_live_child CHECK (state IN ('retiring','directory') OR reclamation_directory_id IS NULL),
-	CONSTRAINT ck_discovery_validation_reclamation_child_journal CHECK (reclamation_phase IS NULL OR reclamation_phase != 'child_directory' OR reclamation_journal_id IS NOT NULL),
-	CONSTRAINT ck_discovery_validation_reclamation_child_identity CHECK (reclamation_phase IS NULL OR reclamation_phase != 'child_directory' OR reclamation_directory_id IS NOT NULL),
-	CONSTRAINT ck_discovery_validation_reclamation_child_nonempty CHECK (reclamation_phase IS NULL OR reclamation_phase != 'child_directory' OR length(reclamation_journal_id) > 0),
-	CONSTRAINT ck_discovery_validation_reclamation_unselected_journal CHECK (reclamation_phase = 'child_directory' OR reclamation_journal_id IS NULL),
-	CONSTRAINT ck_discovery_validation_reclamation_unselected_child CHECK (reclamation_phase = 'child_directory' OR reclamation_directory_id IS NULL),
-	CONSTRAINT ck_discovery_validation_storage CHECK (storage_state IN ('unconfirmed','confirmed')),
-	CONSTRAINT ck_discovery_validation_storage_preparing CHECK (state != 'preparing' OR storage_state = 'unconfirmed'),
-	CONSTRAINT ck_discovery_validation_storage_confirmed CHECK (state NOT IN ('seeding','ready','active') OR storage_state = 'confirmed'),
-	CONSTRAINT ck_discovery_validation_pinned_inputs CHECK (source_manifest_sha256 IS NULL AND source_count IS NULL AND selection_manifest_sha256 IS NULL AND selection_count IS NULL OR source_manifest_sha256 IS NOT NULL AND source_count IS NOT NULL AND selection_manifest_sha256 IS NOT NULL AND selection_count IS NOT NULL),
-	CONSTRAINT ck_discovery_validation_ready_inputs CHECK (state NOT IN ('ready','active') OR source_manifest_sha256 IS NOT NULL),
-	CONSTRAINT ck_discovery_validation_lost_reason CHECK (state != 'lost' OR failure IS NOT NULL),
-	CONSTRAINT ck_discovery_validation_workspace_id CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
-	CONSTRAINT ck_discovery_validation_attempt_id CHECK (length(attempt_id) = 32 AND lower(attempt_id) = attempt_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(attempt_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
-	CONSTRAINT ck_discovery_validation_reclamation_directory_id CHECK (length(reclamation_directory_id) = 32 AND lower(reclamation_directory_id) = reclamation_directory_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(reclamation_directory_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
-	CONSTRAINT ck_discovery_validation_jobs_admission_sha256_hex CHECK (length(admission_sha256) = 64 AND lower(admission_sha256) = admission_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(admission_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_archive_generation_hex CHECK (length(archive_generation) = 64 AND lower(archive_generation) = archive_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_archive_root_sha256_hex CHECK (length(archive_root_sha256) = 64 AND lower(archive_root_sha256) = archive_root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(archive_root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_provenance_identity_hex CHECK (length(provenance_identity) = 64 AND lower(provenance_identity) = provenance_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(provenance_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_artifact_set_identity_hex CHECK (length(artifact_set_identity) = 64 AND lower(artifact_set_identity) = artifact_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(artifact_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_policy_sha256_hex CHECK (length(policy_sha256) = 64 AND lower(policy_sha256) = policy_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(policy_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_catalog_sha256_hex CHECK (length(catalog_sha256) = 64 AND lower(catalog_sha256) = catalog_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(catalog_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_version_hex CHECK (length(version) = 64 AND lower(version) = version AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_source_manifest_sha256_hex CHECK (source_manifest_sha256 IS NULL OR length(source_manifest_sha256) = 64 AND lower(source_manifest_sha256) = source_manifest_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_manifest_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_discovery_validation_jobs_selection_manifest_sha256_hex CHECK (selection_manifest_sha256 IS NULL OR length(selection_manifest_sha256) = 64 AND lower(selection_manifest_sha256) = selection_manifest_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(selection_manifest_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_discovery_validation_orphan_workspace ON discovery_validation_jobs (workspace_id) WHERE build_id IS NULL AND state NOT IN ('retiring','directory')
-    """.strip(),
-    """
-CREATE INDEX ix_discovery_validation_state_workspace ON discovery_validation_jobs (state, workspace_id)
-    """.strip(),
-    """
-CREATE UNIQUE INDEX uq_discovery_validation_build ON discovery_validation_jobs (build_id) WHERE build_id IS NOT NULL
-    """.strip(),
-)
-
-
-SQLITE_DDL += (
-    """
-CREATE TABLE collection_registrations (
-	id VARCHAR(64) NOT NULL,
-	collection_id INTEGER NOT NULL,
-	principal_id VARCHAR NOT NULL,
-	construction_json TEXT NOT NULL,
-	request_sha256 VARCHAR(64) NOT NULL,
-	request_json TEXT NOT NULL,
-	new_members_json TEXT NOT NULL,
-	base_checkpoint_json TEXT NOT NULL,
-	base_revision TEXT NOT NULL,
-	stage_frontier_json TEXT NOT NULL,
-	verify_frontier_json TEXT NOT NULL,
-	stage_chain VARCHAR(64) NOT NULL,
-	verify_chain VARCHAR(64) NOT NULL,
-	stage_totals_json TEXT NOT NULL,
-	verify_totals_json TEXT NOT NULL,
-	coverage_audit_after_artifact_id VARCHAR(64),
-	coverage_audit_after_object_id VARCHAR,
-	coverage_audited_rows TEXT NOT NULL,
-	phase VARCHAR NOT NULL,
-	execution_epoch VARCHAR(64) NOT NULL,
-	authorized_tag_set_identity VARCHAR(64) NOT NULL,
-	key_id VARCHAR,
-	key_app VARCHAR,
-	key_generation VARCHAR(64),
-	claim_id VARCHAR,
-	acknowledgement_json TEXT,
-	failure_json TEXT,
-	disposition_json TEXT,
-	cleanup_phase VARCHAR,
-	due_at VARCHAR,
-	created_at VARCHAR NOT NULL,
-	updated_at VARCHAR NOT NULL,
-	PRIMARY KEY (id),
-	CONSTRAINT ck_collection_registrations_phase CHECK (phase IN ('staging','verifying','auditing','ready','published','paused','cleaning','disposed','failed')),
-	CONSTRAINT ck_collection_registrations_key CHECK (key_id IS NULL AND key_app IS NULL AND key_generation IS NULL OR key_id IS NOT NULL AND key_app IS NOT NULL AND key_generation IS NOT NULL),
-	CONSTRAINT ck_collection_registrations_ack CHECK (phase <> 'published' OR acknowledgement_json IS NOT NULL),
-	CONSTRAINT ck_collection_registrations_published CHECK (acknowledgement_json IS NULL OR phase = 'published'),
-	CONSTRAINT ck_collection_registrations_cleanup CHECK (cleanup_phase IS NULL OR cleanup_phase IN ('coverage','plans','members','summaries','finish','done')),
-	CONSTRAINT ck_collection_registrations_disposition CHECK (phase NOT IN ('cleaning','disposed') OR disposition_json IS NOT NULL),
-	CONSTRAINT ck_collection_registrations_cleanup_required CHECK (phase NOT IN ('cleaning','disposed') OR cleanup_phase IS NOT NULL),
-	CONSTRAINT ck_collection_registrations_disposed CHECK (phase <> 'disposed' OR cleanup_phase = 'done'),
-	CONSTRAINT ck_collection_registrations_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_registrations_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_registrations_stage_chain_hex CHECK (length(stage_chain) = 64 AND lower(stage_chain) = stage_chain AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(stage_chain, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_registrations_verify_chain_hex CHECK (length(verify_chain) = 64 AND lower(verify_chain) = verify_chain AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(verify_chain, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_sha256_57c49f0cfe6bea1d CHECK (coverage_audit_after_artifact_id IS NULL OR length(coverage_audit_after_artifact_id) = 64 AND lower(coverage_audit_after_artifact_id) = coverage_audit_after_artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(coverage_audit_after_artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_registrations_execution_epoch_hex CHECK (length(execution_epoch) = 64 AND lower(execution_epoch) = execution_epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(execution_epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_registrations_authorized_tag_set_identity_hex CHECK (length(authorized_tag_set_identity) = 64 AND lower(authorized_tag_set_identity) = authorized_tag_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(authorized_tag_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_collection_registrations_key_generation_hex CHECK (key_generation IS NULL OR length(key_generation) = 64 AND lower(key_generation) = key_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(key_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE INDEX ix_collection_registrations_collection ON collection_registrations (collection_id, id)
-    """.strip(),
-    """
-CREATE INDEX ix_collection_registrations_due ON collection_registrations (phase, due_at, collection_id, id)
-    """.strip(),
-    """
-CREATE INDEX ix_collection_registrations_request ON collection_registrations (collection_id, request_sha256)
-    """.strip(),
-    """
-CREATE TABLE collection_registration_volumes (
-	registration_id VARCHAR(64) NOT NULL,
-	sequence VARCHAR(64) NOT NULL,
-	object_id VARCHAR NOT NULL,
-	kind VARCHAR NOT NULL,
-	PRIMARY KEY (registration_id, sequence),
-	FOREIGN KEY(registration_id) REFERENCES collection_registrations (id),
-	CONSTRAINT ck_collection_registration_volumes_sequence CHECK (length(sequence) = 64 AND lower(sequence) = sequence AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(sequence, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0),
-	CONSTRAINT ck_collection_registration_volumes_kind CHECK (kind IN ('pack','segment')),
-	CONSTRAINT ck_collection_registration_volumes_registration_id_hex CHECK (length(registration_id) = 64 AND lower(registration_id) = registration_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(registration_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-)
-
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE collection_registrations (
 	id VARCHAR(64) NOT NULL,
@@ -6319,43 +6960,6 @@ CREATE TABLE collection_registration_volumes (
 	CONSTRAINT ck_collection_registration_volumes_registration_id_hex CHECK (length(registration_id) = 64 AND lower(registration_id) = registration_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(registration_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
     """.strip(),
-)
-
-SQLITE_DDL += (
-    """
-CREATE TABLE archive_write_controls (
-	collection_id INTEGER NOT NULL,
-	construction_json TEXT NOT NULL,
-	epoch VARCHAR(64) NOT NULL,
-	gate VARCHAR NOT NULL,
-	next_call TEXT NOT NULL,
-	custody_revision TEXT DEFAULT '0' NOT NULL,
-	terminal_id VARCHAR(64),
-	custody_primary_count BIGINT DEFAULT 0 NOT NULL,
-	custody_history_count BIGINT DEFAULT 0 NOT NULL,
-	custody_due_count BIGINT DEFAULT 0 NOT NULL,
-	custody_requires_history BOOLEAN DEFAULT false NOT NULL,
-	custody_after_artifact_id VARCHAR(64),
-	PRIMARY KEY (collection_id),
-	CONSTRAINT ck_archive_write_controls_gate CHECK (gate IN ('open','closed')),
-	CONSTRAINT ck_archive_write_controls_custody_schedule CHECK (custody_primary_count >= 0 AND custody_history_count >= 0 AND custody_history_count <= custody_primary_count AND custody_due_count >= 0 AND custody_due_count <= custody_primary_count),
-	CONSTRAINT ck_archive_write_controls_terminal CHECK (terminal_id IS NULL OR gate = 'closed'),
-	CONSTRAINT ck_archive_write_controls_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_archive_write_controls_terminal_id_hex CHECK (terminal_id IS NULL OR length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_archive_write_controls_custody_after_artifact_id_hex CHECK (custody_after_artifact_id IS NULL OR length(custody_after_artifact_id) = 64 AND lower(custody_after_artifact_id) = custody_after_artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(custody_after_artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """,
-    "CREATE TABLE archive_write_preparations (\n\tcollection_id INTEGER NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tidentity_json TEXT NOT NULL,\n\tpreparation_json TEXT NOT NULL,\n\tPRIMARY KEY (collection_id, object_id),\n\tFOREIGN KEY(collection_id) REFERENCES archive_write_controls (collection_id)\n)",
-    "CREATE TABLE archive_write_effects (\n\tid VARCHAR(64) NOT NULL,\n\tcollection_id INTEGER NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tsequence TEXT NOT NULL,\n\tepoch VARCHAR(64) NOT NULL,\n\texecutor_id VARCHAR(64) NOT NULL,\n\tdispatch_sha256 VARCHAR(64) NOT NULL,\n\trequest_sha256 VARCHAR(64) NOT NULL,\n\trequest_json TEXT NOT NULL,\n\tresource VARCHAR NOT NULL,\n\tkind VARCHAR NOT NULL,\n\tstate VARCHAR NOT NULL,\n\tunresolved BOOLEAN NOT NULL,\n\tcontrol_bytes BIGINT NOT NULL,\n\tresult_capacity_bytes BIGINT NOT NULL,\n\tobservation_json TEXT,\n\tresult_json TEXT,\n\tPRIMARY KEY (id),\n\tFOREIGN KEY(collection_id, object_id) REFERENCES archive_write_preparations (collection_id, object_id),\n\tCONSTRAINT ck_archive_write_effects_kind CHECK (kind IN ('begin','part','complete','lookup','put')),\n\tCONSTRAINT ck_archive_write_effects_state CHECK (state IN ('armed','uncertain','settled')),\n\tCONSTRAINT ck_archive_write_effects_bytes CHECK (control_bytes > 0 AND result_capacity_bytes > 0),\n\tCONSTRAINT ck_archive_write_effects_result CHECK (state <> 'settled' OR result_json IS NOT NULL),\n\tCONSTRAINT ck_archive_write_effects_unsettled CHECK (state = 'settled' OR result_json IS NULL),\n\tCONSTRAINT ck_archive_write_effects_unresolved CHECK (state = 'settled' AND unresolved IS false OR state IN ('armed','uncertain') AND unresolved IS true),\n\tCONSTRAINT ck_archive_write_effects_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_write_effects_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_write_effects_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_write_effects_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_write_effects_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-    "CREATE INDEX ix_archive_write_effects_capacity ON archive_write_effects (collection_id, id)",
-    "CREATE INDEX ix_archive_write_effects_pending ON archive_write_effects (collection_id, unresolved, id)",
-    "CREATE INDEX ix_archive_write_effects_volume ON archive_write_effects (collection_id, object_id, unresolved, resource)",
-    "CREATE TABLE archive_upload_terminals (\n\tid VARCHAR(64) NOT NULL,\n\tcollection_id INTEGER NOT NULL,\n\trequest_json TEXT NOT NULL,\n\tprincipal_id VARCHAR NOT NULL,\n\tkey_id VARCHAR,\n\tkind VARCHAR NOT NULL,\n\tphase VARCHAR NOT NULL,\n\tfrontier TEXT NOT NULL,\n\toriginal_epoch VARCHAR(64) NOT NULL,\n\tcustody_revision TEXT DEFAULT '0' NOT NULL,\n\tdrain_next_attempt_at VARCHAR DEFAULT '1970-01-01T00:00:00.000000000Z' NOT NULL,\n\texecution_next_attempt_at VARCHAR DEFAULT '1970-01-01T00:00:00.000000000Z',\n\tcontrol_capacity_bytes BIGINT NOT NULL,\n\tresult_preparation_json TEXT,\n\toriginal_result_json TEXT,\n\tresult_json TEXT,\n\tCONSTRAINT ck_archive_upload_terminals_execution_due CHECK (execution_next_attempt_at IS NOT NULL OR phase IN ('refused-sealed','needs-reconfirmation','done')),\n\tPRIMARY KEY (id),\n\tFOREIGN KEY(collection_id) REFERENCES archive_write_controls (collection_id),\n\tCONSTRAINT ck_archive_upload_terminals_control_capacity CHECK (control_capacity_bytes > 0),\n\tCONSTRAINT ck_archive_upload_terminals_kind CHECK (kind IN ('cancel','discard')),\n\tCONSTRAINT ck_archive_upload_terminals_phase CHECK (phase IN ('draining','refused-sealed','needs-reconfirmation','cleanup-ready','cleaning','done')),\n\tCONSTRAINT ck_archive_upload_terminals_result CHECK (phase <> 'done' OR result_json IS NOT NULL AND original_result_json IS NULL),\n\tCONSTRAINT ck_archive_upload_terminals_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_upload_terminals_original_epoch_hex CHECK (length(original_epoch) = 64 AND lower(original_epoch) = original_epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(original_epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-    "CREATE INDEX ix_archive_upload_terminals_collection ON archive_upload_terminals (collection_id, id)",
-    "CREATE INDEX ix_archive_write_controls_custody_due ON archive_write_controls (collection_id) WHERE gate = 'open' AND custody_due_count > 0",
-)
-
-POSTGRESQL_DDL += (
     """
 CREATE TABLE archive_write_controls (
 	collection_id BIGINT NOT NULL,
@@ -6378,356 +6982,353 @@ CREATE TABLE archive_write_controls (
 	CONSTRAINT ck_archive_write_controls_terminal_id_hex CHECK (terminal_id IS NULL OR length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
 	CONSTRAINT ck_archive_write_controls_custody_after_artifact_id_hex CHECK (custody_after_artifact_id IS NULL OR length(custody_after_artifact_id) = 64 AND lower(custody_after_artifact_id) = custody_after_artifact_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(custody_after_artifact_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
-    """,
-    "CREATE TABLE archive_write_preparations (\n\tcollection_id BIGINT NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tidentity_json TEXT NOT NULL,\n\tpreparation_json TEXT NOT NULL,\n\tPRIMARY KEY (collection_id, object_id),\n\tFOREIGN KEY(collection_id) REFERENCES archive_write_controls (collection_id)\n)",
-    "CREATE TABLE archive_write_effects (\n\tid VARCHAR(64) NOT NULL,\n\tcollection_id BIGINT NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tsequence TEXT NOT NULL,\n\tepoch VARCHAR(64) NOT NULL,\n\texecutor_id VARCHAR(64) NOT NULL,\n\tdispatch_sha256 VARCHAR(64) NOT NULL,\n\trequest_sha256 VARCHAR(64) NOT NULL,\n\trequest_json TEXT NOT NULL,\n\tresource VARCHAR NOT NULL,\n\tkind VARCHAR NOT NULL,\n\tstate VARCHAR NOT NULL,\n\tunresolved BOOLEAN NOT NULL,\n\tcontrol_bytes BIGINT NOT NULL,\n\tresult_capacity_bytes BIGINT NOT NULL,\n\tobservation_json TEXT,\n\tresult_json TEXT,\n\tPRIMARY KEY (id),\n\tFOREIGN KEY(collection_id, object_id) REFERENCES archive_write_preparations (collection_id, object_id),\n\tCONSTRAINT ck_archive_write_effects_kind CHECK (kind IN ('begin','part','complete','lookup','put')),\n\tCONSTRAINT ck_archive_write_effects_state CHECK (state IN ('armed','uncertain','settled')),\n\tCONSTRAINT ck_archive_write_effects_bytes CHECK (control_bytes > 0 AND result_capacity_bytes > 0),\n\tCONSTRAINT ck_archive_write_effects_result CHECK (state <> 'settled' OR result_json IS NOT NULL),\n\tCONSTRAINT ck_archive_write_effects_unsettled CHECK (state = 'settled' OR result_json IS NULL),\n\tCONSTRAINT ck_archive_write_effects_unresolved CHECK (state = 'settled' AND unresolved IS false OR state IN ('armed','uncertain') AND unresolved IS true),\n\tCONSTRAINT ck_archive_write_effects_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_write_effects_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_write_effects_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_write_effects_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_write_effects_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-    "CREATE INDEX ix_archive_write_effects_capacity ON archive_write_effects (collection_id, id)",
-    "CREATE INDEX ix_archive_write_effects_pending ON archive_write_effects (collection_id, unresolved, id)",
-    "CREATE INDEX ix_archive_write_effects_volume ON archive_write_effects (collection_id, object_id, unresolved, resource)",
-    "CREATE TABLE archive_upload_terminals (\n\tid VARCHAR(64) NOT NULL,\n\tcollection_id BIGINT NOT NULL,\n\trequest_json TEXT NOT NULL,\n\tprincipal_id VARCHAR NOT NULL,\n\tkey_id VARCHAR,\n\tkind VARCHAR NOT NULL,\n\tphase VARCHAR NOT NULL,\n\tfrontier TEXT NOT NULL,\n\toriginal_epoch VARCHAR(64) NOT NULL,\n\tcustody_revision TEXT DEFAULT '0' NOT NULL,\n\tdrain_next_attempt_at VARCHAR DEFAULT '1970-01-01T00:00:00.000000000Z' NOT NULL,\n\texecution_next_attempt_at VARCHAR DEFAULT '1970-01-01T00:00:00.000000000Z',\n\tcontrol_capacity_bytes BIGINT NOT NULL,\n\tresult_preparation_json TEXT,\n\toriginal_result_json TEXT,\n\tresult_json TEXT,\n\tCONSTRAINT ck_archive_upload_terminals_execution_due CHECK (execution_next_attempt_at IS NOT NULL OR phase IN ('refused-sealed','needs-reconfirmation','done')),\n\tPRIMARY KEY (id),\n\tFOREIGN KEY(collection_id) REFERENCES archive_write_controls (collection_id),\n\tCONSTRAINT ck_archive_upload_terminals_control_capacity CHECK (control_capacity_bytes > 0),\n\tCONSTRAINT ck_archive_upload_terminals_kind CHECK (kind IN ('cancel','discard')),\n\tCONSTRAINT ck_archive_upload_terminals_phase CHECK (phase IN ('draining','refused-sealed','needs-reconfirmation','cleanup-ready','cleaning','done')),\n\tCONSTRAINT ck_archive_upload_terminals_result CHECK (phase <> 'done' OR result_json IS NOT NULL AND original_result_json IS NULL),\n\tCONSTRAINT ck_archive_upload_terminals_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_upload_terminals_original_epoch_hex CHECK (length(original_epoch) = 64 AND lower(original_epoch) = original_epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(original_epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-    "CREATE INDEX ix_archive_upload_terminals_collection ON archive_upload_terminals (collection_id, id)",
-    "CREATE INDEX ix_archive_write_controls_custody_due ON archive_write_controls (collection_id) WHERE ((gate) = 'open') AND (custody_due_count > 0)",
-)
-
-SQLITE_DDL += (
-    "CREATE TABLE collection_archive_object_upload_units (\n\tcollection_id INTEGER NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tunit INTEGER NOT NULL,\n\tPRIMARY KEY (collection_id, object_id, unit),\n\tFOREIGN KEY(collection_id, object_id) REFERENCES collection_archive_object_uploads (collection_id, object_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_archive_object_upload_units_unit CHECK (unit >= 0)\n)",
-)
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE collection_archive_object_upload_units (\n\tcollection_id BIGINT NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tunit INTEGER NOT NULL,\n\tPRIMARY KEY (collection_id, object_id, unit),\n\tFOREIGN KEY(collection_id, object_id) REFERENCES collection_archive_object_uploads (collection_id, object_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_archive_object_upload_units_unit CHECK (unit >= 0)\n)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE TABLE cache_population_write_effects (\n\tid VARCHAR(64) NOT NULL,\n\tcollection_id INTEGER NOT NULL,\n\tsource_store VARCHAR NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tpopulation_generation VARCHAR(64) NOT NULL,\n\tcache_store VARCHAR NOT NULL,\n\tcache_incarnation_id VARCHAR(36) NOT NULL,\n\tbegin_call_id VARCHAR(64) NOT NULL,\n\tkind VARCHAR NOT NULL,\n\tresource VARCHAR NOT NULL,\n\texecutor_id VARCHAR(64) NOT NULL,\n\tdispatch_sha256 VARCHAR(64) NOT NULL,\n\trequest_sha256 VARCHAR(64) NOT NULL,\n\trequest_json TEXT NOT NULL,\n\tstate VARCHAR NOT NULL,\n\tunresolved BOOLEAN NOT NULL,\n\tcontrol_bytes BIGINT NOT NULL,\n\tresult_capacity_bytes BIGINT NOT NULL,\n\tcleanup_capacity_bytes BIGINT NOT NULL,\n\tobservation_json TEXT,\n\tresult_json TEXT,\n\tPRIMARY KEY (id),\n\tCONSTRAINT ck_cache_write_effects_kind CHECK (kind IN ('part','complete')),\n\tCONSTRAINT ck_cache_write_effects_state CHECK (state IN ('armed','uncertain','settled')),\n\tCONSTRAINT ck_cache_write_effects_capacity CHECK (control_bytes > 0 AND result_capacity_bytes > 0 AND cleanup_capacity_bytes > 0),\n\tCONSTRAINT ck_cache_write_effects_outcome CHECK (state = 'settled' AND unresolved IS false AND result_json IS NOT NULL OR state IN ('armed','uncertain') AND unresolved IS true AND result_json IS NULL),\n\tCONSTRAINT ck_cache_population_write_effects_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_begin_call_id_hex CHECK (length(begin_call_id) = 64 AND lower(begin_call_id) = begin_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(begin_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-    "CREATE INDEX ix_cache_write_effects_capacity ON cache_population_write_effects (collection_id, id)",
-    "CREATE INDEX ix_cache_write_effects_pending ON cache_population_write_effects (collection_id, unresolved, id)",
-    "CREATE INDEX ix_cache_write_effects_session ON cache_population_write_effects (begin_call_id, unresolved, resource, id)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE cache_population_write_effects (\n\tid VARCHAR(64) NOT NULL,\n\tcollection_id BIGINT NOT NULL,\n\tsource_store VARCHAR NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\tpopulation_generation VARCHAR(64) NOT NULL,\n\tcache_store VARCHAR NOT NULL,\n\tcache_incarnation_id VARCHAR(36) NOT NULL,\n\tbegin_call_id VARCHAR(64) NOT NULL,\n\tkind VARCHAR NOT NULL,\n\tresource VARCHAR NOT NULL,\n\texecutor_id VARCHAR(64) NOT NULL,\n\tdispatch_sha256 VARCHAR(64) NOT NULL,\n\trequest_sha256 VARCHAR(64) NOT NULL,\n\trequest_json TEXT NOT NULL,\n\tstate VARCHAR NOT NULL,\n\tunresolved BOOLEAN NOT NULL,\n\tcontrol_bytes BIGINT NOT NULL,\n\tresult_capacity_bytes BIGINT NOT NULL,\n\tcleanup_capacity_bytes BIGINT NOT NULL,\n\tobservation_json TEXT,\n\tresult_json TEXT,\n\tPRIMARY KEY (id),\n\tCONSTRAINT ck_cache_write_effects_kind CHECK (kind IN ('part','complete')),\n\tCONSTRAINT ck_cache_write_effects_state CHECK (state IN ('armed','uncertain','settled')),\n\tCONSTRAINT ck_cache_write_effects_capacity CHECK (control_bytes > 0 AND result_capacity_bytes > 0 AND cleanup_capacity_bytes > 0),\n\tCONSTRAINT ck_cache_write_effects_outcome CHECK (state = 'settled' AND unresolved IS false AND result_json IS NOT NULL OR state IN ('armed','uncertain') AND unresolved IS true AND result_json IS NULL),\n\tCONSTRAINT ck_cache_population_write_effects_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_begin_call_id_hex CHECK (length(begin_call_id) = 64 AND lower(begin_call_id) = begin_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(begin_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_cache_population_write_effects_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-    "CREATE INDEX ix_cache_write_effects_capacity ON cache_population_write_effects (collection_id, id)",
-    "CREATE INDEX ix_cache_write_effects_pending ON cache_population_write_effects (collection_id, unresolved, id)",
-    "CREATE INDEX ix_cache_write_effects_session ON cache_population_write_effects (begin_call_id, unresolved, resource, id)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE INDEX ix_cache_write_effects_object ON cache_population_write_effects (source_store, collection_id, object_id)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE INDEX ix_cache_write_effects_object ON cache_population_write_effects (source_store, collection_id, object_id)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE TABLE collection_upload_provenance_journal_publications (\n\tcollection_id INTEGER NOT NULL,\n\tplaintext_sha256 VARCHAR(64) NOT NULL,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\treceipt_json TEXT,\n\tPRIMARY KEY (collection_id, plaintext_sha256),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_provenance_journal_publication_source CHECK (length(source_json) > 0),\n\tCONSTRAINT ck_sha256_b2d44a0b6ebd9697 CHECK (length(plaintext_sha256) = 64 AND lower(plaintext_sha256) = plaintext_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(plaintext_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_sha256_565b9cec51421e53 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE collection_upload_provenance_journal_publications (\n\tcollection_id BIGINT NOT NULL,\n\tplaintext_sha256 VARCHAR(64) NOT NULL,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\treceipt_json TEXT,\n\tPRIMARY KEY (collection_id, plaintext_sha256),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_provenance_journal_publication_source CHECK (length(source_json) > 0),\n\tCONSTRAINT ck_sha256_b2d44a0b6ebd9697 CHECK (length(plaintext_sha256) = 64 AND lower(plaintext_sha256) = plaintext_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(plaintext_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_sha256_565b9cec51421e53 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE TABLE collection_upload_provenance_volume_publications (\n\tcollection_id INTEGER NOT NULL,\n\tsequence VARCHAR(64) NOT NULL,\n\tdocument_json TEXT NOT NULL,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\tbinding_payload_sha256 VARCHAR(64),\n\tpayload_receipt_json TEXT,\n\tmetadata_receipt_json TEXT,\n\tprogress_receipt_json TEXT,\n\tPRIMARY KEY (collection_id, sequence),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT uq_provenance_volume_publication_binding_payload UNIQUE (collection_id, binding_payload_sha256),\n\tCONSTRAINT ck_provenance_volume_publication_source CHECK (length(document_json) > 0 AND length(source_json) > 0),\n\tCONSTRAINT ck_sha256_b1573a8532a0665b CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_sha256_749d13725ffed583 CHECK (binding_payload_sha256 IS NULL OR length(binding_payload_sha256) = 64 AND lower(binding_payload_sha256) = binding_payload_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(binding_payload_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE collection_upload_provenance_volume_publications (\n\tcollection_id BIGINT NOT NULL,\n\tsequence VARCHAR(64) NOT NULL,\n\tdocument_json TEXT NOT NULL,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\tbinding_payload_sha256 VARCHAR(64),\n\tpayload_receipt_json TEXT,\n\tmetadata_receipt_json TEXT,\n\tprogress_receipt_json TEXT,\n\tPRIMARY KEY (collection_id, sequence),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT uq_provenance_volume_publication_binding_payload UNIQUE (collection_id, binding_payload_sha256),\n\tCONSTRAINT ck_provenance_volume_publication_source CHECK (length(document_json) > 0 AND length(source_json) > 0),\n\tCONSTRAINT ck_sha256_b1573a8532a0665b CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_sha256_749d13725ffed583 CHECK (binding_payload_sha256 IS NULL OR length(binding_payload_sha256) = 64 AND lower(binding_payload_sha256) = binding_payload_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(binding_payload_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE TABLE collection_upload_provenance_authority_publications (\n\tcollection_id INTEGER NOT NULL,\n\trole VARCHAR NOT NULL,\n\tdocument_json TEXT NOT NULL,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\treceipt_json TEXT,\n\tprogress_receipt_json TEXT,\n\tPRIMARY KEY (collection_id, role),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_provenance_authority_role CHECK (role IN ('terminal','root')),\n\tCONSTRAINT ck_provenance_authority_source CHECK (length(document_json) > 0 AND length(source_json) > 0),\n\tCONSTRAINT ck_sha256_12eb1cba1c399936 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE collection_upload_provenance_authority_publications (\n\tcollection_id BIGINT NOT NULL,\n\trole VARCHAR NOT NULL,\n\tdocument_json TEXT NOT NULL,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\treceipt_json TEXT,\n\tprogress_receipt_json TEXT,\n\tPRIMARY KEY (collection_id, role),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_provenance_authority_role CHECK (role IN ('terminal','root')),\n\tCONSTRAINT ck_provenance_authority_source CHECK (length(document_json) > 0 AND length(source_json) > 0),\n\tCONSTRAINT ck_sha256_12eb1cba1c399936 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE TABLE collection_upload_initial_descriptions (\n\tcollection_id INTEGER NOT NULL,\n\tdocument_json TEXT,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\treceipt_json TEXT,\n\tprogress_receipt_json TEXT,\n\tPRIMARY KEY (collection_id),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_initial_description_source CHECK (length(source_json) > 0),\n\tCONSTRAINT ck_initial_description_physical_receipt CHECK (document_json IS NOT NULL OR receipt_json IS NULL),\n\tCONSTRAINT ck_collection_upload_initial_descriptions_source_sha256_hex CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE collection_upload_initial_descriptions (\n\tcollection_id BIGINT NOT NULL,\n\tdocument_json TEXT,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\treceipt_json TEXT,\n\tprogress_receipt_json TEXT,\n\tPRIMARY KEY (collection_id),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_initial_description_source CHECK (length(source_json) > 0),\n\tCONSTRAINT ck_initial_description_physical_receipt CHECK (document_json IS NOT NULL OR receipt_json IS NULL),\n\tCONSTRAINT ck_collection_upload_initial_descriptions_source_sha256_hex CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE TABLE collection_upload_initial_tag_publications (\n\tcollection_id INTEGER NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\trole VARCHAR NOT NULL,\n\tdocument_bytes BLOB NOT NULL,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\treceipt_json TEXT,\n\tprogress_receipt_json TEXT,\n\tPRIMARY KEY (collection_id, object_id),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_initial_tag_publication_source CHECK (role IN ('state','expand','node','head') AND length(document_bytes) > 0 AND length(source_json) > 0),\n\tCONSTRAINT ck_initial_tag_physical_receipt CHECK (role IN ('node','head') OR receipt_json IS NULL),\n\tCONSTRAINT ck_sha256_2ea99c99b63cd9a9 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE collection_upload_initial_tag_publications (\n\tcollection_id BIGINT NOT NULL,\n\tobject_id VARCHAR NOT NULL,\n\trole VARCHAR NOT NULL,\n\tdocument_bytes BYTEA NOT NULL,\n\tsource_json TEXT NOT NULL,\n\tsource_sha256 VARCHAR(64) NOT NULL,\n\treceipt_json TEXT,\n\tprogress_receipt_json TEXT,\n\tPRIMARY KEY (collection_id, object_id),\n\tFOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,\n\tCONSTRAINT ck_initial_tag_publication_source CHECK (role IN ('state','expand','node','head') AND length(document_bytes) > 0 AND length(source_json) > 0),\n\tCONSTRAINT ck_initial_tag_physical_receipt CHECK (role IN ('node','head') OR receipt_json IS NULL),\n\tCONSTRAINT ck_sha256_2ea99c99b63cd9a9 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE INDEX ix_archive_upload_terminals_draining_due ON archive_upload_terminals (drain_next_attempt_at, id) WHERE phase = 'draining'",
-)
-
-POSTGRESQL_DDL += (
-    "CREATE INDEX ix_archive_upload_terminals_draining_due ON archive_upload_terminals (drain_next_attempt_at, id) WHERE phase = 'draining'",
-)
-
-
-SQLITE_DDL += (
-    """
-CREATE TABLE object_cleanup_pages (
-	scope_id VARCHAR(64) NOT NULL,
-	terminal_id VARCHAR(64) NOT NULL,
-	request_sha256 VARCHAR(64) NOT NULL,
-	inventory_call_id VARCHAR(64) NOT NULL,
-	inventory_request_json TEXT NOT NULL,
-	request_json TEXT NOT NULL,
-	disposed_json TEXT NOT NULL,
-	PRIMARY KEY (scope_id),
-	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
-	CONSTRAINT ck_object_cleanup_pages_scope_id_hex CHECK (length(scope_id) = 64 AND lower(scope_id) = scope_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(scope_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_pages_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_pages_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_pages_inventory_call_id_hex CHECK (length(inventory_call_id) = 64 AND lower(inventory_call_id) = inventory_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(inventory_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
     """.strip(),
     """
-CREATE TABLE object_cleanup_attempts (
-	id VARCHAR(64) NOT NULL,
-	terminal_id VARCHAR(64) NOT NULL,
-	scope_id VARCHAR(64) NOT NULL,
-	page_sha256 VARCHAR(64),
-	dispatch_sha256 VARCHAR(64) NOT NULL,
-	invocation_json TEXT NOT NULL,
-	unresolved BOOLEAN NOT NULL,
-	control_bytes TEXT NOT NULL,
-	provider_requests TEXT NOT NULL,
-	in_flight TEXT NOT NULL,
-	response_json TEXT,
-	PRIMARY KEY (id),
-	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
-	CONSTRAINT ck_object_cleanup_attempts_closed CHECK (unresolved IS true OR response_json IS NOT NULL),
-	CONSTRAINT ck_object_cleanup_attempts_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_attempts_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_attempts_scope_id_hex CHECK (length(scope_id) = 64 AND lower(scope_id) = scope_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(scope_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_attempts_page_sha256_hex CHECK (page_sha256 IS NULL OR length(page_sha256) = 64 AND lower(page_sha256) = page_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(page_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_attempts_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    "CREATE INDEX ix_object_cleanup_attempts_terminal ON object_cleanup_attempts (terminal_id, id)",
-)
-
-
-POSTGRESQL_DDL += (
-    """
-CREATE TABLE object_cleanup_pages (
-	scope_id VARCHAR(64) NOT NULL,
-	terminal_id VARCHAR(64) NOT NULL,
-	request_sha256 VARCHAR(64) NOT NULL,
-	inventory_call_id VARCHAR(64) NOT NULL,
-	inventory_request_json TEXT NOT NULL,
-	request_json TEXT NOT NULL,
-	disposed_json TEXT NOT NULL,
-	PRIMARY KEY (scope_id),
-	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
-	CONSTRAINT ck_object_cleanup_pages_scope_id_hex CHECK (length(scope_id) = 64 AND lower(scope_id) = scope_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(scope_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_pages_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_pages_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_pages_inventory_call_id_hex CHECK (length(inventory_call_id) = 64 AND lower(inventory_call_id) = inventory_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(inventory_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    """
-CREATE TABLE object_cleanup_attempts (
-	id VARCHAR(64) NOT NULL,
-	terminal_id VARCHAR(64) NOT NULL,
-	scope_id VARCHAR(64) NOT NULL,
-	page_sha256 VARCHAR(64),
-	dispatch_sha256 VARCHAR(64) NOT NULL,
-	invocation_json TEXT NOT NULL,
-	unresolved BOOLEAN NOT NULL,
-	control_bytes TEXT NOT NULL,
-	provider_requests TEXT NOT NULL,
-	in_flight TEXT NOT NULL,
-	response_json TEXT,
-	PRIMARY KEY (id),
-	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
-	CONSTRAINT ck_object_cleanup_attempts_closed CHECK (unresolved IS true OR response_json IS NOT NULL),
-	CONSTRAINT ck_object_cleanup_attempts_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_attempts_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_attempts_scope_id_hex CHECK (length(scope_id) = 64 AND lower(scope_id) = scope_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(scope_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_attempts_page_sha256_hex CHECK (page_sha256 IS NULL OR length(page_sha256) = 64 AND lower(page_sha256) = page_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(page_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_object_cleanup_attempts_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    "CREATE INDEX ix_object_cleanup_attempts_terminal ON object_cleanup_attempts (terminal_id, id)",
-)
-
-
-_SEALED_PAYLOAD_INDEX = (
-    "CREATE INDEX ix_collection_archive_object_uploads_sealed "
-    "ON collection_archive_object_uploads (collection_id, object_id) WHERE state = 'sealed'",
-)
-SQLITE_DDL += _SEALED_PAYLOAD_INDEX
-POSTGRESQL_DDL += _SEALED_PAYLOAD_INDEX
-
-
-SQLITE_DDL += (
-    "CREATE TABLE archive_upload_terminal_tags (\n\tterminal_id VARCHAR(64) NOT NULL,\n\troot_sha256 VARCHAR(64),\n\ttag_set_identity VARCHAR(64) NOT NULL,\n\tPRIMARY KEY (terminal_id),\n\tFOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),\n\tFOREIGN KEY(root_sha256) REFERENCES collection_tag_nodes (digest) ON DELETE RESTRICT,\n\tCONSTRAINT ck_archive_upload_terminal_tags_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_upload_terminal_tags_root_sha256_hex CHECK (root_sha256 IS NULL OR length(root_sha256) = 64 AND lower(root_sha256) = root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_upload_terminal_tags_tag_set_identity_hex CHECK (length(tag_set_identity) = 64 AND lower(tag_set_identity) = tag_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(tag_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-    "CREATE INDEX ix_archive_upload_terminal_tags_root ON archive_upload_terminal_tags (root_sha256, terminal_id)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE archive_upload_terminal_tags (\n\tterminal_id VARCHAR(64) NOT NULL,\n\troot_sha256 VARCHAR(64),\n\ttag_set_identity VARCHAR(64) NOT NULL,\n\tPRIMARY KEY (terminal_id),\n\tFOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),\n\tFOREIGN KEY(root_sha256) REFERENCES collection_tag_nodes (digest) ON DELETE RESTRICT,\n\tCONSTRAINT ck_archive_upload_terminal_tags_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_upload_terminal_tags_root_sha256_hex CHECK (root_sha256 IS NULL OR length(root_sha256) = 64 AND lower(root_sha256) = root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),\n\tCONSTRAINT ck_archive_upload_terminal_tags_tag_set_identity_hex CHECK (length(tag_set_identity) = 64 AND lower(tag_set_identity) = tag_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(tag_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-    "CREATE INDEX ix_archive_upload_terminal_tags_root ON archive_upload_terminal_tags (root_sha256, terminal_id)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE INDEX ix_collection_archive_object_uploads_receiving ON collection_archive_object_uploads (collection_id, sequence) WHERE state = 'sealed' AND sealed_receipt_json IS NULL",
-)
-
-POSTGRESQL_DDL += (
-    "CREATE INDEX ix_collection_archive_object_uploads_receiving ON collection_archive_object_uploads (collection_id, sequence) WHERE ((state) = 'sealed') AND sealed_receipt_json IS NULL",
-)
-
-
-SQLITE_DDL += (
-    "CREATE TABLE terminal_cleanup_capacity (\n\tterminal_id VARCHAR(64) NOT NULL,\n\tcalls TEXT NOT NULL,\n\tcontrol_bytes TEXT NOT NULL,\n\tprovider_requests TEXT NOT NULL,\n\tin_flight TEXT NOT NULL,\n\tPRIMARY KEY (terminal_id),\n\tFOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),\n\tCONSTRAINT ck_terminal_cleanup_capacity_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE TABLE terminal_cleanup_capacity (\n\tterminal_id VARCHAR(64) NOT NULL,\n\tcalls TEXT NOT NULL,\n\tcontrol_bytes TEXT NOT NULL,\n\tprovider_requests TEXT NOT NULL,\n\tin_flight TEXT NOT NULL,\n\tPRIMARY KEY (terminal_id),\n\tFOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),\n\tCONSTRAINT ck_terminal_cleanup_capacity_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')\n)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE INDEX ix_object_cleanup_attempts_scope ON object_cleanup_attempts (scope_id, id)",
-    "CREATE INDEX ix_object_cleanup_pages_terminal ON object_cleanup_pages (terminal_id, scope_id)",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE INDEX ix_object_cleanup_attempts_scope ON object_cleanup_attempts (scope_id, id)",
-    "CREATE INDEX ix_object_cleanup_pages_terminal ON object_cleanup_pages (terminal_id, scope_id)",
-)
-
-
-SQLITE_DDL += (
-    """
-CREATE TABLE cache_population_dispositions (
-	id VARCHAR(64) NOT NULL,
-	terminal_id VARCHAR(64) NOT NULL,
-	source_store VARCHAR NOT NULL,
-	collection_id INTEGER NOT NULL,
-	object_id VARCHAR NOT NULL,
-	population_generation VARCHAR(64) NOT NULL,
-	receipt_json TEXT NOT NULL,
-	outcome_json TEXT NOT NULL,
-	PRIMARY KEY (id),
-	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
-	CONSTRAINT uq_cache_population_dispositions_original UNIQUE (source_store, collection_id, object_id, terminal_id),
-	CONSTRAINT ck_cache_population_dispositions_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_cache_population_dispositions_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_cache_population_dispositions_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
-)
-    """.strip(),
-    "CREATE INDEX ix_cache_population_dispositions_terminal ON cache_population_dispositions (terminal_id, id)",
-)
-
-
-POSTGRESQL_DDL += (
-    """
-CREATE TABLE cache_population_dispositions (
-	id VARCHAR(64) NOT NULL,
-	terminal_id VARCHAR(64) NOT NULL,
-	source_store VARCHAR NOT NULL,
+CREATE TABLE archive_write_preparations (
 	collection_id BIGINT NOT NULL,
 	object_id VARCHAR NOT NULL,
-	population_generation VARCHAR(64) NOT NULL,
-	receipt_json TEXT NOT NULL,
-	outcome_json TEXT NOT NULL,
-	PRIMARY KEY (id),
-	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
-	CONSTRAINT uq_cache_population_dispositions_original UNIQUE (source_store, collection_id, object_id, terminal_id),
-	CONSTRAINT ck_cache_population_dispositions_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_cache_population_dispositions_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
-	CONSTRAINT ck_cache_population_dispositions_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+	identity_json TEXT NOT NULL,
+	preparation_json TEXT NOT NULL,
+	PRIMARY KEY (collection_id, object_id),
+	FOREIGN KEY(collection_id) REFERENCES archive_write_controls (collection_id)
 )
     """.strip(),
-    "CREATE INDEX ix_cache_population_dispositions_terminal ON cache_population_dispositions (terminal_id, id)",
-)
-
-
-SQLITE_DDL += (
-    "CREATE INDEX ix_retrieval_cache_populations_native_cleanup_due ON retrieval_cache_populations (updated_at, source_store, collection_id, object_id) WHERE state = 'abandoning' AND abandonment_receipt_json IS NOT NULL",
-)
-
-
-POSTGRESQL_DDL += (
-    "CREATE INDEX ix_retrieval_cache_populations_native_cleanup_due ON retrieval_cache_populations (updated_at, source_store, collection_id, object_id) WHERE ((state) = 'abandoning') AND abandonment_receipt_json IS NOT NULL",
-)
-
-_TERMINAL_EXECUTION_DUE_INDEX = (
-    "CREATE INDEX ix_archive_upload_terminals_execution_due ON archive_upload_terminals (execution_next_attempt_at, id) WHERE execution_next_attempt_at IS NOT NULL AND phase <> 'done'",
-)
-SQLITE_DDL += _TERMINAL_EXECUTION_DUE_INDEX
-POSTGRESQL_DDL += _TERMINAL_EXECUTION_DUE_INDEX
-
-
-_TERMINAL_METADATA_RETIREMENT_INDEXES = (
-    "CREATE INDEX ix_collection_upload_copy_intents_terminal_cleanup ON collection_upload_copy_intents (collection_id, state, destination_store)",
-    "CREATE INDEX ix_provenance_index_generations_retirement ON collection_provenance_index_generations (collection_id, build_id)",
-    "CREATE INDEX ix_collection_processing_claims_output ON collection_processing_claims (output_collection_id, id)",
-)
-SQLITE_DDL += _TERMINAL_METADATA_RETIREMENT_INDEXES
-POSTGRESQL_DDL += _TERMINAL_METADATA_RETIREMENT_INDEXES
-
-
-SQLITE_DDL += (
     """
-CREATE TABLE primary_facts_jobs (
-	workspace_id VARCHAR(32) NOT NULL,
-	collection_id INTEGER NOT NULL,
-	construction TEXT NOT NULL,
+CREATE TABLE archive_write_effects (
+	id VARCHAR(64) NOT NULL,
+	collection_id BIGINT NOT NULL,
+	object_id VARCHAR NOT NULL,
+	sequence TEXT NOT NULL,
 	epoch VARCHAR(64) NOT NULL,
-	owner_id VARCHAR(32) NOT NULL,
-	root_identity TEXT NOT NULL,
-	namespace_identity TEXT,
+	executor_id VARCHAR(64) NOT NULL,
+	dispatch_sha256 VARCHAR(64) NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	request_json TEXT NOT NULL,
+	resource VARCHAR NOT NULL,
+	kind VARCHAR NOT NULL,
 	state VARCHAR NOT NULL,
-	version VARCHAR(32) NOT NULL,
-	failure TEXT,
-	PRIMARY KEY (workspace_id),
-	CONSTRAINT ck_primary_facts_state CHECK (state IN ('allocated','pinned','corpus','memo','directory')),
-	CONSTRAINT ck_primary_facts_unconfirmed CHECK (state != 'allocated' OR namespace_identity IS NULL),
-	CONSTRAINT ck_primary_facts_confirmed CHECK (state != 'pinned' OR namespace_identity IS NOT NULL),
-	CONSTRAINT ck_primary_facts_workspace_id CHECK (length(workspace_id) = 32 AND lower(workspace_id) = workspace_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(workspace_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
-	CONSTRAINT ck_primary_facts_owner_id CHECK (length(owner_id) = 32 AND lower(owner_id) = owner_id AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(owner_id,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
-	CONSTRAINT ck_primary_facts_version CHECK (length(version) = 32 AND lower(version) = version AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
-	CONSTRAINT ck_primary_facts_jobs_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+	unresolved BOOLEAN NOT NULL,
+	control_bytes BIGINT NOT NULL,
+	result_capacity_bytes BIGINT NOT NULL,
+	observation_json TEXT,
+	result_json TEXT,
+	PRIMARY KEY (id),
+	FOREIGN KEY(collection_id, object_id) REFERENCES archive_write_preparations (collection_id, object_id),
+	CONSTRAINT ck_archive_write_effects_kind CHECK (kind IN ('begin','part','complete','lookup','put')),
+	CONSTRAINT ck_archive_write_effects_state CHECK (state IN ('armed','uncertain','settled')),
+	CONSTRAINT ck_archive_write_effects_bytes CHECK (control_bytes > 0 AND result_capacity_bytes > 0),
+	CONSTRAINT ck_archive_write_effects_result CHECK (state <> 'settled' OR result_json IS NOT NULL),
+	CONSTRAINT ck_archive_write_effects_unsettled CHECK (state = 'settled' OR result_json IS NULL),
+	CONSTRAINT ck_archive_write_effects_unresolved CHECK (state = 'settled' AND unresolved IS false OR state IN ('armed','uncertain') AND unresolved IS true),
+	CONSTRAINT ck_archive_write_effects_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_effects_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_effects_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_effects_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_write_effects_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
     """.strip(),
     """
-CREATE INDEX ix_primary_facts_state_workspace ON primary_facts_jobs (state, workspace_id)
+CREATE INDEX ix_archive_write_effects_capacity ON archive_write_effects (collection_id, id)
     """.strip(),
     """
-CREATE UNIQUE INDEX uq_primary_facts_collection ON primary_facts_jobs (collection_id)
+CREATE INDEX ix_archive_write_effects_pending ON archive_write_effects (collection_id, unresolved, id)
     """.strip(),
+    """
+CREATE INDEX ix_archive_write_effects_volume ON archive_write_effects (collection_id, object_id, unresolved, resource)
+    """.strip(),
+    """
+CREATE TABLE archive_upload_terminals (
+	id VARCHAR(64) NOT NULL,
+	collection_id BIGINT NOT NULL,
+	request_json TEXT NOT NULL,
+	principal_id VARCHAR NOT NULL,
+	key_id VARCHAR,
+	kind VARCHAR NOT NULL,
+	phase VARCHAR NOT NULL,
+	frontier TEXT NOT NULL,
+	original_epoch VARCHAR(64) NOT NULL,
+	custody_revision TEXT DEFAULT '0' NOT NULL,
+	drain_next_attempt_at VARCHAR DEFAULT '1970-01-01T00:00:00.000000000Z' NOT NULL,
+	execution_next_attempt_at VARCHAR DEFAULT '1970-01-01T00:00:00.000000000Z',
+	control_capacity_bytes BIGINT NOT NULL,
+	result_preparation_json TEXT,
+	original_result_json TEXT,
+	result_json TEXT,
+	CONSTRAINT ck_archive_upload_terminals_execution_due CHECK (execution_next_attempt_at IS NOT NULL OR phase IN ('refused-sealed','needs-reconfirmation','done')),
+	PRIMARY KEY (id),
+	FOREIGN KEY(collection_id) REFERENCES archive_write_controls (collection_id),
+	CONSTRAINT ck_archive_upload_terminals_control_capacity CHECK (control_capacity_bytes > 0),
+	CONSTRAINT ck_archive_upload_terminals_kind CHECK (kind IN ('cancel','discard')),
+	CONSTRAINT ck_archive_upload_terminals_phase CHECK (phase IN ('draining','refused-sealed','needs-reconfirmation','cleanup-ready','cleaning','done')),
+	CONSTRAINT ck_archive_upload_terminals_result CHECK (phase <> 'done' OR result_json IS NOT NULL AND original_result_json IS NULL),
+	CONSTRAINT ck_archive_upload_terminals_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_upload_terminals_original_epoch_hex CHECK (length(original_epoch) = 64 AND lower(original_epoch) = original_epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(original_epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
-
-
-POSTGRESQL_DDL += (
+    """.strip(),
+    """
+CREATE INDEX ix_archive_upload_terminals_collection ON archive_upload_terminals (collection_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_write_controls_custody_due ON archive_write_controls (collection_id) WHERE ((gate) = 'open') AND (custody_due_count > 0)
+    """.strip(),
+    """
+CREATE TABLE collection_archive_object_upload_units (
+	collection_id BIGINT NOT NULL,
+	object_id VARCHAR NOT NULL,
+	unit INTEGER NOT NULL,
+	PRIMARY KEY (collection_id, object_id, unit),
+	FOREIGN KEY(collection_id, object_id) REFERENCES collection_archive_object_uploads (collection_id, object_id) ON DELETE CASCADE,
+	CONSTRAINT ck_archive_object_upload_units_unit CHECK (unit >= 0)
+)
+    """.strip(),
+    """
+CREATE TABLE cache_population_write_effects (
+	id VARCHAR(64) NOT NULL,
+	collection_id BIGINT NOT NULL,
+	source_store VARCHAR NOT NULL,
+	object_id VARCHAR NOT NULL,
+	population_generation VARCHAR(64) NOT NULL,
+	cache_store VARCHAR NOT NULL,
+	cache_incarnation_id VARCHAR(36) NOT NULL,
+	begin_call_id VARCHAR(64) NOT NULL,
+	kind VARCHAR NOT NULL,
+	resource VARCHAR NOT NULL,
+	executor_id VARCHAR(64) NOT NULL,
+	dispatch_sha256 VARCHAR(64) NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	request_json TEXT NOT NULL,
+	state VARCHAR NOT NULL,
+	unresolved BOOLEAN NOT NULL,
+	control_bytes BIGINT NOT NULL,
+	result_capacity_bytes BIGINT NOT NULL,
+	cleanup_capacity_bytes BIGINT NOT NULL,
+	observation_json TEXT,
+	result_json TEXT,
+	PRIMARY KEY (id),
+	CONSTRAINT ck_cache_write_effects_kind CHECK (kind IN ('part','complete')),
+	CONSTRAINT ck_cache_write_effects_state CHECK (state IN ('armed','uncertain','settled')),
+	CONSTRAINT ck_cache_write_effects_capacity CHECK (control_bytes > 0 AND result_capacity_bytes > 0 AND cleanup_capacity_bytes > 0),
+	CONSTRAINT ck_cache_write_effects_outcome CHECK (state = 'settled' AND unresolved IS false AND result_json IS NOT NULL OR state IN ('armed','uncertain') AND unresolved IS true AND result_json IS NULL),
+	CONSTRAINT ck_cache_population_write_effects_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_begin_call_id_hex CHECK (length(begin_call_id) = 64 AND lower(begin_call_id) = begin_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(begin_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_executor_id_hex CHECK (length(executor_id) = 64 AND lower(executor_id) = executor_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(executor_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_write_effects_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_write_effects_capacity ON cache_population_write_effects (collection_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_write_effects_pending ON cache_population_write_effects (collection_id, unresolved, id)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_write_effects_session ON cache_population_write_effects (begin_call_id, unresolved, resource, id)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_write_effects_object ON cache_population_write_effects (source_store, collection_id, object_id)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_journal_publications (
+	collection_id BIGINT NOT NULL,
+	plaintext_sha256 VARCHAR(64) NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	PRIMARY KEY (collection_id, plaintext_sha256),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_provenance_journal_publication_source CHECK (length(source_json) > 0),
+	CONSTRAINT ck_sha256_b2d44a0b6ebd9697 CHECK (length(plaintext_sha256) = 64 AND lower(plaintext_sha256) = plaintext_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(plaintext_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_sha256_565b9cec51421e53 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_volume_publications (
+	collection_id BIGINT NOT NULL,
+	sequence VARCHAR(64) NOT NULL,
+	document_json TEXT NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	binding_payload_sha256 VARCHAR(64),
+	payload_receipt_json TEXT,
+	metadata_receipt_json TEXT,
+	progress_receipt_json TEXT,
+	PRIMARY KEY (collection_id, sequence),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT uq_provenance_volume_publication_binding_payload UNIQUE (collection_id, binding_payload_sha256),
+	CONSTRAINT ck_provenance_volume_publication_source CHECK (length(document_json) > 0 AND length(source_json) > 0),
+	CONSTRAINT ck_sha256_b1573a8532a0665b CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_sha256_749d13725ffed583 CHECK (binding_payload_sha256 IS NULL OR length(binding_payload_sha256) = 64 AND lower(binding_payload_sha256) = binding_payload_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(binding_payload_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_provenance_authority_publications (
+	collection_id BIGINT NOT NULL,
+	role VARCHAR NOT NULL,
+	document_json TEXT NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	progress_receipt_json TEXT,
+	PRIMARY KEY (collection_id, role),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_provenance_authority_role CHECK (role IN ('terminal','root')),
+	CONSTRAINT ck_provenance_authority_source CHECK (length(document_json) > 0 AND length(source_json) > 0),
+	CONSTRAINT ck_sha256_12eb1cba1c399936 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_initial_descriptions (
+	collection_id BIGINT NOT NULL,
+	document_json TEXT,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	progress_receipt_json TEXT,
+	PRIMARY KEY (collection_id),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_initial_description_source CHECK (length(source_json) > 0),
+	CONSTRAINT ck_initial_description_physical_receipt CHECK (document_json IS NOT NULL OR receipt_json IS NULL),
+	CONSTRAINT ck_collection_upload_initial_descriptions_source_sha256_hex CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE collection_upload_initial_tag_publications (
+	collection_id BIGINT NOT NULL,
+	object_id VARCHAR NOT NULL,
+	role VARCHAR NOT NULL,
+	document_bytes BYTEA NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	progress_receipt_json TEXT,
+	PRIMARY KEY (collection_id, object_id),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_initial_tag_publication_source CHECK (role IN ('state','expand','node','head') AND length(document_bytes) > 0 AND length(source_json) > 0),
+	CONSTRAINT ck_initial_tag_physical_receipt CHECK (role IN ('node','head') OR receipt_json IS NULL),
+	CONSTRAINT ck_sha256_2ea99c99b63cd9a9 CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_upload_terminals_draining_due ON archive_upload_terminals (drain_next_attempt_at, id) WHERE phase = 'draining'
+    """.strip(),
+    """
+CREATE TABLE object_cleanup_pages (
+	scope_id VARCHAR(64) NOT NULL,
+	terminal_id VARCHAR(64) NOT NULL,
+	request_sha256 VARCHAR(64) NOT NULL,
+	inventory_call_id VARCHAR(64) NOT NULL,
+	inventory_request_json TEXT NOT NULL,
+	request_json TEXT NOT NULL,
+	disposed_json TEXT NOT NULL,
+	PRIMARY KEY (scope_id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	CONSTRAINT ck_object_cleanup_pages_scope_id_hex CHECK (length(scope_id) = 64 AND lower(scope_id) = scope_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(scope_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_pages_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_pages_request_sha256_hex CHECK (length(request_sha256) = 64 AND lower(request_sha256) = request_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(request_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_pages_inventory_call_id_hex CHECK (length(inventory_call_id) = 64 AND lower(inventory_call_id) = inventory_call_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(inventory_call_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE TABLE object_cleanup_attempts (
+	id VARCHAR(64) NOT NULL,
+	terminal_id VARCHAR(64) NOT NULL,
+	scope_id VARCHAR(64) NOT NULL,
+	page_sha256 VARCHAR(64),
+	dispatch_sha256 VARCHAR(64) NOT NULL,
+	invocation_json TEXT NOT NULL,
+	unresolved BOOLEAN NOT NULL,
+	control_bytes TEXT NOT NULL,
+	provider_requests TEXT NOT NULL,
+	in_flight TEXT NOT NULL,
+	response_json TEXT,
+	PRIMARY KEY (id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	CONSTRAINT ck_object_cleanup_attempts_closed CHECK (unresolved IS true OR response_json IS NOT NULL),
+	CONSTRAINT ck_object_cleanup_attempts_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_attempts_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_attempts_scope_id_hex CHECK (length(scope_id) = 64 AND lower(scope_id) = scope_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(scope_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_attempts_page_sha256_hex CHECK (page_sha256 IS NULL OR length(page_sha256) = 64 AND lower(page_sha256) = page_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(page_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_object_cleanup_attempts_dispatch_sha256_hex CHECK (length(dispatch_sha256) = 64 AND lower(dispatch_sha256) = dispatch_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(dispatch_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_object_cleanup_attempts_terminal ON object_cleanup_attempts (terminal_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_archive_object_uploads_sealed ON collection_archive_object_uploads (collection_id, object_id) WHERE state = 'sealed'
+    """.strip(),
+    """
+CREATE TABLE archive_upload_terminal_tags (
+	terminal_id VARCHAR(64) NOT NULL,
+	root_sha256 VARCHAR(64),
+	tag_set_identity VARCHAR(64) NOT NULL,
+	PRIMARY KEY (terminal_id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	FOREIGN KEY(root_sha256) REFERENCES collection_tag_nodes (digest) ON DELETE RESTRICT,
+	CONSTRAINT ck_archive_upload_terminal_tags_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_upload_terminal_tags_root_sha256_hex CHECK (root_sha256 IS NULL OR length(root_sha256) = 64 AND lower(root_sha256) = root_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(root_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_archive_upload_terminal_tags_tag_set_identity_hex CHECK (length(tag_set_identity) = 64 AND lower(tag_set_identity) = tag_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(tag_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_archive_upload_terminal_tags_root ON archive_upload_terminal_tags (root_sha256, terminal_id)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_archive_object_uploads_receiving ON collection_archive_object_uploads (collection_id, sequence) WHERE ((state) = 'sealed') AND sealed_receipt_json IS NULL
+    """.strip(),
+    """
+CREATE TABLE terminal_cleanup_capacity (
+	terminal_id VARCHAR(64) NOT NULL,
+	calls TEXT NOT NULL,
+	control_bytes TEXT NOT NULL,
+	provider_requests TEXT NOT NULL,
+	in_flight TEXT NOT NULL,
+	PRIMARY KEY (terminal_id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	CONSTRAINT ck_terminal_cleanup_capacity_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_object_cleanup_attempts_scope ON object_cleanup_attempts (scope_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_object_cleanup_pages_terminal ON object_cleanup_pages (terminal_id, scope_id)
+    """.strip(),
+    """
+CREATE TABLE cache_population_dispositions (
+	id VARCHAR(64) NOT NULL,
+	terminal_id VARCHAR(64) NOT NULL,
+	source_store VARCHAR NOT NULL,
+	collection_id BIGINT NOT NULL,
+	object_id VARCHAR NOT NULL,
+	population_generation VARCHAR(64) NOT NULL,
+	receipt_json TEXT NOT NULL,
+	outcome_json TEXT NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(terminal_id) REFERENCES archive_upload_terminals (id),
+	CONSTRAINT uq_cache_population_dispositions_original UNIQUE (source_store, collection_id, object_id, terminal_id),
+	CONSTRAINT ck_cache_population_dispositions_id_hex CHECK (length(id) = 64 AND lower(id) = id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_dispositions_terminal_id_hex CHECK (length(terminal_id) = 64 AND lower(terminal_id) = terminal_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(terminal_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_cache_population_dispositions_population_generation_hex CHECK (length(population_generation) = 64 AND lower(population_generation) = population_generation AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(population_generation, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+)
+    """.strip(),
+    """
+CREATE INDEX ix_cache_population_dispositions_terminal ON cache_population_dispositions (terminal_id, id)
+    """.strip(),
+    """
+CREATE INDEX ix_retrieval_cache_populations_native_cleanup_due ON retrieval_cache_populations (updated_at, source_store, collection_id, object_id) WHERE ((state) = 'abandoning') AND abandonment_receipt_json IS NOT NULL
+    """.strip(),
+    """
+CREATE INDEX ix_archive_upload_terminals_execution_due ON archive_upload_terminals (execution_next_attempt_at, id) WHERE execution_next_attempt_at IS NOT NULL AND phase <> 'done'
+    """.strip(),
+    """
+CREATE INDEX ix_collection_upload_copy_intents_terminal_cleanup ON collection_upload_copy_intents (collection_id, state, destination_store)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_processing_claims_output ON collection_processing_claims (output_collection_id, id)
+    """.strip(),
     """
 CREATE TABLE primary_facts_jobs (
 	workspace_id VARCHAR(32) NOT NULL,

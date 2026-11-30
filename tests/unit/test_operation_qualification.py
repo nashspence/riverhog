@@ -15,8 +15,9 @@ from typing import Any
 
 import pytest
 import yaml
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.testclient import TestClient
+from riverhog_client import ApiClient
 
 from tests import operation_observer
 
@@ -644,6 +645,37 @@ def test_operation_timings_record_successful_responses(monkeypatch) -> None:
     assert row["operation_id"] == "get_item"
     assert row["server_wall"]["samples"] == 1
     assert row["client_wall"]["samples"] == 1
+
+
+def test_operation_adapter_keeps_original_history_response_until_receiving(monkeypatch) -> None:
+    monkeypatch.setattr(operation_observer, "_OBSERVERS", [])
+    app = FastAPI()
+    root = "a" * 64
+    content = b'\x1e{"record":"original history response"}\n'
+
+    @app.get("/v1/collections/1/provenance/preparation", operation_id="prepare_history")
+    def preparation(request: Request) -> Response:
+        assert request.headers["authorization"] == "Bearer generic-fixture-token"
+        assert request.headers["if-match"] == f'"{root}"'
+        assert request.headers["accept-encoding"] == "identity"
+        return Response(content, media_type="application/json-seq", headers={"ETag": f'"{root}"'})
+
+    observer = operation_observer.OperationObserver.install(app, application="example")
+    with TestClient(app, headers={"Authorization": "Bearer generic-fixture-token"}) as client:
+        observed = operation_observer.TimeoutNeutralTestClient(client, observer=observer)
+        api = ApiClient(base_url="http://testserver", allow_insecure_http=True)
+        api._download_client = observed  # type: ignore[assignment]
+        stream = api.stream_collection_history_preparation(1, archive_root_sha256=root)
+        chunks = stream.__enter__()
+        original = stream.response
+        assert original is not None and not original.is_closed
+        assert next(chunks) == content
+        stream.close()
+        assert stream.response is original and original.is_closed
+        stream.close()
+        api.close()
+    observer.require({"prepare_history"})
+    assert len(observer.client_wall_ms["prepare_history"]) == 1
 
 
 def test_timing_evidence_fails_closed_on_missing_local_operation(tmp_path: Path) -> None:

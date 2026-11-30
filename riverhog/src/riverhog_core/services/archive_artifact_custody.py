@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from threading import Lock
 
 from riverhog_protocol.errors import Conflict
+from riverhog_provenance import JournalConstruction
 
 from riverhog_core.archive_store_registry import ArchiveStoreRegistry
 from riverhog_core.catalog_db import SessionFactory
@@ -25,6 +26,7 @@ from riverhog_core.services.archive_provenance_structure_writer import (
     ArchiveProvenanceStructureWriter,
 )
 from riverhog_core.services.archive_write_admission import Guard
+from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +73,8 @@ class ArchiveArtifactCustodyFinalizer:
         config: RuntimeConfig,
         archive_stores: ArchiveStoreRegistry,
         forward_guard: Guard,
-        select_source: Callable[[], ArtifactCustodySelection | None],
+        select_source: Callable[[UploadJournalResultResources], ArtifactCustodySelection | None],
+        construction_factory: Callable[[], JournalConstruction],
     ) -> None:
         self._factory = factory
         self._collection_id = collection_id
@@ -91,20 +94,26 @@ class ArchiveArtifactCustodyFinalizer:
         self._result: bool | None = None
         self._lock = Lock()
         self._terminal = ArchiveFinalizerTerminal(factory, collection_id)
+        self.result_resources = UploadJournalResultResources(construction_factory)
 
     @property
     def has_pending(self) -> bool:
-        return self._construction_failure or (self._selection is not None and self._result is None)
+        return (
+            self._construction_failure
+            or self.result_resources.pending
+            or (self._selection is not None and self._result is None)
+        )
 
     def advance(self) -> bool:
         with self._lock:
+            self.result_resources.close()
             self._terminal.require_forward()
             if self._result is not None:
                 return self._result
             if self._construction_failure:
                 raise Conflict("original artifact custody constructor remains unresolved")
             if self._selection is None:
-                selected = self._select_source()
+                selected = self._select_source(self.result_resources)
                 if selected is None:
                     self._result = False
                     return False
@@ -167,6 +176,7 @@ class ArchiveArtifactCustodyFinalizer:
             return "busy"
         try:
             status = self._terminal.drain_original(operation_id, self._original)
+            self.result_resources.close()
             return "pending" if self._construction_failure else status
         finally:
             self._lock.release()

@@ -23,7 +23,7 @@ from riverhog_core.services.archive_artifact_custody_receipt import (
 from riverhog_core.services.archive_write_admission import ArchiveWriteAdmission
 from riverhog_protocol.errors import Conflict
 
-from tests.support.finalization import drive_custody_turn
+from tests.support.finalization import drive_custody_turn, select_custody_source
 from tests.unit.test_archive_finalizer_registry import _receive
 from tests.unit.test_canonical_upload_custody import _construction, _seal_payload
 
@@ -33,7 +33,7 @@ def _original(tmp_path, monkeypatch, *, database_url=None):
     case = _construction(tmp_path, database_url=database_url)
     _seal_payload(case)
     assert drive_custody_turn(case.service) == 1
-    selected = case.service._select_artifact_custody(1, case.member_id)
+    selected = select_custody_source(case.service, 1, case.member_id)
     assert selected is not None and selected.receipt_source is not None
     source = selected.receipt_source
     selections = []

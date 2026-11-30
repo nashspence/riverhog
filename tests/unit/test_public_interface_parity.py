@@ -123,6 +123,7 @@ SUPPORTED_CLIENT_HELPERS = {
         "close",
         "collection_provenance_journal_metadata",
         "download_collection_provenance_journal",
+        "require_collection_history_preparation",
         "spawn",
         "stream_retrieval_artifact",
         "upload_collection_upload_session_provenance_journal",
@@ -537,6 +538,7 @@ READ_COLLECTION_OPERATIONS = {
 
 EXACT_RESOURCE_STREAM_OPERATIONS = {
     "riverhog": {
+        "stream_collection_history_preparation",
         "stream_collection_provenance_journal",
         "stream_collection_upload_session_provenance_journal",
     },

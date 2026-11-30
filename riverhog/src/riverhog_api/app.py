@@ -176,6 +176,7 @@ def _process_archive_maintenance(
     progressed += container.collection_uploads.process_due_provenance_journal_validations(limit=1)
     progressed += container.collection_uploads.process_due_custody_receipts(limit=1)
     progressed += container.catalog_sync.reap_expired_history()
+    progressed += container.search.reap_expired_queries()
     progressed += container.collection_uploads.process_due_finalizations(limit=1)
     progressed += container.collection_uploads.reap_expired_custody_transfers(limit=100)
     progressed += container.collection_workflows.reap_expired_claims(limit=100)
@@ -259,6 +260,7 @@ async def _run_archive_upload_reaper(
     bound_uploads = None
     try:
         while True:
+            full_sweep = True
             try:
                 awakened = await wake.wait(delay_seconds)
                 container = container_provider()
@@ -303,7 +305,15 @@ async def _run_archive_upload_reaper(
                 raise
             except Exception:  # pragma: no cover - defensive background task logging
                 _LOG.exception("archive maintenance reaper sweep failed")
-                delay_seconds = interval_seconds
+                now = loop.time()
+                if full_sweep:
+                    next_full_sweep = now + interval_seconds
+                delay_seconds = max(0.0, next_full_sweep - now)
+                if bound_uploads is not None and bound_uploads.has_unreceived_archive_work():
+                    # A later maintenance owner may fail after a physical turn
+                    # was submitted. Its original still needs receiving, without
+                    # repeating the failed full sweep at the receiving cadence.
+                    delay_seconds = min(delay_seconds, receive_seconds)
     finally:
         wake.close()
         binding.close()

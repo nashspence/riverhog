@@ -10,6 +10,7 @@ import json
 import time
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Annotated
 
 from pydantic import AfterValidator, StringConstraints
@@ -49,6 +50,14 @@ type BrowsePageToken = Annotated[
 
 class BrowseTokenError(ValueError):
     """The supplied continuation is invalid for this browse request."""
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedBrowseToken:
+    """The token and exact expiry produced by one signing operation."""
+
+    token: str
+    expires_at: int
 
 
 def _canonical_bytes(value: object) -> bytes:
@@ -127,12 +136,26 @@ class BrowseTokenCodec:
         selectors: Mapping[str, object],
         position: Sequence[BrowseScalar],
     ) -> str:
+        return self.issue_receipt(
+            operation=operation, principal=principal, selectors=selectors, position=position
+        ).token
+
+    def issue_receipt(
+        self,
+        *,
+        operation: str,
+        principal: object,
+        selectors: Mapping[str, object],
+        position: Sequence[BrowseScalar],
+    ) -> IssuedBrowseToken:
+        """Sign once and return the same expiry that is authenticated in the token."""
         if not operation or len(operation.encode("utf-8")) > 160:
             raise ValueError("browse operation identity is invalid")
         canonical_position = _position(list(position))
+        expires_at = int(self._clock()) + self._lifetime_seconds
         body = _canonical_bytes(
             {
-                "expires_at": int(self._clock()) + self._lifetime_seconds,
+                "expires_at": expires_at,
                 "operation": operation,
                 "position": _position_payload(canonical_position),
                 "principal_sha256": _identity(principal),
@@ -145,7 +168,7 @@ class BrowseTokenCodec:
         token = f"{encoded}.{signature}"
         if len(token.encode("ascii")) > MAX_BROWSE_TOKEN_BYTES:
             raise ValueError("browse token exceeds its bounded representation")
-        return token
+        return IssuedBrowseToken(token, expires_at)
 
     def verify(
         self,
@@ -204,5 +227,6 @@ __all__ = [
     "BrowseScalar",
     "BrowseTokenCodec",
     "BrowseTokenError",
+    "IssuedBrowseToken",
     "validate_browse_query",
 ]

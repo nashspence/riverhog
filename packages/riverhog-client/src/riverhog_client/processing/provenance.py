@@ -30,6 +30,8 @@ from riverhog_protocol import (
 )
 from riverhog_protocol.collection_production_provenance import COLLECTION_MEMBER_ROLE
 from riverhog_provenance import (
+    CanonicalCorpusValidator,
+    HistoryFactProgram,
     JournalStore,
     JournalSummary,
     MemberHistoryClosure,
@@ -39,10 +41,18 @@ from riverhog_provenance import (
 )
 from riverhog_provenance_contracts import ExternalReference, require_canonical_uuid_urn
 
+from riverhog_client.history_preparation_stream import HistoryPreparationStream
+from riverhog_client.processing.history_preparation import ClaimedHistoryPreparation
 from riverhog_client.processing.models import ClaimedArtifact
 
 
 class ClaimedProvenanceApi(Protocol):
+    def require_collection_history_preparation(
+        self, collection_id: int, *, archive_root_sha256: str, artifact_id: ArtifactId
+    ) -> str: ...
+    def stream_collection_history_preparation(
+        self, collection_id: int, *, archive_root_sha256: str
+    ) -> HistoryPreparationStream: ...
     def get_collection_provenance_structure(
         self, collection_id: int, object_id: str, *, archive_root_sha256: str
     ) -> bytes: ...
@@ -90,8 +100,10 @@ class ClaimedProvenance:
         artifact: ClaimedArtifact,
         verify_root: Callable[[], None],
         heartbeat: Callable[[], None],
+        preparation: ClaimedHistoryPreparation | None = None,
         history_connection_factory: Callable[..., sqlite3.Connection] | None = None,
-        on_history_storage_open: Callable[[MemberHistoryClosure], None] | None = None,
+        on_history_storage_open: Callable[[CanonicalCorpusValidator | MemberHistoryClosure], None]
+        | None = None,
         history_verification_connection_factory: Callable[..., sqlite3.Connection] | None = None,
         on_history_verification_storage_open: Callable[[MemberHistoryHeads], None] | None = None,
         provenance_connection_factory: Callable[..., sqlite3.Connection] | None = None,
@@ -101,6 +113,7 @@ class ClaimedProvenance:
         self.artifact = artifact
         self.verify_root = verify_root
         self.heartbeat = heartbeat
+        self.preparation = preparation
         self._history_connection_factory = history_connection_factory
         self._on_history_storage_open = on_history_storage_open
         self._history_verification_connection_factory = history_verification_connection_factory
@@ -109,9 +122,24 @@ class ClaimedProvenance:
         self._on_provenance_storage_open = on_provenance_storage_open
         self.verify_root()
         self.heartbeat()
-        value = api.get_collection_artifact_provenance(
-            artifact.root.collection_id, artifact.artifact_id
-        )
+        if preparation is None:
+            value = api.get_collection_artifact_provenance(
+                artifact.root.collection_id, artifact.artifact_id
+            )
+        else:
+            proof, descriptor = preparation.member(artifact)
+            value = {
+                "collection_id": str(artifact.root.collection_id),
+                "archive_root_sha256": artifact.root.archive_root_sha256,
+                "artifact": {
+                    "artifact_id": artifact.artifact_id,
+                    "bytes": str(artifact.bytes),
+                    "sha256": artifact.sha256,
+                },
+                "binding": {"artifact_id": artifact.artifact_id, **descriptor.primary.to_mapping()},
+                "history_binding": proof.binding.to_mapping(),
+                "member_history": descriptor.to_mapping(),
+            }
         if (
             not isinstance(value, Mapping)
             or value.get("collection_id") != str(artifact.root.collection_id)
@@ -148,6 +176,10 @@ class ClaimedProvenance:
         self.verify_root()
 
     def _read_structure(self, path: str) -> Iterator[bytes]:
+        if self.preparation is not None:
+            self.preparation.authorize(self.artifact)
+            yield from self.preparation.read_structure(path)
+            return
         self.heartbeat()
         self.verify_root()
         content = self.api.get_collection_provenance_structure(
@@ -165,6 +197,8 @@ class ClaimedProvenance:
             yield self.summary_at_anchor(selected.journal)
 
     def source_binding_proof(self) -> SourceMemberHistoryBindingProof:
+        if self.preparation is not None:
+            return self.preparation.member(self.artifact)[0]
         self.heartbeat()
         self.verify_root()
         proof = self.api.get_collection_artifact_history_binding_proof(
@@ -227,7 +261,25 @@ class ClaimedProvenance:
 
     def journal_prefix(self, journal_id: str, byte_count: int) -> Iterator[bytes]:
         """Read an exact selected dependency from the claim-pinned archive."""
+        if self.preparation is not None:
+            self.preparation.authorize(self.artifact)
+            yield from self.preparation.journal_prefix(journal_id, byte_count)
+            return
         yield from self._read_journal(journal_id, byte_count)
+
+    def prepared_history_import(
+        self, *, extent: str
+    ) -> tuple[MemberHistoryImport, SourceMemberHistoryBindingProof, HistoryFactProgram]:
+        """Admit one exact import through the reader's shared immutable preparation."""
+        if self.preparation is None:
+            raise RuntimeError("shared history transfer requires its original claimed reader owner")
+        return self.preparation.admit(self.artifact, extent)
+
+    def journal_range(self, journal_id: str, *, start: int, end: int) -> Iterator[bytes]:
+        if self.preparation is None:
+            raise RuntimeError("incremental history transfer requires its original source owner")
+        self.preparation.authorize(self.artifact)
+        yield from self.preparation.journal_range(journal_id, start=start, end=end)
 
     @contextmanager
     def history_closure(self, *, extent: str) -> Iterator[MemberHistoryClosure]:

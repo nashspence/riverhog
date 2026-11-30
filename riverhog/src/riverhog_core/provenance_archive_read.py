@@ -185,8 +185,14 @@ class CanonicalProvenanceArchiveReader:
                 on_storage_open=retain,
             )
             summary = self._scan(index.remember)
-            index.seal()
+            index.finish_volumes()
             self._prepared_summary = summary
+            index.prepare_bindings(
+                (MemberHistoryBinding.from_mapping(row) for row in self.iter_bindings()),
+                expected_count=summary.root.binding_count,
+                expected_root_sha256=summary.root.binding_tree_sha256,
+            )
+            index.seal()
             index.require_open()
             yield self
             index.require_open()
@@ -328,6 +334,8 @@ class CanonicalProvenanceArchiveReader:
     def binding_inclusion(self, artifact_id: str) -> BindingTreeCommitment:
         """Verify and prove one final binding without revealing sibling records."""
 
+        if self._metadata_index is not None and self._prepared_summary is not None:
+            return self._metadata_index.binding_inclusion(artifact_id)
         root = self.scan().root
         commitment = binding_tree_commitment(
             (MemberHistoryBinding.from_mapping(row) for row in self.iter_bindings()),
@@ -339,6 +347,12 @@ class CanonicalProvenanceArchiveReader:
         ):
             raise ProvenanceArchiveReadError("member binding tree differs from the root")
         return commitment
+
+    def member_binding(self, artifact_id: str) -> MemberHistoryBinding:
+        """Seek one exact final member in the prepared root-authenticated index."""
+        if self._metadata_index is None or self._prepared_summary is None:
+            raise RuntimeError("member binding lookup requires original prepared metadata")
+        return self._metadata_index.binding(artifact_id)
 
     def _root(self) -> ProvenanceRootDocument:
         self._require_metadata_open()

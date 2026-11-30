@@ -13,7 +13,7 @@ from riverhog_protocol.collection_workflows import (
     CollectionRootIdentity,
 )
 from riverhog_protocol.workspace_protection import DeclaredWorkspaceProtection
-from riverhog_provenance import JournalStore, MemberHistoryClosure
+from riverhog_provenance import CanonicalCorpusValidator, JournalStore, MemberHistoryClosure
 from time_formats import utc_timestamp_now
 
 from riverhog_client import ApiClient, PrimaryStore
@@ -56,7 +56,8 @@ class ClaimedCollectionRuntime:
         input_retrieval_policy: Literal["available-only", "allow"] = "available-only",
         owned_api: bool = False,
         history_connection_factory: Callable[..., sqlite3.Connection] | None = None,
-        on_history_storage_open: Callable[[MemberHistoryClosure], None] | None = None,
+        on_history_storage_open: Callable[[CanonicalCorpusValidator | MemberHistoryClosure], None]
+        | None = None,
         history_verification_connection_factory: Callable[..., sqlite3.Connection] | None = None,
         on_history_verification_storage_open: Callable[[MemberHistoryHeads], None] | None = None,
         provenance_connection_factory: Callable[..., sqlite3.Connection] | None = None,
@@ -131,7 +132,7 @@ class ClaimedCollectionRuntime:
         if self._closed:
             return
         try:
-            self.reader.close_retrievals()
+            self.reader.close()
         except Exception as exc:
             raise RuntimeError("failed to cancel active claimed collection retrieval jobs") from exc
         self._closed = True
@@ -214,7 +215,8 @@ class CollectionTransformRuntime:
         input_retrieval_policy: Literal["available-only", "allow"] = "available-only",
         owned_api: bool = False,
         history_connection_factory: Callable[..., sqlite3.Connection] | None = None,
-        on_history_storage_open: Callable[[MemberHistoryClosure], None] | None = None,
+        on_history_storage_open: Callable[[CanonicalCorpusValidator | MemberHistoryClosure], None]
+        | None = None,
         history_verification_connection_factory: Callable[..., sqlite3.Connection] | None = None,
         on_history_verification_storage_open: Callable[[MemberHistoryHeads], None] | None = None,
     ) -> None:
@@ -339,7 +341,7 @@ class CollectionTransformRuntime:
         if self._incremental_writer is not None:
             self._incremental_writer.stop()
         try:
-            self.reader.close_retrievals()
+            self.reader.close()
         except Exception as exc:
             raise RuntimeError("failed to cancel active transform retrieval jobs") from exc
         self._closed = True

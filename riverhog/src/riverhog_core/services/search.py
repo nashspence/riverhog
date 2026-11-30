@@ -19,7 +19,6 @@ from state_schema import read_snapshot
 from riverhog_core.app_permissions import CATALOG_READ, Principal
 from riverhog_core.artifact_access import artifact_scope_filter
 from riverhog_core.browse import bounded_page, keyset_statement, validate_page_size
-from riverhog_core.canonical_discovery_search import discover_artifacts
 from riverhog_core.catalog_db import SessionFactory, make_session_factory
 from riverhog_core.catalog_models import (
     CollectionArtifactRecord,
@@ -28,6 +27,7 @@ from riverhog_core.catalog_models import (
     CollectionTagRecord,
 )
 from riverhog_core.collection_access import collection_access_filter, require_collection_access
+from riverhog_core.discovery_queries import DiscoveryQueries, DiscoveryTokenIssuer
 from riverhog_core.runtime_config import RuntimeConfig
 
 _SORT_FIELDS = closed_literal_values(SearchSort)
@@ -47,18 +47,29 @@ class SqlAlchemySearchService:
         session_factory: SessionFactory | None = None,
     ) -> None:
         self._session_factory = session_factory or make_session_factory(config.database_url)
+        self._discovery = DiscoveryQueries(
+            self._session_factory,
+            concurrency=config.discovery_query_concurrency,
+            reap_batch_size=config.discovery_query_reap_batch_size,
+        )
 
     def discover(
         self,
         *,
         request: ArtifactDiscoveryRequest,
         position: tuple[object, ...] | None,
+        issue_token: DiscoveryTokenIssuer,
         principal: Principal | None = None,
     ) -> dict[str, object]:
-        with read_snapshot(self._session_factory) as session:
-            return discover_artifacts(
-                session, request=request, principal=principal, position=position
-            )
+        return self._discovery.page(
+            request=request, principal=principal, position=position, issue_token=issue_token
+        )
+
+    def reap_expired_queries(self) -> int:
+        return self._discovery.reap_expired()
+
+    def close(self) -> None:
+        self._discovery.close()
 
     def search(
         self,

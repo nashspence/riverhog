@@ -58,7 +58,7 @@ def test_archive_rebuild_resumes_after_a_committed_member_and_preserves_the_old_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fixture = publish_shared_history(tmp_path, members=2)
-    stage = rebuild.stage_relevant_member
+    stage = rebuild.stage_compact_member
     attempts = 0
 
     def interrupt(session, **kwargs):
@@ -72,7 +72,7 @@ def test_archive_rebuild_resumes_after_a_committed_member_and_preserves_the_old_
         with session_scope(fixture.container.session_factory) as session:
             active = session.get(State, fixture.collection_id).active_build_id
         with monkeypatch.context() as scoped:
-            scoped.setattr(rebuild, "stage_relevant_member", interrupt)
+            scoped.setattr(rebuild, "stage_compact_member", interrupt)
             with pytest.raises(RuntimeError, match="qualification interruption"):
                 fixture.container.provenance.rebuild_index(fixture.collection_id)
         with session_scope(fixture.container.session_factory) as session:
@@ -96,7 +96,7 @@ def test_superseded_archive_rebuild_cannot_change_the_new_worker_fence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fixture = publish_shared_history(tmp_path, members=1)
-    stage = rebuild.stage_relevant_member
+    stage = rebuild.stage_compact_member
     replacement = ""
 
     def replace_fence(session, **kwargs):
@@ -107,7 +107,7 @@ def test_superseded_archive_rebuild_cannot_change_the_new_worker_fence(
 
     try:
         with monkeypatch.context() as scoped:
-            scoped.setattr(rebuild, "stage_relevant_member", replace_fence)
+            scoped.setattr(rebuild, "stage_compact_member", replace_fence)
             with pytest.raises(StaleIndexBuild, match="fence"):
                 fixture.container.provenance.rebuild_index(fixture.collection_id)
         with session_scope(fixture.container.session_factory) as session:

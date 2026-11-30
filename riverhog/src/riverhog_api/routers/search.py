@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated, cast
 
 from fastapi import Query
-from http_api_contracts import mutable_browse_operation
+from http_api_contracts import BrowseScalar, IssuedBrowseToken, mutable_browse_operation
 from riverhog_protocol import ArtifactDiscoveryRequest, CollectionIdParameter, SearchSort, SortOrder
 
 from riverhog_api.auth import CatalogReader
@@ -36,12 +36,17 @@ def discover_artifacts(
         page_token=page_token,
         selectors=selectors,
     )
-    payload = page_payload(
-        container.search.discover(request=request, position=position, principal=principal),
-        container=container,
-        principal=principal,
-        operation="artifact-discovery",
-        selectors=selectors,
+
+    def issue_token(next_position: tuple[BrowseScalar, ...]) -> IssuedBrowseToken:
+        return container.browse_tokens.issue_receipt(
+            operation="artifact-discovery",
+            principal={"principal_id": principal.id, "key_id": principal.key_id},
+            selectors=selectors,
+            position=next_position,
+        )
+
+    payload = container.search.discover(
+        request=request, position=position, principal=principal, issue_token=issue_token
     )
     return DiscoveryPageOut.model_validate(payload)
 

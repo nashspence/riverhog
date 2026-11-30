@@ -79,6 +79,7 @@ from riverhog_provenance import (
     validate_journal,
 )
 
+from tests.support.history_preparation import HistoryJournalReceiverApi, HistoryPreparationApi
 from tests.support.prepared_primary import custody_receipt, inventory_from_rows
 
 WORK_ID = "3" * 64
@@ -624,7 +625,7 @@ def test_maintained_client_runtimes_release_completed_retrievals_promptly(
     runtime.close()
 
 
-class UploadApi:
+class UploadApi(HistoryJournalReceiverApi):
     def __init__(self) -> None:
         self.registered: list[dict[str, Any]] = []
         self.registration_batches: list[list[dict[str, Any]]] = []
@@ -1026,7 +1027,7 @@ class UploadApi:
         pass
 
 
-class InputHistoryApi:
+class InputHistoryApi(HistoryPreparationApi):
     """One source archive with an exact primary and explicitly bound late claim."""
 
     def __init__(self, collection_id: int, artifact_id: ArtifactId, content: bytes) -> None:
