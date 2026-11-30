@@ -255,6 +255,7 @@ def test_operational_responses_reject_contradictory_state_evidence() -> None:
 def test_finalized_upload_sessions_require_immutable_evidence() -> None:
     payload = {
         "collection_id": "1",
+        "archive_generation": "f" * 64,
         "created_at": "2026-08-25T00:00:00.000000000Z",
         "ingest_source": None,
         "description": None,
