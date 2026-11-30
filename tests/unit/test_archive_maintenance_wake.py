@@ -38,6 +38,12 @@ class _Uploads:
         self.callback()
 
 
+def _container(uploads=None):
+    return SimpleNamespace(
+        collection_uploads=uploads or _Uploads(), collection_workflows=_Uploads()
+    )
+
+
 def _start(container_provider, *, interval=86400, receive=0.01):
     return asyncio.create_task(
         api_app._run_archive_upload_reaper(
@@ -145,7 +151,7 @@ def test_notification_during_a_sweep_remains_pending_for_the_next_full_sweep(mon
     async def exercise():
         loop = asyncio.get_running_loop()
         uploads = _Uploads()
-        container = SimpleNamespace(collection_uploads=uploads)
+        container = _container(uploads)
         entered, finished = asyncio.Event(), asyncio.Event()
         release = threading.Event()
         turns = []
@@ -181,7 +187,7 @@ def test_fresh_hint_interrupts_receiving_cadence_with_a_full_sweep(monkeypatch):
     async def exercise():
         loop = asyncio.get_running_loop()
         uploads = _Uploads(active=True)
-        container = SimpleNamespace(collection_uploads=uploads)
+        container = _container(uploads)
         receiving, finished = asyncio.Event(), asyncio.Event()
         turns = []
 
@@ -223,14 +229,17 @@ def _idle_container():
     def service(*names):
         return SimpleNamespace(**{name: Mock(return_value=0) for name in names})
 
+    workflows = _Uploads()
+    for name in (
+        "requeue_interrupted_disposition_sets_for_startup",
+        "reap_expired_claims",
+        "process_due_disposition_sets",
+        "process_due_outcome_sets",
+    ):
+        setattr(workflows, name, Mock(return_value=0))
     return SimpleNamespace(
         collection_uploads=uploads,
-        collection_workflows=service(
-            "requeue_interrupted_disposition_sets_for_startup",
-            "reap_expired_claims",
-            "process_due_disposition_sets",
-            "process_due_outcome_sets",
-        ),
+        collection_workflows=workflows,
         archive_copy_jobs=service("requeue_interrupted_jobs_for_startup", "process_due"),
         collection_deletions=service("process_due"),
         collection_descriptions=service("requeue_interrupted_for_startup", "process_due"),
@@ -241,6 +250,7 @@ def _idle_container():
         ),
         lifecycle_events=service("reap_expired_contexts"),
         catalog_sync=service("reap_expired_history"),
+        search=service("reap_expired_queries"),
     )
 
 
@@ -272,6 +282,7 @@ def test_stale_burst_runs_one_full_bounded_sweep_including_unrelated_owners(
                 container.collection_uploads.process_due_provenance_journal_validations,
                 container.collection_uploads.process_due_custody_receipts,
                 container.catalog_sync.reap_expired_history,
+                container.search.reap_expired_queries,
                 container.collection_uploads.process_due_finalizations,
                 container.collection_uploads.reap_expired_custody_transfers,
                 container.collection_workflows.reap_expired_claims,
@@ -284,7 +295,7 @@ def test_stale_burst_runs_one_full_bounded_sweep_including_unrelated_owners(
                 container.collection_tags.process_due,
                 container.lifecycle_events.reap_expired_contexts,
             ]
-            assert len(steady) == 15 and [call.call_count for call in steady] == [2] * 15
+            assert len(steady) == 16 and [call.call_count for call in steady] == [2] * 16
             record_property("coalesced_notifications", 1024)
             record_property("full_sweeps_including_startup", 2)
             record_property("steady_owner_method_calls", sum(call.call_count for call in steady))
@@ -304,7 +315,7 @@ def test_timer_finds_new_work_without_a_notification(monkeypatch):
     async def exercise():
         loop = asyncio.get_running_loop()
         uploads = _Uploads()
-        container = SimpleNamespace(collection_uploads=uploads)
+        container = _container(uploads)
         found, followed_up = loop.create_future(), loop.create_future()
         ready = False
         turns = []
@@ -356,8 +367,8 @@ def test_timer_finds_new_work_without_a_notification(monkeypatch):
 def test_provider_change_rebinds_owner_and_shutdown_ignores_late_hint(monkeypatch):
     async def exercise():
         loop = asyncio.get_running_loop()
-        first = SimpleNamespace(collection_uploads=_Uploads())
-        second = SimpleNamespace(collection_uploads=_Uploads())
+        first = _container()
+        second = _container()
         selected = first
         swept = asyncio.Event()
         turns = []
@@ -391,11 +402,14 @@ def test_provider_change_rebinds_owner_and_shutdown_ignores_late_hint(monkeypatc
     asyncio.run(exercise())
 
 
-def test_failed_provider_binding_can_return_to_and_rebind_the_original_owner(monkeypatch):
+@pytest.mark.parametrize("conflicting_owner", ("collection_uploads", "collection_workflows"))
+def test_failed_provider_binding_can_return_to_and_rebind_the_original_owner(
+    monkeypatch, conflicting_owner
+):
     async def exercise():
         loop = asyncio.get_running_loop()
-        first = SimpleNamespace(collection_uploads=_Uploads())
-        second = SimpleNamespace(collection_uploads=_Uploads())
+        first = _container()
+        second = _container()
         selected = first
         swept, attempted = asyncio.Event(), asyncio.Event()
         foreign_callback = Mock()
@@ -413,7 +427,8 @@ def test_failed_provider_binding_can_return_to_and_rebind_the_original_owner(mon
             return False
 
         monkeypatch.setattr(api_app, "_process_archive_maintenance", process)
-        with second.collection_uploads.archive_maintenance_wakeup(foreign_callback):
+        foreign = getattr(second, conflicting_owner)
+        with foreign.archive_maintenance_wakeup(foreign_callback):
             task = _start(provider, interval=0.1)
             try:
                 await asyncio.wait_for(swept.wait(), timeout=5)
@@ -422,7 +437,12 @@ def test_failed_provider_binding_can_return_to_and_rebind_the_original_owner(mon
                 first.collection_uploads.notify()
                 await asyncio.wait_for(attempted.wait(), timeout=5)
                 assert first.collection_uploads.callback is None
-                assert second.collection_uploads.callback is foreign_callback
+                assert first.collection_workflows.callback is None
+                assert foreign.callback is foreign_callback
+                if conflicting_owner == "collection_workflows":
+                    assert second.collection_uploads.callback is None
+                    assert second.collection_uploads.bindings == 1
+                    assert second.collection_uploads.detachments == 1
                 selected = first
                 await asyncio.wait_for(swept.wait(), timeout=5)
                 assert turns == [first, first]
@@ -432,9 +452,49 @@ def test_failed_provider_binding_can_return_to_and_rebind_the_original_owner(mon
             finally:
                 await _cancel(task)
             assert first.collection_uploads.detachments == 2
-            assert second.collection_uploads.callback is foreign_callback
-            assert second.collection_uploads.detachments == 0
+            assert foreign.callback is foreign_callback
+            assert foreign.detachments == 0
             foreign_callback.assert_not_called()
-        assert second.collection_uploads.detachments == 1
+        assert foreign.detachments == 1
+
+    asyncio.run(exercise())
+
+
+def test_workflow_owner_change_rebinds_both_sources_to_the_same_wake(monkeypatch):
+    async def exercise():
+        loop = asyncio.get_running_loop()
+        first = _container()
+        second = _container(first.collection_uploads)
+        selected = first
+        swept = asyncio.Event()
+        turns = []
+
+        def process(container, *, startup_recovery=False, execution_only=False):
+            assert not execution_only
+            turns.append(container)
+            loop.call_soon_threadsafe(swept.set)
+            return False
+
+        monkeypatch.setattr(api_app, "_process_archive_maintenance", process)
+        task = _start(lambda: selected)
+        try:
+            await asyncio.wait_for(swept.wait(), timeout=5)
+            swept.clear()
+            selected = second
+            first.collection_workflows.notify()
+            await asyncio.wait_for(swept.wait(), timeout=5)
+            assert turns == [first, second]
+            assert first.collection_workflows.callback is None
+            assert first.collection_workflows.detachments == 1
+            assert first.collection_uploads.bindings == 2
+            assert first.collection_uploads.detachments == 1
+            assert (
+                second.collection_uploads.callback.__self__
+                is second.collection_workflows.callback.__self__
+            )
+        finally:
+            await _cancel(task)
+        assert second.collection_uploads.callback is None
+        assert second.collection_workflows.callback is None
 
     asyncio.run(exercise())

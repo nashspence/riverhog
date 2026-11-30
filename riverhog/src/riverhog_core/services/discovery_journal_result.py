@@ -159,7 +159,7 @@ class DiscoverySealedJournalOwner:
         directory = self.resources.enter_context(
             lease_journal_validation_workspace(
                 root,
-                self.admission.job.workspace_id,
+                self.admission.job.directory_id,
                 shared=True,
                 on_custody=self.retain_custody,
                 receiver=self.lease,

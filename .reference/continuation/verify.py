@@ -29,7 +29,7 @@ def main() -> None:
     parser.add_argument('--extract', type=Path)
     args = parser.parse_args()
     reference = Path(__file__).resolve().parents[1]
-    manifest = json.loads((reference / 'live-upload/SHA256SUMS.json').read_text())
+    manifest = json.loads((reference / 'continuation/SHA256SUMS.json').read_text())
     for name, expected in manifest.items():
         safe_relative(name)
         path = reference / name
@@ -37,10 +37,11 @@ def main() -> None:
         with path.open('rb') as stream:
             size, sha = digest(stream)
         assert (size, sha) == (expected['bytes'], expected['sha256']), name
-    archive_path = reference / 'live-upload/evidence.tar.xz'
+    archive_path = reference / 'continuation/evidence.tar.xz'
     with tarfile.open(archive_path, 'r:xz') as archive:
         members = archive.getmembers()
         assert all(m.isfile() for m in members)
+        assert len(members) == len({m.name for m in members})
         for member in members:
             safe_relative(member.name)
         inventory_stream = archive.extractfile('evidence/SHA256SUMS.json')

@@ -55,7 +55,7 @@ _TABLES = (
 
 def enqueue_retirement(session: Session, scan: Scan) -> None:
     """Retain the old private attempt identity in the same reset transaction."""
-    key = (scan.collection_id, scan.journal_id, scan.attempt_id)
+    key = (scan.collection_id, scan.journal_id, scan.preparation_id)
     row = session.get(Retirement, key)
     if row is not None:
         if row.directory_id != scan.directory_id or row.algorithm != RETIREMENT_ALGORITHM:
@@ -65,7 +65,7 @@ def enqueue_retirement(session: Session, scan: Scan) -> None:
         Retirement(
             collection_id=scan.collection_id,
             journal_id=scan.journal_id,
-            retired_attempt_id=scan.attempt_id,
+            retired_attempt_id=scan.preparation_id,
             directory_id=scan.directory_id,
             algorithm=RETIREMENT_ALGORITHM,
             version=0,
@@ -95,6 +95,7 @@ def _current(
         .where(
             *source_owner._upload_journal_validation_fence(source),
             Scan.attempt_id == source.attempt_id,
+            Scan.preparation_id == source.preparation_id,
             Scan.directory_id == source.directory_id,
         )
     )
@@ -131,7 +132,7 @@ def _begin(
     if (
         not attempt
         or not directory
-        or attempt == source.attempt_id
+        or attempt == source.preparation_id
         or algorithm != RETIREMENT_ALGORITHM
         or not 0 <= phase < len(_TABLES)
     ):
@@ -243,7 +244,7 @@ def _fence(work: _Work) -> tuple[Any, ...]:
 def _delete_batch(session: Session, work: _Work, *, row_budget: int) -> int:
     if type(row_budget) is not int or not 1 <= row_budget <= _ROW_BUDGET:
         raise ValueError("retired preparation row budget must be between 1 and 64")
-    if work.retired_attempt_id == work.source.attempt_id or not 0 <= work.phase < len(_TABLES):
+    if work.retired_attempt_id == work.source.preparation_id or not 0 <= work.phase < len(_TABLES):
         raise RuntimeError("current preparation cannot be retired")
     table = cast(Table, _TABLES[work.phase])
     keys = tuple(table.primary_key.columns)

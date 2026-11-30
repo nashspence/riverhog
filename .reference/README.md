@@ -1,127 +1,177 @@
-# Issue 991: coordinated live-upload reference
+# Completed-prefix continuation reference
 
-**This candidate is supplied for independent evaluation. Composed growth acceptance remains withheld.** The source/transfer, live custody, compact discovery and query-owner changes are joined in one reviewable tree, but extending selected prefixes still repeats Native, epoch and topology preparation over old bytes. The real-publication observations below are separate evidence and do not override that counterexample.
+This handoff responds to [the integration review on issue 991](https://github.com/nashspence/riverhog/issues/991#issuecomment-7268272104). It continues the same coordinated source, custody and compact-query candidate. **Safe completed-prefix continuation is implemented and exercised. General composed growth acceptance remains withheld: invalidating a private dense ordering still causes repeated affected-graph work. The complete small live publication remains unsuccessful: the final attempt reaches the unchanged destination deadline after four returned appends.** Its source publication completes and all observed original and logical resources are received; those successes do not establish destination completion or recovery.
 
-Request: [comment 7264002913](https://github.com/nashspence/riverhog/issues/991#issuecomment-7264002913). Requested patch base: `a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af`. Supplied Native input `2a3b05552d636fd3724300f6034ed4246ca59398` is included. The approved v2 exact destination/history-selection receipt remains in place; the withdrawn forensic provider-receipt directory and new archive carrier do not return.
+This is a non-authoritative [Proffer](https://github.com/nashspence/proffer/tree/2ce5e15c3191fcdc2be70213c0170f57c852a883) reference for independent evaluation. Record validation is not integration acceptance.
 
-Final source: `45bc378a07aa0f495177fb59312d900e331fdc38`, tree `d722012af45010427ebf08fb1f8208d39bea11c5`. The source bundle retains this exact commit and all tested arm checkpoints. A fresh repository seeded only with the requested base fetched the bundle and passed full Git object verification; see `live-upload/bundle-verification.json`. The published reference commit also contains this evidence directory; its separate publication record verifies whole-tree identity with the locally supplied reference commit.
+## Exact source
 
-PR #1014 merged during this work at `806017f830e9be3b30b24e6a9534bf233049cd1c`, subsequently inspected. Its only source difference from the requested base is the response-contract fixture correction already included here. The integration agent's [merge update](https://github.com/nashspence/riverhog/issues/991#issuecomment-7266828692) does not grant growth or throughput acceptance to this candidate.
+| Item | Identity |
+| --- | --- |
+| Supplied candidate | `4a6a863e556f93e505728e21d8e6e2b9dc01190b` |
+| Candidate tree | `02c27e189eb59a2788912750a4f0483aa468f8ae` |
+| Continued source | `45bc378a07aa0f495177fb59312d900e331fdc38` |
+| Previous reference | `ea8845f72af6bf0216bfb7c7a7eea9a3bd02dac3` |
+| Full patch/bundle prerequisite | `a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af` |
+| Later inspected receipt-only main | `806017f830e9be3b30b24e6a9534bf233049cd1c` |
 
-## First review steps
+`continuation/source.patch` contains the coordinated candidate from the original requested base. `continuation/delta-from-45bc.patch` isolates this continuation work. The bundle reconstructs the exact candidate and its tested checkpoints. A fresh repository seeded with only the base commit and its required Git objects (2,806 objects total), with no alternates, successfully fetched the bundle and passed full strict Git object verification.
 
-Read the repeated-prefix counterexample before selecting integration work. Then verify the exact artifacts:
+The intermediate change from `1898855…` to `8784951…` corrects one new test fixture's epoch to the schema's 64-character hexadecimal form. Product code and growth declarations are identical at those two checkpoints. The later `b21a107d…` adds the narrowly scoped retirement writer-admission deferral described below. `9253af48…` removes one extra blank line from that new test's imports; its product code is identical to `b21a107d…`. Final `4a6a863e…` additionally distinguishes an ordinary stale source selection from missing evidence under a still-current source, using one indexed certificate snapshot. Earlier results below retain their actual source identities.
 
-```sh
-python .reference/live-upload/verify.py --extract /tmp/riverhog-991-evidence
-git bundle verify .reference/live-upload/source.bundle
-git fetch .reference/live-upload/source.bundle refs/heads/work/991-live-coordinated:refs/heads/reference-991-reproduce
-git worktree add /tmp/riverhog-991-reproduce reference-991-reproduce
+## 1. Accepted lineage and fresh authority
+
+The application records one canonical, nonrecursive predecessor record only after its existing sealed-result admission checks establish a completed Native prefix. Capture keeps the same owned directory and accepted bytes, while the new finite source receives fresh capture and validation attempt identities.
+
+Job selection preserves the predecessor's original source, certificate, progress and worker identity. It atomically transfers ownership of the retained physical directory to a new job. The old job becomes retirement metadata; its transferred-storage flag prevents its retirement from deleting the successor's database.
+
+`JournalValidationSession.continue_retained` verifies the exact old completed binding against the retained ledger and verifies the newly authorized finite source. Catalog, profile/mode, journal and directory identities remain pinned. Source bytes and source version must increase. Frame count may stay equal so malformed trailing bytes reach the ordinary framing rejection path. A missing or inconsistent old database is rejected rather than recreated.
+
+The application must receive original Sessions, borrowed readers, constructions and workspace leases before Native rebinding. A live original borrower blocks the transition. Uncertain close and failed construction continue to occupy their original capacity. An acknowledgement-loss retry can adopt only the exact intended Native postimage under a newer worker epoch; it does not repeat the transition or reset accepted state.
+
+The transaction changes three control rows and retains accepted frames, SHA continuation, semantic facts and graph state. The existing semantic and terminal gate admits the suffix. This does not create an optional resumability layer or a new archive recovery promise.
+
+### Measured prefix work
+
+The three maintained empty-topology controls compare the same source shapes with the earlier reference. Each column is one owner's JSON-read count; overlapping owners are not added together.
+
+| Initial frames / selected prefixes | Final unique framed bytes | Previous JSON bytes per Native/epoch/topology owner | New JSON bytes per owner | New old-prefix Native JSON bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 2 / 2 | 7,686 | 14,206 | 7,680 | 0 |
+| 4 / 2 | 9,998 | 18,822 | 9,988 | 0 |
+| 2 / 3 | 8,842 | 23,040 | 8,834 | 0 |
+
+Every selected prefix used a fresh attempt and the same retained Native directory. All original constructions and storage were received; checked-out catalog connections were zero. Native framing-window bytes are separately recorded and are not equated with exact decoded JSON bytes.
+
+Two completed opening controls at prior depths two and four each observed a 2,446-byte predecessor record, five currentness calls, two original-custody checks (12 stat calls and six UID checks), and a Native rebind with 39 SQL statements, 28 returned rows, three changed rows, zero source-payload bytes and zero adjacency rows. Own codec work, after subtracting actual named children, was 6,205 decoded and 8,912 encoded bytes in each case. These are finite control observations, not a constant bound on future graph repair.
+
+The opening declaration now charges predecessor control width, its actual codecs, currentness and custody checks. A separate investigation found an existing omitted primary-facts invalidation query in ordinary source replacement and retirement. The schema's unique collection index bounds that invalidation to one row. Its SQL, changed row and UUID are now explicitly charged and observed; accepted-prefix extensions still perform no such invalidation.
+
+## 2. Nonempty graphs, cycle safety and the remaining rank failure
+
+Finite certificates had allowed direct arcs to bypass the online DAG. Continuing such a prefix into online checking would otherwise omit the earlier certified arcs. The candidate retains those direct arcs and seeds them into the ordinary online owner in bounded, checkpointed units before the first online edge. Correction and retraction keep their existing graph replacement and semantic ownership.
+
+The private workspace and semantic algorithm versions advance together. Older private workspaces lacking the required retained arc queue are rejected. The archive carrier and protected preservation contracts are unchanged.
+
+Three maintained seed witnesses supplied 48 actual primitive samples across 1, 33, 129 and 1,025 retained arcs and row budgets 1, 3, 16 and 64. They use cold SQLite connections, deny documentary payload reads, check indexed query plans, record actual child invocations and finish to the exact expected graph. Disjoint arcs exercise five writes per admitted arc. The first fallback charges one indexed pass over the retained direct arcs; B-tree comparison, physical I/O and arbitrary future graph-repair costs are not proved by these primitive measurements.
+
+The application retains direct facts, topology and rank preparation across accepted prefixes. Ordering-consistent extensions can reuse prior ranks. An invalidating edge invokes bounded reset and reranking of the affected epoch and graph kind.
+
+| Shape | Initial edges | Prefixes | Rank work items at each prefix | Total reset vertices |
+| --- | ---: | ---: | --- | ---: |
+| Forward | 2 | 2 | 8, 0 | 0 |
+| Prepend | 2 | 2 | 8, 14 | 3 |
+| Forward | 4 | 2 | 14, 0 | 0 |
+| Prepend | 4 | 2 | 14, 22 | 5 |
+| Forward | 2 | 3 | 8, 0, 0 | 0 |
+| Prepend | 2 | 3 | 8, 14, 18 | 7 |
+
+Each later prefix introduces one new edge and only 1,595 framed bytes / 1,593 JSON bytes. Exact Native, epoch and topology source reads remain suffix-only. The prepend is a valid new used State → prior generated State edge. Repeated prepends nevertheless force dense old ranks to move. Source inspection also shows that an acyclic batch of new forward vertices can invalidate the chosen positions when its arcs arrive in an inconvenient iteration order; that additional batch is not an executed arm of the table above.
+
+**These private rank outputs are not automatically necessary public results.** The implementation still permits work proportional to the sum of affected graph sizes across prefixes, even while each individual unit is bounded. This is a remaining growth validation failure. The experiment does not establish an intrinsic lower bound for preserved Native/history semantics, and it does not justify an intent exception. Stable order labels or stronger incremental repair remain implementation directions; neither is claimed implemented here.
+
+## 3. Independent prefix, depth and sibling observations
+
+The composed diagnostic uses the maintained authenticated source-preparation fixture and ordinary `CanonicalHistoryTransfer.accept`, forwarding actual destination create/append/seal operations to the service and retained Native validator. `D` is documentary fork depth, `P` counts members selecting increasing prefixes, and `M` counts additional siblings selecting the final prefix. Total members are explicitly `P + M`. These four arms ran on `1be819e…`, before the later Native opening and job-accounting corrections; their receipts retain that exact scope.
+
+| P | D | M | Unique journals | Final unique journal bytes | Direct facts | Direct edges | Native exact JSON bytes | Reset vertices | Native originals received |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 2 | 2 | 10 | 59,324 | 261 | 62 | 59,294 | 2 | 11 |
+| 3 | 2 | 2 | 12 | 73,543 | 327 | 78 | 73,505 | 5 | 14 |
+| 2 | 4 | 2 | 12 | 62,186 | 279 | 66 | 62,152 | 2 | 13 |
+| 2 | 2 | 4 | 14 | 84,572 | 375 | 90 | 84,530 | 2 | 15 |
+
+Source read, append and capture bytes equal final unique journal bytes in every arm. Epoch, topology and Native each read the corresponding exact JSON count. Old-prefix Native JSON reads are zero. Structures and source-proof byte envelopes are separate in `composed-summary.json`; historical selected prefix lengths are not counted as new input.
+
+Each arm received its source preparation, original streams, all observed Native constructions and storage, and removed its transfer directory. Exact imported State references matched the original primary summaries. Repeated accepted selection produced no increase in the observed transfer counters and no additional source direct-fact rows; internal SQL, guards and currentness work were not exhaustively counted. Fresh revoked-source and changed-scope attempts were rejected. All four original processes exited 0, serially, within 360 seconds. Measured Native read parallelism was one; this does not establish unused productive capacity.
+
+These arms do not execute actual source archive publication, shared required completion followed by another processing generation, destination archive publication or destination recovery. They also do not count every source SQLite VM operation. They are composed behavioral and growth observations, not acceptance of the complete operation bound. The separate next-generation observer proposal is explicitly unexecuted.
+
+## 4. Maintenance notifications and observation
+
+The existing maintenance wake owner is now bound to both upload and workflow services. Newly durable payload readiness and initial disposition sealing notify it after their transaction has committed and the original Session has closed. Rollback, rejection and duplicate receiving do not manufacture readiness hints. Lost acknowledgement still relies on durable selection and existing fallback behavior.
+
+Receiving cadence, full-sweep timers, fences and worker limits are unchanged. Forty-four focused controls cover notifications, actual due selection, rollback/lost reply, paired binding, original worker receiving and exception paths.
+
+The publication observer records actual parent/member selections, semantic eligibility and pending primary verification, admission outcomes, notifications, waits and original work intervals. It does not infer CPU activity from an outstanding future. Its receiving summary distinguishes absent witness coverage from an explicitly unreceived original or a nonzero retained context.
+
+### A second, distinct retirement boundary
+
+The first new live observation at `8784951…` established both early receipts while open, but source finalization reached its unchanged deadline. Archive manifest, recovery and tag-head objects had been written by process second 69.121; catalog indexing remained at zero members/facts. The old primary-facts job remained in its `corpus` retirement phase, so the canonical index could not open its new owner.
+
+Seven actual retirement results failed at `BEGIN IMMEDIATE`, before any retirement compare-and-swap. The generic registry classified each as uncertain work, retained that original for closure, and used its existing 30-second receiving retry. The trace shows seven failed work originals interleaved with six successful receiving-only originals. This was not a missed wake: 1,623 archive-maintenance originals started during `source.finish`, with no gap above 0.633 seconds. Both durable payload notifications were followed by matching nonempty custody selection within 26 milliseconds. No continuously held writer Session or specific competing connection was established.
+
+The final candidate converts only recognized catalog contention during writer acquisition, before any retirement statement, into a private deferral. After the transaction and Session unwind, the actor follows its ordinary positive original-receiving path. It reports actual disposed bytes and file progress even when the catalog phase has not changed. A fresh turn must revalidate the exact old catalog job, root and namespace. Final deletion deferral preserves `catalog_received=False` after physical receiving. Compare-and-swap, commit, rollback and close failures retain their existing uncertain-original handling. Timers and finalizer admission behavior are unchanged.
+
+Six real held-writer phase controls demonstrate immediately admissible fresh turns while the 30-second uncertain-original setting remains configured. Two close-failure controls and four post-admission commit-failure controls keep the original resources charged. These twelve controls and four existing measured lifecycle controls passed on `b21a107d…`. The existing growth controls contain 28 measured samples; the acquisition classifier introduces no new database statement.
+
+### Distinguish a stale selection from lost finite evidence
+
+The next live observation at `9253af48…` completed source publication, but failed during the first destination append at certificate construction, before new job selection or Native opening. Its saved destination jobs were already complete and their journal rows were sealed, with matching attempt, preparation, directory, byte, digest and terminal successor-version bindings. The persisted state does not show a relabelled or mismatched predecessor.
+
+Source inspection exposed an ordinary race: one caller can commit the terminal sealed state after another restores the complete rank preparation but before that second caller reads its certificate manifest. The previous inner join represented both a retired source selection and a still-current source with missing preparation as the same absent row. The final candidate uses one indexed snapshot starting from the exact source-fenced journal, with the exact preparation identity and version in a left join. No current journal means typed stale selection. A current journal without its exact manifest still fails closed.
+
+The deterministic owner control performs a real terminal publication between real rank restoration and the manifest query. It forbids job selection and both Native opening paths, keeps the completed job unchanged, and checks that the rejected passive construction and its scope are actually received. Five changed-source controls and five current-source preparation faults preserve the distinction. All eleven new cases, seventeen existing certificate cases and the maintained constructor growth witness passed on `4a6a863e…`. Its fourteen actual growth samples retained the existing bounds and indexed SEARCH/no-SCAN plans, with zero changed rows and source payload reads. This demonstrates the specific interleaving; the live run's persisted state alone does not prove the precise thread schedule.
+
+## 5. Real publication witness
+
+All three observations use the same frozen observer, input bank and finite fixture: two source members and six destination outputs in two media/XMP/ZIP groups; SQLite; maintained FastAPI lifespan and reapers; SDK manual workers disabled; TestClient HTTP; official age 1.3.1; KDF work factor 1; raw/pack thresholds 1; and a disposable fixture key with a 1 MiB download allowance. The encrypted fixture store fsyncs ciphertext writes. None of these observations qualifies a production provider, security latency or full stove execution.
+
+The process limit remains 360 seconds. Source and destination publication each retain the 240-second limit. The destination clock starts before its writer and includes verification, original receiving and cleanup; it is never reset. Complete-boundary times are diagnostic elapsed wall times, not CPU or throughput measurements.
+
+| Attempt | Exact source | Original process outcome | Last completed boundary | Final receiving |
+| --- | --- | --- | --- | --- |
+| `publication-01` | `8784951…` | Exit 1 after 253.069 s; source deadline | Two early custody receipts while open; archive objects written, catalog publication unfinished | All physical originals received; one logical finalizer context and one ordinary retention reservation remain |
+| `publication-02` | `9253af48…` | Exit 1 after 149.662 s; certificate source error | Source publication complete at 81.384 s; first destination append did not return | Positive physical and logical receiving; zero observed residuals |
+| `publication-03` | `4a6a863e…` | Exit 1 after 329.416 s; destination deadline | Source publication complete at 83.647 s; four destination appends returned | Positive physical and logical receiving; zero observed residuals |
+
+Each original child exit was received. None of these three runs was killed by the outer 360-second limit. `publication-01` reached its source deadline; `publication-03` reached its destination deadline. The latter's first deadline observation was at destination second 240.110 / process second 324.465, before an API POST during the fifth append. Its four returned appends occurred at process seconds 147.726, 187.154, 226.052 and 291.880. The complete child boundary including receiving ended at process second 325.061, with the outer receipt arriving at 329.416.
+
+The final attempt's early source receipts arrived while the collection remained open; source publication then completed. The retirement and certificate errors from the earlier attempts did not recur as terminal errors. The experiment still did not reach all six destination appends, destination finish/publication, shared required completion, scratch removal or fresh independent archive-only verification. Its failed runtime is deliberately retained as diagnostic evidence. The additional ordinary next-generation proposal remains unexecuted.
+
+The final cleanup verdict is positive for the actual observed resources: 213 physical originals collected and received; 2,174 maintenance originals returned; 36 Native construction originals received (35 begun and one passive); three primary owners received; and zero remaining logical contexts, shared retention reservations/targets, Native storage tickets and payload-input charges. This is a failed publication with positively received originals. It must not be described as a complete publication/recovery witness.
+
+The saved destination has seven Native jobs: six complete and one active. Every saved job has worker epoch one and no predecessor or transferred-storage binding; all seven captures and their epoch/topology/union/rank preparations are complete. The active job is finishing its **first entry**, not completing the journal: one 14,794-byte framed entry is pending, its semantic-finish child is in `lifecycle`, and the second entry has not been consumed. This points the next inspection at entry semantic finishing and subsequent journal/API scheduling without assigning CPU cost from elapsed time. The live observer does not instrument `continue_retained`, `read_exact` or `read_window`, so it supplies neither an exact continuation-call count nor an old-prefix Native JSON-byte count. The zero old-prefix counts and positive continuation witnesses belong to the separate application and P/D/M controls above. The live deadline evidence does not establish a stuck predecessor rebind.
+
+`publication-01` and `publication-02` supplied concrete changed boundaries before their successors: known pre-CAS writer refusal, then stale source versus missing manifest classification. No unchanged rerun, larger trial or deadline increase follows the final deadline miss. The next useful investigation is the actual work inside destination append and the remaining graph growth, with the full required phases kept inside the same operation boundary. The saved trace does not justify assigning all elapsed time to one Native primitive, a particular SQLite lock holder or an idle maintenance gap.
+
+## 6. Query and qualification scope
+
+The immutable finite query bank passes at `43afa025…`: 39 cases, 138 rows, 147 pages and 30 direct replays. Seven differing support chunks remain tied under the same existing four-key minimum and are validated against exact original anchors and support bytes. This principal-free bank is separate from the 20 completed query lifetime/token controls.
+
+| Completed group | Exact checkpoint | Result |
+| --- | --- | --- |
+| Application prefix, nonempty topology and custody controls | `1be819e…` | 15 passed |
+| Four independent P/D/M transfer arms | `1be819e…` | Four complete original exit-0 receipts |
+| Finite query bank | `43afa025…` | 39 cases passed |
+| Scoped Native semantic/runtime regression | `1898855…` | 209 passed; four broad growth witnesses deselected |
+| Opening and focused parent composition | `1898855…` | Four passed |
+| Certified arc seeding | `1898855…` | Three passed / 48 samples |
+| Maintenance controls | `1898855…` | 44 passed |
+| Query lifetime/token controls | `1898855…` | 20 passed |
+| Job and real primary-invalidation growth controls | `8784951…` | 11 passed |
+| Retirement deferral, uncertain originals and lifecycle work | `b21a107d…` | 16 passed / 28 existing growth samples |
+| Certificate currentness, strict manifest rejection and constructor growth | `4a6a863e…` | 29 passed / 14 constructor growth samples |
+| Four maintained lint commands in the locked environment | `4a6a863e…` | REUSE, Ruff format/check and mypy passed |
+
+Every completed group has its original command, before/after source inventories and process receipt. Focused correctness groups sometimes ran concurrently; their timings are advisory. The P/D/M arms and real publication observation ran serially. Python 3.12.3, uv 0.11.24, the locked dependency set and unchanged source-owned numeric qualification policy are recorded in the evidence.
+
+Unsuccessful observations remain preserved. The first composed observer missed already-bound construction factories; its zero-construction `all(empty)` flags are not receiving evidence. The corrected observer requires nonempty originals. A broad growth group at `43afa025…` reached the 360-second cutoff with two actual job accounting failures and an unfinished broad advance witness. A broad Native regression group also reached its 360-second cutoff. Neither is a pass. The later focused groups have their own narrower claims. Two new primary fixtures initially failed their epoch schema precondition; the exact fixture correction and all 11 rerun results are retained. Lint at `b21a107d…` failed only the extra test import separator; its original failure is preserved alongside final `9253af48…`'s four passing commands.
+
+Full integration suites, executed PostgreSQL qualification, complete Native package qualification, required PR CI and an integration/merge checkout remain with the integration owner. PostgreSQL DDL snapshots were updated, but execution is not claimed. The complete Native runtime semantic gate remains in the implementation; the focused shard is not a substitute claim for the wider test gates. No production throughput, provider qualification or protected-preservation exception follows from this reference.
+
+## Inspect and reproduce
+
+Start with the remaining rank failure and the publication verdict above. Then verify all reference and evidence bytes:
+
+```bash
+python .reference/continuation/verify.py
+python .reference/continuation/verify.py --extract /new/evidence-directory
+git bundle verify .reference/continuation/source.bundle
+git fetch .reference/continuation/source.bundle \
+  refs/heads/work/991-prefix-continuation:refs/heads/inspect-991-continuation
 ```
 
-`source.patch` is the complete binary-capable diff from the requested base to the final source, excluding reference artifacts. `source.bundle` makes the exact local test commits reproducible even though the GitHub publication is reconstructed. `evidence.tar.xz` includes source/observer/input inventories, original test output, finite query inputs, frozen observers, failure traces, durable publication events and surviving runtime data. The archive's own SHA-256 inventory verifies every evidence file. All credentials in the fixture evidence are disposable in-process test credentials with no external service authority.
+`continuation/source.json` records source and artifact identities. `continuation/bundle-verification.json` contains the fresh reconstruction's commands and original exits. The extracted evidence includes frozen runners and input banks, exact launch arguments, original outcomes, failed observations, the nonempty graph counterexample, finite query outputs and the publication trace. Preserve the recorded per-operation limits when reproducing; substitute only local checkout/output paths and provision the pinned tools.
 
-The Proffer record is `.reference/proffer.json`. Its validator is pinned to nashspence/proffer `2ce5e15c3191fcdc2be70213c0170f57c852a883`. Record validation checks shape and references, not correctness, permission to integrate, or performance acceptance.
-
-## What the candidate coordinates
-
-| Boundary | Implementation and ownership |
-|---|---|
-| Source root → prepared client source | A root-owned Native preparation streams exact selected facts and an indexed member-binding proof tree once. The SDK retains the original response and capability delegate through receiving. Each use makes fresh principal, immutable scope, claim/fence, root/member and readable-copy checks. The stream is an ordinary API transport, not an archive carrier. |
-| Prepared source → processing writer | The existing claimed reader shares preparation across outputs; the existing writer retains one `CanonicalHistoryTransfer`. Structures are sent once and journals advance by actually acknowledged suffixes. A failed selection cannot be replaced by a different pending member before its original receives. |
-| Open upload → direct custody | Existing Native and PrimaryFacts storage hold typed direct facts, original documentary references and prefix coverage. Incremental SCCs handle documentary cycles; invalid history-import cycles remain rejected. Actual acknowledged encrypted ranges drive readiness. SHA continuations avoid rehashing accepted physical ranges. No per-member ancestry/object enumeration or unchecked readiness flag is substituted. |
-| Same facts → complete discovery | Root-qualified direct factors replace the eager membership matrix. Candidate-first frontiers, shared state/object factors and four-key minima build a complete durable query spool. Paging seeks by query/ordinal after validating the exact root-qualified anchor. The same compiler supports archive reconstruction. |
-| Query/token lifetime | The application owner retains actual Sessions and failed postimage probes, signs and commits exact token expiry in the original transaction, and never replays an ambiguous write. Strict-expiry retirement locks the same query row and deletes bounded children. Different immutable scopes under one claim cannot reuse a spool; same-owner bearer refresh remains valid. |
-| Maintenance receiving | Recognized writer contention during query-reaper acquisition defers only after original close. A failed maintenance sweep retains its normal full-sweep deadline while existing physical work continues through the unchanged receiving cadence. |
-
-Immutable facts may survive sanctioned source growth; that does not make old authority current. Wrong-State rejection precedes immutable Ref acceptance. A partially admitted failed graph marks its original owner unusable until receiving completes. Stale jobs, changed source copies/construction, revoked claims and replaced scopes fail their owning fresh guards. Shutdown receives exact original constructors, streams, corpus/order connections, memo stores, physical results and namespaces. Terminal archive/catalog preparation still performs Native's complete semantic validation.
-
-## The unresolved composed-growth counterexample
-
-The maintained history-dependency create/append/seal path keeps one capture directory and transfers only missing bytes. Nevertheless, each longer accepted prefix starts a new Native workspace and resets epoch/topology preparation. The source-derived repeated work contains the sum of accepted prefix lengths, not just the final prefix plus newly added facts.
-
-These axes are **initial journal frames** and **successively selected prefixes**. They are distinct from private ancestry depth D and sibling-output count M in the separate subpath fixtures.
-
-| Initial frames | Selected prefixes | Appended/captured bytes | Native exact JSON reads | Epoch JSON reads | Topology JSON reads | Old-prefix Native JSON reread |
-|---:|---:|---:|---:|---:|---:|---:|
-| 2 | 2 | 7,686 | 14,206 | 14,206 | 14,206 | 6,526 |
-| 4 | 2 | 9,998 | 18,822 | 18,822 | 18,822 | 8,834 |
-| 2 | 3 | 8,842 | 23,040 | 23,040 | 23,040 | 14,206 |
-
-Additional Native scan-window reads were 18,840 / 37,336 / 34,618 bytes. These counters describe overlapping layers and must not be casually summed into one I/O count. Rank preparation made six control calls per prefix but visited zero vertices/arcs in this documentary-only fixture; nontrivial rank work is unqualified.
-
-The three-prefix receiving control recorded 1/2/3 cumulative original Native constructions and storages received, with zero pending originals, outstanding SQLite tickets or checked-out catalog connections after each prefix. A real progress-publication defect during parent retirement was corrected; the counterexample remains after that fix. Evidence: `source-transfer-evidence/final-arm-evidence.json`, the preserved original XMLs, and `prefix_extension_observer.py`; frozen counter checkpoint `f427a0a`, receiving/progress checkpoint `911bc0e`. The observer is characterization evidence, not a passing production growth gate.
-
-The smallest remaining owner sequence is:
-
-1. Retain accepted preparation lineage and cursors across proven same-directory appends, separately from fresh source-attempt authority.
-2. After original readers/workspace leases receive, provide an explicit Native completed-prefix continuation that verifies the old accepted prefix and new authorized finite source before atomically continuing source, SHA and semantic state.
-3. Account for new topology and rank obligations. New edges can invalidate finite ranks; skipping rank work or replacing it with ancestry walks does not establish the requested bound.
-
-These are implementation changes. No product-intent exception, protected-contract relaxation or approval to weaken preservation is proposed.
-
-## What the small direct-work controls do establish
-
-The maintained prepared-source/transfer fixture independently varies private depth and siblings:
-
-| Private depth | Siblings | Source preparations | Preparation bytes | Direct facts | Structures sent | Journal appends |
-|---:|---:|---:|---:|---:|---:|---:|
-| 2 | 2 | 1 | 27,761 | 138 | 9 | 6 |
-| 4 | 2 | 1 | 30,623 | 156 | 9 | 8 |
-| 2 | 4 | 1 | 53,009 | 252 | 17 | 10 |
-
-A repeated exact selection sends no new facts, structure stages or journal bytes. Separate Native facts controls use `(D,M)=(8,8),(8,24),(24,8)` and check one original journal read per new node and exact direct-edge counts. Live readiness controls use `(2,2),(4,2),(2,4)`, hash each journal once, and count `2J−1` direct dependencies for the fixture's J journals. All source, failed-attempt and receiving counters remain scoped to their exact fixture.
-
-Those results support the corresponding subpaths. They do not establish the primary shared ordinary-batch → next-processing-generation bound, nor a composed D+M bound after destination capture/validation, generic applicability joins and failed attempts are included. Generic candidate-prefix and history-visibility joins remain explicitly counted; zero lexical matches return before semantic graph preparation on the compiled catalog. No hidden membership matrix or universal linear query bound is claimed.
-
-## Finite query equality and authority
-
-At exact source `18897a9c15ed6fb9d804c39fc2ae84b5ac925348`, all 39 saved cases completed: 138 artifact rows, 147 pages, 177 calls and 30 direct continuation replays. All three generation identities match the earlier developmental comparison. Before/after inventories confirm the 2,595 tracked source files, six loaded owner modules, observer and 98 saved inputs stayed unchanged.
-
-The existing support keys remain `journal_anchor.journal_id`, numeric `entry.sequence`, `assertion_id`, and `relationship`. Seven support chunks choose a different eligible exact prefix tied at the same four-key minimum; only `journal_anchor.through`, `prefix_bytes`, and `prefix_sha256` differ. The evidence retains both valid alternatives. This is semantic equality under the existing policy, not a new seven-key ordering or a claim that tied support bytes must match.
-
-The finite bank uses `principal=None`. Separate maintained scope controls expose and correct the previous same-claim/different-capability replay: read identity now includes `member_scope={owner, claim_id, fence}` with fresh capability checks. Original-query Sessions, token expiry, ambiguous commit, zero/one-page cleanup and close-failure capacity have separate controls. Evidence: `research-live/final-equality`, `compact-current-evidence/scope-replay-*`, and `research-live/final-query-retirement`.
-
-## Exact validation scopes
-
-| Evidence directory | Frozen source | Completed result |
-|---|---|---|
-| `final-native-source` | `7c79ffe18a152fe939a51e88ec5c87742edfdfc1` | 49 passed |
-| `final-live-boundaries` | same `7c79ffe` | 127 passed |
-| `final-source-adapter` | `18897a9c15ed6fb9d804c39fc2ae84b5ac925348` | 16 passed |
-| `final-query-retirement` | `abe60031389007a1acd43b2171f14054180c381b` | 20 passed |
-| `final-maintenance-receiving` | `32764f15c2394e7e260b78c75529af680fa67969` | 7 passed |
-| `final-stream-adapter` | final `45bc378` | 2 passed |
-| `final-lint-after-stream` | final `45bc378` | reuse, Ruff format/check and mypy passed |
-| `final-equality` | `18897a9` | 39 saved cases completed as described above |
-
-All directories in this table are beneath `evidence/research-live` after extraction. Each focused group includes the exact command, source inventory, original subprocess result, log and completed JUnit when produced. The lint commands are the four pinned Python equivalents of the Makefile recipes; the make wrapper was not invoked. Later source deltas are explicit: SQLite adapter ownership, query-reaper writer deferral, failed-sweep receiving, and the in-process streaming adapter. Earlier green groups are not relabeled as executions of the final commit.
-
-Both combined catalog groups reached their 360-second cutoff and are incomplete. The first exposed an actual `_CorpusOrder` `isolation_level` adapter mismatch; that adapter and failed-open namespace receiving were corrected and exercised by the 16-case group. The second stalled in a publication fixture. Passing progress markers are not completed test receipts. Developmental failures, dirty worktree caveats, an interrupted interface run, inherited SOCKS-proxy fixture failures and observer errors remain in their original logs/ledgers.
-
-Static PostgreSQL compilation covered 19 statements and 21 INSERT projections, including the bounded ordinal seek. No PostgreSQL connection or execution is claimed. Full integration CI remains with the integration owner.
-
-## Bounded real-publication observations
-
-**No complete real-publication/retrieval/final-receiving witness passed.** All three observations remain available, including their frozen source and observer.
-
-| Attempt | Source | Observed outcome | Receiving boundary |
-|---|---|---|---|
-| `publication-final-01` | `18897a9` | Source 240-second limit; one early member reclaimed; no completed publication. Original child returned at 249.34 process seconds. | Physical outcomes and primary owner received, but one finalizer logical context remained. Cleanup is not claimed. |
-| `publication-final-02` | `32764f1` | Both source members reclaimed while open; source root/generation confirmed at 205.03 process seconds. Claim-scoped inputs retrieved. First destination append failed on missing `TimeoutNeutralTestClient.build_request` at 235.61 seconds. | All recorded originals and logical contexts received; `cleanup_confirmed=true`. Destination and independent recovery were not reached. |
-| `publication-final-03` | final `45bc378` | Both source members reclaimed while open at 77.07 seconds; source publication and its original receiving completed at 233.72. Destination began at 263.92; two appends returned at 318.56 and 350.21; the third was entered. Parent enforced the absolute 360-second cutoff, child exit −15. |897 physical submission/collection/result events were recorded, but one of 2,612 maintenance originals has no return event. No final child result or final resource/logical-cleanup receipt exists. |
-
-Attempt03's post-exit inventory verifies unchanged source, frozen observer and input bytes. It is explicitly a post-exit summary, not a fabricated child result or a replacement for semantic receiving. The source root, exact early receipts, generation, encrypted objects, 2 completed destination append events and surviving runtime are retained. Destination publication, later outputs, scratch-removal recovery and final cleanup remain unproved. Its 11 physical OperationalError receipts now include exact SQLite `BEGIN IMMEDIATE` contention traces in primary-fact retirement. Those failed attempts stay charged.
-
-
-All attempts froze source, observer and inputs before starting and persisted phase, acknowledgement, early-receipt and original-result events as they occurred. The unchanged limits are 360 seconds for the complete process and 240 seconds for each source/destination publication; destination includes verification, receiving, teardown and independent recovery. A process exit or cancelled await is not a semantic/resource receipt.
-
-The first failed observer omitted underlying maintenance SQL traces. The second captured maintenance traces and corrected concrete receiving/retirement boundaries. The third additionally captured original physical exception details and exercised standard build_request/send through the maintained adapter. Each rerun followed a concrete changed boundary. No unchanged legacy baseline, thousand-member campaign, watchdog increase or timing floor was used.
-
-Resource conditions are explicit in `research-live/PLAN.md`: pinned Python 3.12.3 / uv 0.11.24, locked dependencies, source-owned numeric policy, SQLite 3.45.1, official age 1.3.1, existing KDF 1 / raw threshold 1 lifecycle fixture and a new disposable key's 1 MiB allowance. The encrypted fake-store port uses fsync-backed ciphertext files. Local test subprocesses use NO_PROXY=* because the injected SOCKS proxy is incompatible with the locked local-fixture dependencies. None of this qualifies an external provider, production security latency or full stove execution.
-
-The final02 trace also documents a source-proven missing post-commit wake after disposition sealing. A possible missing wake after encrypted payload sealing is identified, but it does not explain the entire pair of source idle intervals. Those owner changes remain proposals, not measured improvements. The long source.finish interval had continuous turns and must not be relabeled as scheduler sleeping. See `source-transfer-evidence/final02-idle-gap-analysis.json` for exact clocks, source locations and causal limits.
-
-## Integration disposition
-
-Use this handoff to select and reproduce the source/readiness/query lifetime changes and their concrete counterexamples. Keep the unresolved prefix-continuation, actual due-selection/wake behavior, complete bounded publication, PostgreSQL execution and full integration gates visible. Proffer publication and record validation supply reviewable input; they do not accept this candidate or authorize merge, deployment, provider release, growth exceptions or throughput claims.
+The owning issue carries the separate Proffer publication record. This commit carries only the handoff record and its inspectable source/evidence.

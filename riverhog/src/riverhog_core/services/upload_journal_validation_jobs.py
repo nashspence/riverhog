@@ -19,6 +19,9 @@ from riverhog_growth_contracts import (
     declare_growth,
 )
 from riverhog_provenance import JournalValidationProgress
+from riverhog_provenance.graph_certificates import JournalGraphCertificateBinding
+from riverhog_provenance.replay_binding import JournalReplayBinding
+from riverhog_provenance_contracts import ContractCatalog
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from state_schema import read_snapshot
@@ -32,28 +35,35 @@ from . import collection_uploads as source_owner
 
 def _job_declaration(mode: str) -> Declaration:
     sql = {
-        "select_job": 4,
+        "select_job": 5,
         "claim_worker": 2,
         "worker_current": 2,
         "publish_progress": 2,
         "creation_current": 2,
-        "retire_source": 1,
+        "retire_source": 2,
         "encode_progress": 0,
         "decode_progress": 0,
         "outcome": 0,
     }[mode]
-    mutations = {"select_job": 2, "claim_worker": 1, "publish_progress": 1, "retire_source": 1}.get(
+    mutations = {"select_job": 3, "claim_worker": 1, "publish_progress": 1, "retire_source": 2}.get(
         mode, 0
     )
+    invalidation = int(mode in {"select_job", "retire_source"})
     versions = (
         2
         if mode == "select_job"
         else int(mode in {"claim_worker", "publish_progress", "retire_source"})
     )
-    decodes = int(mode in {"decode_progress", "publish_progress", "outcome"})
+    decodes = (
+        6
+        if mode == "select_job"
+        else int(mode in {"decode_progress", "publish_progress", "outcome"})
+    )
     encodes = (
         3
         if mode == "publish_progress"
+        else 7
+        if mode == "select_job"
         else int(mode in {"encode_progress", "decode_progress", "outcome"})
     )
 
@@ -85,7 +95,8 @@ def _job_declaration(mode: str) -> Declaration:
             Dimension(
                 "retained_rows",
                 COUNT,
-                "Independent total rows in the retained Job and Journal relations.",
+                "Independent rows in the Job and Journal relations, plus retained primary-facts "
+                "jobs for source-invalidating selection and retirement calls.",
             ),
             Dimension(
                 "metadata_row_octets",
@@ -93,7 +104,8 @@ def _job_declaration(mode: str) -> Declaration:
                 (
                     "Largest complete native encoded source/job row in the "
                     "admitted lookup and proposed update inputs, including both "
-                    "bindings and all progress/outcome/failure text."
+                    "bindings, the complete predecessor capsule and all "
+                    "progress/outcome/failure text."
                 ),
             ),
             Dimension(
@@ -101,8 +113,8 @@ def _job_declaration(mode: str) -> Declaration:
                 OCTETS,
                 (
                     "Sum of complete incoming and previous binding, progress and "
-                    "outcome canonical control widths, including rejected raw "
-                    "texts."
+                    "outcome canonical control widths and the complete nonrecursive "
+                    "predecessor capsule, including rejected raw texts."
                 ),
             ),
         ),
@@ -115,7 +127,9 @@ def _job_declaration(mode: str) -> Declaration:
                 (
                     "Exact source selection and one job lookup/CAS; replacing a "
                     "selected old attempt may flush one orphan and insert one new"
-                    " row. Read-only currentness includes one explicit snapshot start."
+                    " row. A nonsanctioned replacement or source retirement also "
+                    "executes one indexed primary-facts invalidation UPDATE. "
+                    "Read-only currentness includes one explicit snapshot start."
                 ),
             ),
             Bound(
@@ -175,7 +189,8 @@ def _job_declaration(mode: str) -> Declaration:
                 count(mutations),
                 (
                     "The unique selected source or workspace identity bounds all "
-                    "explicit row changes."
+                    "job changes. The primary-facts unique collection index bounds "
+                    "an additional source invalidation to at most one row."
                 ),
             ),
             Bound(
@@ -194,8 +209,9 @@ def _job_declaration(mode: str) -> Declaration:
                 "upper",
                 count(decodes),
                 (
-                    "Only previous progress or the exact requested canonical "
-                    "control document is decoded."
+                    "Completed-prefix selection decodes its capsule, two source "
+                    "bindings, certificate, progress and outcome: six controls. "
+                    "Other operations decode only their exact requested control."
                 ),
             ),
             Bound(
@@ -204,8 +220,9 @@ def _job_declaration(mode: str) -> Declaration:
                 "upper",
                 count(encodes),
                 (
-                    "Previous progress validation, proposed progress and optional"
-                    " outcome execute their actual canonical encoders."
+                    "Completed-prefix selection canonically checks seven controls, "
+                    "including nested certificate source encoding. Other operations "
+                    "encode only their previous/proposed progress or outcome."
                 ),
             ),
             Bound(
@@ -236,10 +253,11 @@ def _job_declaration(mode: str) -> Declaration:
                 "uuid_values",
                 COUNT,
                 "upper",
-                count(3 if mode == "select_job" else versions),
+                count((3 if mode == "select_job" else versions) + invalidation),
                 (
                     "At most one new workspace identity and the actual new "
-                    "version identities are generated."
+                    "version identities are generated, including one unhashed "
+                    "primary-facts version for source-invalidating calls."
                 ),
             ),
             Bound(
@@ -265,6 +283,10 @@ def _job_declaration(mode: str) -> Declaration:
             ),
         ),
         conditions=(
+            (
+                "The primary-facts catalog preserves its unique collection index; accepted "
+                "immutable-prefix extensions skip source invalidation entirely."
+            ),
             (
                 "The maintained SQLite Job and Journal schema, unique "
                 "source/workspace indexes and foreign-key policy are present."
@@ -362,6 +384,13 @@ class ValidationJob:
     progress_json: str | None
     outcome_json: str | None
     failure: str | None
+    retained_storage_id: str | None = None
+    predecessor_json: str | None = None
+    storage_transferred: bool = False
+
+    @property
+    def directory_id(self) -> str:
+        return self.retained_storage_id or self.workspace_id
 
     @classmethod
     def read(cls, row: Job) -> ValidationJob:
@@ -377,6 +406,85 @@ def _identity(job: ValidationJob) -> tuple[Any, ...]:
         Job.source_binding_json == job.source_binding_json,
         Job.certificate_binding_json == job.certificate_binding_json,
         Job.worker_epoch == job.worker_epoch,
+        Job.retained_storage_id == job.retained_storage_id,
+        Job.predecessor_json == job.predecessor_json,
+        Job.storage_transferred == job.storage_transferred,
+    )
+
+
+def accept_completed_prefix(
+    session: Session,
+    collection_id: int,
+    journal_id: str,
+    *,
+    catalog: ContractCatalog,
+) -> str:
+    """Freeze accepted lineage before the caller changes the finite source.
+
+    This document carries the last immutable acceptance, never current worker
+    authority. Each generation retains one predecessor, not its ancestor chain.
+    """
+    from .upload_journal_result import prepare_upload_journal_result
+
+    admission = prepare_upload_journal_result(session, collection_id, journal_id, catalog=catalog)
+    value = asdict(admission.job)
+    value["predecessor_json"] = None
+    return canonical_json_bytes(value).decode()
+
+
+def accepted_prefix_job(
+    source: source_owner._UploadJournalValidationWork,
+) -> ValidationJob | None:
+    raw = source.predecessor_json
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+        previous = ValidationJob(**value)
+        if canonical_json_bytes(asdict(previous)).decode() != raw:
+            raise ValueError("noncanonical accepted prefix")
+        binding = JournalReplayBinding.from_json(previous.source_binding_json)
+        certificates = JournalGraphCertificateBinding.from_json(previous.certificate_binding_json)
+        progress = decode_progress(previous.progress_json or "")
+        result = outcome(previous)
+        if (
+            previous.collection_id != source.collection_id
+            or previous.journal_id != source.journal_id
+            or previous.state != "complete"
+            or previous.failure is not None
+            or previous.storage_transferred
+            or previous.predecessor_json is not None
+            or previous.attempt_id != binding.attempt_id
+            or previous.attempt_id == source.attempt_id
+            or binding.directory_id != source.directory_id
+            or binding.journal_id != source.journal_id
+            or binding.require_profiles
+            or int(binding.source_bytes) >= source.source_bytes
+            or int(binding.source_version) >= source.version
+            or int(binding.frame_count) > source.cursor.frame_count
+            or certificates.source != binding
+            or progress.attempt_id != previous.workspace_id
+            or progress.worker_epoch != previous.worker_epoch
+            or not progress.complete
+            or progress.phase != "done"
+            or progress.accepted_octets != int(binding.source_bytes)
+            or progress.accepted_sha256 != binding.source_sha256
+            or progress.accepted_frames != int(binding.frame_count)
+            or result.failure is not None
+            or result.frame_count != int(binding.frame_count)
+        ):
+            raise ValueError("accepted prefix differs from completed lineage")
+        return previous
+    except (KeyError, TypeError, ValueError, RuntimeError) as error:
+        raise RuntimeError("invalid accepted journal prefix lineage") from error
+
+
+def accepted_prefix_binding(
+    source: source_owner._UploadJournalValidationWork,
+) -> JournalReplayBinding | None:
+    previous = accepted_prefix_job(source)
+    return (
+        None if previous is None else JournalReplayBinding.from_json(previous.source_binding_json)
     )
 
 
@@ -403,15 +511,42 @@ def select_job(
                 Job.journal_id == source.journal_id,
             )
         )
+        previous = accepted_prefix_job(source)
+        storage_id = None
+        worker_epoch = 0
         if row is not None and row.attempt_id != source.attempt_id:
             from .primary_facts_jobs import invalidate_source
 
-            invalidate_source(session, source.collection_id)
+            if previous is None:
+                invalidate_source(session, source.collection_id)
+            else:
+                if any(
+                    getattr(row, field) != getattr(previous, field)
+                    for field in (
+                        "workspace_id",
+                        "retained_storage_id",
+                        "attempt_id",
+                        "worker_epoch",
+                        "source_binding_json",
+                        "certificate_binding_json",
+                        "progress_json",
+                        "outcome_json",
+                        "state",
+                        "failure",
+                        "storage_transferred",
+                    )
+                ):
+                    raise RuntimeError("completed Native predecessor changed before transfer")
+                storage_id = previous.directory_id
+                worker_epoch = previous.worker_epoch
+                row.storage_transferred = True
             row.collection_id = row.journal_id = None
             row.state, row.version = "retiring", _version()
             session.flush()
             row = None
         if row is None:
+            if previous is not None and storage_id is None:
+                raise RuntimeError("completed Native predecessor disappeared before transfer")
             row = Job(
                 workspace_id=uuid4().hex,
                 collection_id=source.collection_id,
@@ -419,15 +554,18 @@ def select_job(
                 attempt_id=source.attempt_id,
                 source_binding_json=source_binding,
                 certificate_binding_json=certificate_binding,
-                worker_epoch=0,
+                worker_epoch=worker_epoch,
                 version=_version(),
                 state="opening",
+                retained_storage_id=storage_id,
+                predecessor_json=source.predecessor_json,
             )
             session.add(row)
             session.flush()
-        if (row.source_binding_json, row.certificate_binding_json) != (
+        if (row.source_binding_json, row.certificate_binding_json, row.predecessor_json) != (
             source_binding,
             certificate_binding,
+            source.predecessor_json,
         ):
             raise RuntimeError("validation attempt inputs changed without a new owned attempt")
         return ValidationJob.read(row)
@@ -600,6 +738,10 @@ def retire_source(
     *,
     accepted_prefix_extension: bool = False,
 ) -> None:
+    if accepted_prefix_extension:
+        # Retain the accepted predecessor until the new attempt has atomically
+        # acquired its storage identity. Its old source fence is already stale.
+        return
     if not accepted_prefix_extension:
         from .primary_facts_jobs import invalidate_source
 

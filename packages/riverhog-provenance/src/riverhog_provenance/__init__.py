@@ -107,6 +107,7 @@ from .journal import (
     write_assertion_batches,
 )
 from .journal_construction import JournalConstruction
+from .journal_continuation import JournalValidationPredecessor
 from .journal_reclamation import (
     JournalReclamationProgress,
     reclaim_retired_journal_workspace,
@@ -194,6 +195,7 @@ __all__ = [
     "JournalValidationCapacity",
     "JournalValidationProgress",
     "JournalValidationSession",
+    "JournalValidationPredecessor",
     "JournalValidationSource",
     "MemberHistoryClosure",
     "MemberHistoryMembership",

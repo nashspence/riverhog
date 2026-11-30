@@ -543,7 +543,11 @@ class WorkRows:
                 for value in row
                 if value is not None
             )
-            if "FROM dag_edges AS edges" in self.sql or "FROM dag_incoming AS incoming" in self.sql:
+            if (
+                "FROM dag_edges AS edges" in self.sql
+                or "FROM dag_incoming AS incoming" in self.sql
+                or self.sql.startswith("SELECT key,value FROM maps")
+            ):
                 metrics["adjacency_rows"] += 1
         return row
 

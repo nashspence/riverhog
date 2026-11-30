@@ -781,6 +781,22 @@ class UploadJournalValidationRetirement:
     ) -> bool:
         if job.collection_id is not None or job.journal_id is not None:
             raise RuntimeError("native cleanup cannot retire a linked source")
+        if job.storage_transferred:
+            # The successor owns the directory. Retire only this old attempt's
+            # metadata; its immutable accepted snapshot belongs to the successor.
+            with self.factory() as session, session.begin():
+                removed = session.execute(
+                    delete(Job)
+                    .where(
+                        *jobs._identity(job),
+                        Job.version == job.version,
+                        Job.state == job.state,
+                        Job.collection_id.is_(None),
+                        Job.storage_transferred.is_(True),
+                    )
+                    .returning(Job.workspace_id)
+                ).scalar_one_or_none()
+                return removed is not None
         if job.state not in {"retiring", "directory"}:
             selected = self._transition(job, "retiring")
             if selected is None:
@@ -789,7 +805,7 @@ class UploadJournalValidationRetirement:
             return True
         if job.state == "directory":
             if not remove_retired_journal_workspace_directory(
-                self.root, job.workspace_id, handles=turn._handles
+                self.root, job.directory_id, handles=turn._handles
             ):
                 return False
             with self.factory() as session, session.begin():
@@ -805,7 +821,7 @@ class UploadJournalValidationRetirement:
                 ).scalar_one_or_none()
                 return removed is not None
         with lease_retiring_journal_workspace(
-            self.root, job.workspace_id, handles=turn._handles
+            self.root, job.directory_id, handles=turn._handles
         ) as owned:
             if owned is None:
                 return False

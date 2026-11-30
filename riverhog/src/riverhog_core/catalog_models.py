@@ -3359,6 +3359,7 @@ class CollectionUploadProvenanceJournalRecord(Base):
         server_default=text(f"'{_AUTHORITY_ORDINAL_ZERO}'"),
     )
     capture_failure: Mapped[str | None] = mapped_column(Text, nullable=True)
+    accepted_prefix_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     validation_previous_entry_id: Mapped[str | None] = mapped_column(String, nullable=True)
     validation_previous_json_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     primary_lineage_id: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -3515,6 +3516,7 @@ class CollectionUploadProvenanceEpochScanRecord(Base):
     collection_id: Mapped[int] = mapped_column(COLLECTION_ID_TYPE, primary_key=True)
     journal_id: Mapped[str] = mapped_column(String, primary_key=True)
     attempt_id: Mapped[str] = mapped_column(String)
+    preparation_id: Mapped[str] = mapped_column(String)
     directory_id: Mapped[str] = mapped_column(String)
     algorithm: Mapped[str] = mapped_column(String)
     version: Mapped[int] = mapped_column(authority_ordinal_type())
@@ -3781,6 +3783,7 @@ class CollectionUploadProvenanceEpochGraphRecord(Base):
     vertex_count: Mapped[int] = mapped_column(authority_ordinal_type())
     arc_count: Mapped[int] = mapped_column(authority_ordinal_type())
     state: Mapped[str] = mapped_column(String)
+    rank_invalidated: Mapped[bool] = mapped_column(Boolean, default=False)
 
     __table_args__ = (
         ForeignKeyConstraint(

@@ -28,16 +28,21 @@ from sha256_continuation import sha256_compress
 from ._entry_replay import EntryReplay, EntryReplayCapacity, ReplayBudget
 from ._entry_replay import install as install_replay
 from ._journal_prefix import JournalPrefix, PrefixState
-from ._session_checkpoint import ValidationLedger, ValidationSnapshot
+from ._session_checkpoint import StaleValidationCheckpoint, ValidationLedger, ValidationSnapshot
 from ._session_checkpoint import install as install_parent
-from ._session_input import RetainedInput
+from ._session_input import RetainedInput, continue_completed_input
 from ._session_input import install as install_input
 from .constants import PROVENANCE_JOURNAL_ENTRY_BYTES_MAX
 from .errors import IncompleteSourceError, JournalValidationCapacity, ProvenanceValidationError
 from .framing import JournalFramingCursor, advance_journal_framing
-from .graph_certificates import InvalidJournalGraphCertificate, JournalGraphCertificates
+from .graph_certificates import (
+    InvalidJournalGraphCertificate,
+    JournalGraphCertificateBinding,
+    JournalGraphCertificates,
+)
 from .journal import JournalFrame, JournalSummary
 from .journal_construction import JournalConstruction
+from .journal_continuation import JournalValidationPredecessor
 from .journal_store import JournalStore
 from .replay_binding import JournalReplayBinding
 
@@ -61,6 +66,19 @@ class JournalValidationSource(Protocol):
     def read_exact(self, offset: int, octets: int) -> bytes: ...
 
     def verify_current(self) -> bool: ...
+
+
+def _prefix_source_binding(
+    source: JournalReplayBinding, certificate: JournalGraphCertificateBinding | None
+) -> str:
+    encoded = source.to_json()
+    if certificate is None:
+        return encoded
+    if certificate.source != source:
+        raise InvalidJournalGraphCertificate("graph certificate belongs to another finite source")
+    return canonical_json_bytes(
+        {"source": encoded, "graph_certificate": certificate.to_json()}
+    ).decode()
 
 
 @dataclass(frozen=True, slots=True)
@@ -709,6 +727,7 @@ def _lifecycle_delegates(mode: str) -> tuple[tuple[str, Callable[..., Any]], ...
         ("initialize", ValidationLedger._initialize),
         ("replacement", ValidationLedger.replace_worker),
         ("load", ValidationLedger.load),
+        *(("fence", ValidationLedger._fence),) * int(mode == "continue_retained"),
     )
 
 
@@ -744,7 +763,7 @@ def _lifecycle_declaration(mode: str) -> Declaration:
         return add(*terms) if terms else Expression("constant", value=0, unit=unit)
 
     closing = mode == "close"
-    retained_open = mode == "open_retained"
+    retained_open = mode in {"open_retained", "continue_retained"}
     metadata = dimension("metadata_row_octets")
     catalog = dimension("constructed_catalog_octets")
     dimensions = (
@@ -948,7 +967,7 @@ def _lifecycle_declaration(mode: str) -> Declaration:
             "retention_callbacks",
             COUNT,
             "upper",
-            count(int(mode in ("__init__", "open_retained"))),
+            count(int(mode in ("__init__", "open_retained", "continue_retained"))),
             "One optional early-retention callback precedes storage initialization.",
         ),
         Bound(
@@ -1204,6 +1223,57 @@ def _lifecycle_declaration(mode: str) -> Declaration:
     )
 
 
+def _continuation_declaration() -> Declaration:
+    base = _lifecycle_declaration("continue_retained")
+    bounds = []
+    for bound in base.bounds:
+        if bound.metric == "source_check_limit":
+            bound = replace(bound, expression=Expression("constant", value=2, unit=COUNT))
+        elif bound.metric == "lifecycle_call_limit":
+            bound = replace(bound, expression=Expression("constant", value=3, unit=COUNT))
+        elif bound.metric in {
+            "returned_metadata_octets",
+            "bound_parameter_octets",
+            "written_value_octets",
+            "decoded_json_octets",
+            "encoded_json_octets",
+            "native_hashed_octets",
+        }:
+            bound = replace(
+                bound,
+                expression=Expression(
+                    "product",
+                    terms=(Expression("constant", value=2), bound.expression),
+                ),
+            )
+        bounds.append(bound)
+    return replace(
+        base,
+        id="riverhog-provenance.native-session-completed-continuation.growth/v1",
+        subjects=(
+            "riverhog_provenance.journal_session.JournalValidationSession.continue_retained",
+        ),
+        scope="received completed native prefix to freshly authorized finite extension",
+        starts_at="receive exact accepted lineage and a new owner-authorized finite source",
+        ends_at="rebind fixed controls, adopt its exact committed postimage, or reject the attempt",
+        bounds=tuple(bounds),
+        conditions=(
+            *base.conditions,
+            "The owner verifies received originals, immutable prefix lineage and fresh authority.",
+            "The old and new exact binding/checkpoint widths are included in metadata_row_octets.",
+            "Owner verification port internals are composed by their application owner.",
+        ),
+        invariants=(
+            "Only completed exact accepted lineage can be rebound; old authority is never reused.",
+            "Frames, semantic facts, direct arcs and SHA continuation remain unchanged at rebind.",
+            "The source cursor reopens at its accepted tail; no source or graph payload is read.",
+            "Every suffix frame retains complete Native semantic and terminal checks.",
+            "Ambiguous publication adopts only the exact intended binding with a newer worker.",
+            "A rejected constructor retains its original receiving and capacity obligations.",
+        ),
+    )
+
+
 class JournalValidationSession:
     """Validate a caller stream through bounded, ordered native work units.
 
@@ -1304,6 +1374,94 @@ class JournalValidationSession:
         on_storage_close: Callable[[], None] | None = None,
         on_storage_open: Callable[[Self], None] | None = None,
     ) -> Self:
+        """Open an exact existing binding or create an empty owned workspace.
+
+        A worker replacement preserves the same source authority and requires a
+        newer epoch. A longer source requires the separate completed-prefix
+        transition. Construction and final-reader callbacks retain their exact
+        originals through failure and receiving.
+        """
+        return cls._open_retained(
+            directory,
+            source,
+            construction=construction,
+            attempt_id=attempt_id,
+            worker_epoch=worker_epoch,
+            create=create,
+            catalog=catalog,
+            expected_anchor=expected_anchor,
+            require_exact_tail=require_exact_tail,
+            certificates=certificates,
+            on_storage_close=on_storage_close,
+            on_storage_open=on_storage_open,
+        )
+
+    @classmethod
+    @declare_growth(
+        _continuation_declaration(), delegates=_lifecycle_delegates("continue_retained")
+    )
+    def continue_retained(
+        cls,
+        directory: Path,
+        source: JournalValidationSource,
+        *,
+        predecessor: JournalValidationPredecessor,
+        construction: JournalConstruction,
+        attempt_id: str,
+        worker_epoch: int,
+        catalog: ContractCatalog | None = None,
+        expected_anchor: Mapping[str, Any] | None = None,
+        require_exact_tail: bool = False,
+        certificates: JournalGraphCertificates | None = None,
+        on_storage_close: Callable[[], None] | None = None,
+        on_storage_open: Callable[[Self], None] | None = None,
+    ) -> Self:
+        """Reuse a received, completed prefix under a new finite source attempt.
+
+        The owner verifies old-prefix immutability and all original receiving
+        before Native opens the existing workspace, and again under the atomic
+        transition. Native checks the exact old checkpoint and unchanged modes,
+        retaining its semantic facts and SHA continuation. The new source and
+        certificate bindings become the only current authority. Every appended
+        frame still passes the complete Native semantic and terminal gates.
+        Missing or unfinished work is never recreated or promoted to success.
+        """
+        if not isinstance(predecessor, JournalValidationPredecessor):
+            raise TypeError("completed continuation requires its owning predecessor port")
+        return cls._open_retained(
+            directory,
+            source,
+            construction=construction,
+            attempt_id=attempt_id,
+            worker_epoch=worker_epoch,
+            create=False,
+            catalog=catalog,
+            expected_anchor=expected_anchor,
+            require_exact_tail=require_exact_tail,
+            certificates=certificates,
+            on_storage_close=on_storage_close,
+            on_storage_open=on_storage_open,
+            predecessor=predecessor,
+        )
+
+    @classmethod
+    def _open_retained(
+        cls,
+        directory: Path,
+        source: JournalValidationSource,
+        *,
+        construction: JournalConstruction,
+        attempt_id: str,
+        worker_epoch: int,
+        create: bool,
+        catalog: ContractCatalog | None,
+        expected_anchor: Mapping[str, Any] | None,
+        require_exact_tail: bool,
+        certificates: JournalGraphCertificates | None,
+        on_storage_close: Callable[[], None] | None,
+        on_storage_open: Callable[[Self], None] | None,
+        predecessor: JournalValidationPredecessor | None = None,
+    ) -> Self:
         """Open this owner's workspace; a replacement requires a newer worker epoch.
 
         The owner supplies an existing private directory and current exact source
@@ -1329,18 +1487,7 @@ class JournalValidationSession:
             selected = catalog or ContractCatalog()
             binding = source.binding
             certificate_binding = None if certificates is None else certificates.binding
-            if certificate_binding is not None and certificate_binding.source != binding:
-                raise InvalidJournalGraphCertificate(
-                    "graph certificate belongs to another finite source"
-                )
-            prefix_source_binding = binding.to_json()
-            if certificate_binding is not None:
-                prefix_source_binding = canonical_json_bytes(
-                    {
-                        "source": prefix_source_binding,
-                        "graph_certificate": certificate_binding.to_json(),
-                    }
-                ).decode()
+            prefix_source_binding = _prefix_source_binding(binding, certificate_binding)
             if binding.catalog_sha256 != selected.checkpoint_sha256():
                 raise ValueError("retained validation source has a different contract catalog")
             if type(worker_epoch) is not int or worker_epoch < 0:
@@ -1349,6 +1496,8 @@ class JournalValidationSession:
                 )
             if source.verify_current() is not True:
                 raise IncompleteSourceError("retained validation source is no longer current")
+            if predecessor is not None and predecessor.verify_current() is not True:
+                raise IncompleteSourceError("completed prefix continuation is no longer authorized")
             result = object.__new__(cls)
             result.attempt_id = attempt_id
             result._closed = False
@@ -1388,7 +1537,33 @@ class JournalValidationSession:
                     )
                 ) as rows:
                     initialized = rows.fetchone() is not None
-                if initialized:
+                if predecessor is not None:
+                    if not initialized:
+                        raise StaleValidationCheckpoint("completed native prefix is missing")
+                    with closing(
+                        result._store.db.execute(
+                            "SELECT worker_epoch FROM journal_validation WHERE singleton=1 "
+                            "AND attempt_id=? AND binding=?",
+                            (attempt_id, result._prefix.binding),
+                        )
+                    ) as rows:
+                        intended = rows.fetchone()
+                    if intended is None:
+                        result._continue_completed(predecessor, worker_epoch)
+                    else:
+                        # The original Native transaction can commit before the
+                        # application receives and publishes its progress. Only
+                        # this exact intended postimage permits worker adoption.
+                        prior_epoch = int(intended[0])
+                        if str(prior_epoch) != intended[0] or prior_epoch < 0:
+                            raise StaleValidationCheckpoint("continued worker epoch is corrupt")
+                        result._ledger = ValidationLedger(
+                            result._store.db,
+                            attempt_id=attempt_id,
+                            binding=result._prefix.binding,
+                            worker_epoch=prior_epoch,
+                        ).replace_worker(worker_epoch)
+                elif initialized:
                     with closing(
                         result._store.db.execute(
                             "SELECT substr(worker_epoch,1,8193) FROM journal_validation "
@@ -1443,6 +1618,78 @@ class JournalValidationSession:
             return result
         finally:
             construction.end()
+
+    def _continue_completed(
+        self, predecessor: JournalValidationPredecessor, worker_epoch: int
+    ) -> None:
+        binding = self._source_binding
+        old = predecessor.source
+        if binding is None or self._source is None:
+            raise RuntimeError("continuation lost its newly authorized finite source")
+        if (
+            binding.attempt_id == old.attempt_id
+            or binding.directory_id != old.directory_id
+            or binding.journal_id != old.journal_id
+            or binding.catalog_sha256 != old.catalog_sha256
+            or binding.require_profiles != old.require_profiles
+            or int(binding.source_bytes) <= int(old.source_bytes)
+            or int(binding.frame_count) < int(old.frame_count)
+            or int(binding.source_version) <= int(old.source_version)
+            or worker_epoch <= predecessor.worker_epoch
+        ):
+            raise StaleValidationCheckpoint("continuation is not a fresh extension of its lineage")
+        prior_prefix = JournalPrefix(
+            self._store.db,
+            attempt_id=predecessor.attempt_id,
+            source_binding=_prefix_source_binding(old, predecessor.certificates),
+            catalog=self._catalog,
+            require_profiles=old.require_profiles,
+            expected_anchor=self._prefix.expected_anchor,
+            require_exact_tail=self._prefix.require_exact_tail,
+        )
+        previous = ValidationLedger(
+            self._store.db,
+            attempt_id=predecessor.attempt_id,
+            binding=prior_prefix.binding,
+            worker_epoch=predecessor.worker_epoch,
+        )
+        following = ValidationLedger(
+            self._store.db,
+            attempt_id=self.attempt_id,
+            binding=self._prefix.binding,
+            worker_epoch=worker_epoch,
+        )
+        before = previous.load()
+        accepted = PrefixState.from_json(before.prefix[2])
+        if (
+            before.checkpoint.phase != "done"
+            or accepted.journal_id != old.journal_id
+            or accepted.byte_count != int(old.source_bytes)
+            or accepted.hexdigest != old.source_sha256
+            or accepted.frame_count != int(old.frame_count)
+        ):
+            raise StaleValidationCheckpoint("continuation predecessor was not accepted exactly")
+        db = self._store.db
+        try:
+            db.execute("BEGIN IMMEDIATE").close()
+            if (
+                self._source.binding != binding
+                or self._source.verify_current() is not True
+                or predecessor.verify_current() is not True
+            ):
+                raise IncompleteSourceError("completed prefix continuation is no longer authorized")
+            with closing(
+                db.execute("SELECT 1 FROM journal_validation_frame WHERE singleton=1")
+            ) as rows:
+                if rows.fetchone() is not None:
+                    raise StaleValidationCheckpoint("completed prefix retains an unfinished frame")
+            continue_completed_input(previous, before)
+            previous.continue_completed(before, following)
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        self._ledger = following
 
     def _require_open(self) -> None:
         if self._closing or self._closed:

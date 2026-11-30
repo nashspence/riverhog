@@ -52,6 +52,14 @@ class PrimaryFactsCleanup(Protocol):
     def finish(self, job: PrimaryFactsJob) -> bool: ...
 
 
+class _CatalogAcquisitionDeferred(Exception):
+    """The catalog writer was unavailable before any retirement statement ran.
+
+    The adapter propagates this only after its transaction and session unwind.
+    It says nothing about earlier physical disposal or original handle receiving.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class PrimaryFactsReclamationProgress:
     job: PrimaryFactsJob
@@ -213,10 +221,14 @@ class PrimaryFactsRetirementTurn:
         self._require_current()
         return "held"
 
-    def _transition(self, state: str) -> None:
+    def _transition(self, state: str) -> bool:
         self._verify()
         self._require_current()
-        self.job = self.cleanup.transition(self.job, state)
+        try:
+            self.job = self.cleanup.transition(self.job, state)
+        except _CatalogAcquisitionDeferred:
+            return False
+        return True
 
     def _directory_unit(self, selection: str) -> PrimaryFactsReclamationProgress:
         if selection == "absent":
@@ -269,15 +281,15 @@ class PrimaryFactsRetirementTurn:
         if self._lease_present:
             self._unlock_coordination()
         if self.job.state in {"allocated", "pinned"}:
-            self._transition("corpus")
-            return PrimaryFactsReclamationProgress(self.job, True)
+            changed = self._transition("corpus")
+            return PrimaryFactsReclamationProgress(self.job, changed)
         successor = "memo" if self.job.state == "corpus" else "directory"
         if selection == "absent" or self.job.namespace_identity is None:
             if self._directory_present:
                 require_no_data(self._directory.fileno())
                 os.fsync(self._directory.fileno())
-            self._transition(successor)
-            return PrimaryFactsReclamationProgress(self.job, True)
+            changed = self._transition(successor)
+            return PrimaryFactsReclamationProgress(self.job, changed)
         self._verify()
         self._require_current()
         path = self.root / self.job.workspace_id
@@ -301,8 +313,10 @@ class PrimaryFactsRetirementTurn:
         changed = files.removed_octets > 0 or files.removed_files > 0
         if files.files_reclaimed:
             os.fsync(self._directory.fileno())
-            self._transition(successor)
-            changed = True
+            # Actual physical progress remains counted even if the catalog
+            # writer cannot yet admit the phase CAS. A fresh received turn
+            # rechecks the old exact phase and the now-empty file extent.
+            changed = self._transition(successor) or changed
         return PrimaryFactsReclamationProgress(self.job, changed, files.removed_octets)
 
     def _receive(self) -> None:
@@ -332,7 +346,14 @@ class PrimaryFactsRetirementTurn:
             result = self._advance(octet_budget)
             self._receive()
             if self._namespace_received:
-                if not self.cleanup.finish(self.job):
+                try:
+                    finished = self.cleanup.finish(self.job)
+                except _CatalogAcquisitionDeferred:
+                    # Namespace absence and every original descriptor already
+                    # received; the unchanged directory row still fences a
+                    # fresh physical absence check before catalog deletion.
+                    return result
+                if not finished:
                     raise Conflict("primary final catalog receiving lost its exact original")
                 return PrimaryFactsReclamationProgress(
                     self.job, True, result.removed_octets, catalog_received=True

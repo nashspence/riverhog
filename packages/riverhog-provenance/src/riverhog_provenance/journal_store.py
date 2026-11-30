@@ -549,7 +549,7 @@ class _StoredValidator(_Validator):
             pass
 
 
-WORKSPACE_FORMAT = "riverhog-retained-journal-source-workspace/v1"
+WORKSPACE_FORMAT = "riverhog-retained-journal-source-workspace/v2"
 
 
 class InvalidJournalWorkspace(RuntimeError):

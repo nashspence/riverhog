@@ -33,12 +33,13 @@ from riverhog_provenance_contracts import require_canonical_uuid_urn
 
 from ._admission_growth import admission_declaration
 from ._checkpoint_manifest import PREFIX_BINDING_OCTETS_MAX
+from ._index_key import encode_index_key
 from ._journal_prefix import PrefixState
 from ._online_dag import OnlineDag, _Plan, _Snapshot, _Work
 from ._semantic_source import SemanticSource
 from .errors import ProvenanceValidationError
 
-ALGORITHM = "riverhog-semantic-edge/v1"
+ALGORITHM = "riverhog-semantic-edge/v2"
 _HEADER_OCTETS = 2048
 
 
@@ -67,7 +68,7 @@ class EdgeState:
             if (
                 type(value) is not dict
                 or set(value) != {"phase", "version"}
-                or value["phase"] not in {"start", "graph", "done"}
+                or value["phase"] not in {"seed", "start", "graph", "done"}
                 or type(value["version"]) is not str
                 or re.fullmatch(r"0|[1-9][0-9]*", value["version"]) is None
             ):
@@ -137,7 +138,12 @@ def _declaration() -> Declaration:
         ends_at="commit graph work with its fenced checkpoint, then close the unit",
         dimensions=(
             Dimension("retained_rows", COUNT, "Rows retained in the owned private workspace."),
-            Dimension("row_budget", COUNT, "One to 64 admitted graph adjacency or cleanup rows."),
+            Dimension(
+                "row_budget",
+                COUNT,
+                "One to 64 admitted graph adjacency or cleanup rows; certified seed "
+                "planning admits at most max(1, floor(row_budget / 2)) direct arcs.",
+            ),
             Dimension(
                 "metadata_row_octets",
                 OCTETS_PER_COUNT,
@@ -164,7 +170,9 @@ def _declaration() -> Declaration:
                 COUNT,
                 "upper",
                 linear(16, 3),
-                "Bounded graph/frontier/undo writes and one semantic checkpoint.",
+                "Bounded graph/frontier/undo writes and one semantic checkpoint. "
+                "Seeding writes at most five rows per admitted direct arc and two "
+                "checkpoints, within this same bound even at row_budget=1.",
             ),
             Bound(
                 "adjacency_rows",
@@ -231,10 +239,15 @@ def _declaration() -> Declaration:
             "Ordinary restoration never initializes or starts an already retained operation again.",
             "Rejected graph work remains quarantined until bounded undo and cleanup complete.",
             "This private phase publishes no accepted prefix and releases no source custody.",
+            "The first online edge drains the unused run's retained certified direct arcs "
+            "in bounded fenced units, without rereading accepted source payload.",
         ),
         limitations=(
             "Entry decoding, row/reference checks and catalog identity are separate delegates.",
             "Graph visits and repeated rejection retain the native online amortized model.",
+            "A run's first online fallback additionally charges one indexed pass over its "
+            "retained certified direct arcs; ordinary certified edges only retain their "
+            "own direct arc metadata.",
             "Allocation, B-tree comparisons, I/O, waits and fsync are separate costs.",
             "Whole-session durability requires an owner-retained crash-safe workspace and source.",
         ),
@@ -312,11 +325,17 @@ def _composed_declaration(
     )
     dimensions = (
         *base.dimensions,
-        Dimension("graph_retained_rows", COUNT, "Actual rows in the child's graph-owned tables."),
+        Dimension(
+            "graph_retained_rows",
+            COUNT,
+            "Actual rows in the child's graph tables and any certified direct-arc queue "
+            "consumed by its proposal.",
+        ),
         Dimension(
             "graph_metadata_row_octets",
             OCTETS_PER_COUNT,
-            "Input-derived native graph checkpoint, scalar and identity column envelope.",
+            "Input-derived native graph checkpoint, scalar, identity and any admitted "
+            "certified direct-arc queue key column envelope.",
         ),
         *(
             Dimension(
@@ -407,6 +426,9 @@ def _composed_declaration(
             *base.invariants,
             "Inclusive primitive bounds retain all graph work; graph subtotals identify its "
             "actual named child invocations.",
+            "Certified seed planning is this semantic owner's own inclusive work and invokes "
+            "neither graph planning delegate. Its proposal uses the same fenced graph "
+            "application delegate, including atomic direct-arc queue consumption.",
         ),
         limitations=tuple(
             note
@@ -599,8 +621,21 @@ class SemanticEdge:
             if old[1] == self.attempt_id or not prior.done:
                 raise StaleSemanticEdge("semantic graph operation is already bound")
             version = prior.version + 1
+        seeded = (
+            graph.work.operation_id is not None
+            or self._one(
+                "SELECT 1 FROM maps WHERE name=? LIMIT 1",
+                (self._certified_name(),),
+            )
+            is None
+        )
         return EdgeAdmission(
-            self.binding, self.attempt_id, prefix, old, graph, EdgeState(version=version)
+            self.binding,
+            self.attempt_id,
+            prefix,
+            old,
+            graph,
+            EdgeState(phase="start" if seeded else "seed", version=version),
         )
 
     @declare_growth(
@@ -677,9 +712,13 @@ class SemanticEdge:
         self._subject()
         state, graph = EdgeState.from_json(row[4]), self._dag()
         operation = self._operation(prefix)
-        if state.phase == "start":
+        if state.phase in {"seed", "start"}:
             if graph.work.phase not in {"idle", "complete"} or graph.work.operation_id == operation:
                 raise RuntimeError("semantic graph start cursor differs from its graph")
+            if state.phase == "seed" and (
+                graph.work.phase != "idle" or graph.work.operation_id is not None
+            ):
+                raise RuntimeError("certified graph seeding lost its unused native run")
         elif (
             graph.work.operation_id != operation
             or (graph.work.source, graph.work.target) != (self.source, self.target)
@@ -692,13 +731,62 @@ class SemanticEdge:
     def load(self) -> EdgeState:
         return self._load()[0]
 
+    def _certified_name(self) -> str:
+        return "certified-graph:" + self.kind + ":" + self.run_id
+
+    def _seed_certified(self, graph: _Snapshot, row_budget: int) -> tuple[_Plan, bool]:
+        """Seed direct certified arcs once before this run's first online edge.
+
+        Equal initial levels satisfy the online invariant for the already
+        certified acyclic graph. Thereafter the ordinary online owner controls
+        levels and every new edge; no finite shortcut bypasses that owner.
+        Consuming the queue and publishing graph progress share one transaction.
+        """
+        name = self._certified_name()
+        count = max(1, row_budget // 2)
+        with closing(
+            self.db.execute(
+                "SELECT key,value FROM maps WHERE name=? ORDER BY key LIMIT ?", (name, count)
+            )
+        ) as rows:
+            values = rows.fetchall()
+        plan = _Plan(graph, replace(graph.work))
+        scope = self.kind, self.run_id
+        for key, value in values:
+            edge = json.loads(value)
+            if (
+                type(edge) is not dict
+                or set(edge) != {"source", "target"}
+                or canonical_json_bytes(edge) != value
+                or encode_index_key(value) != key
+                or edge["source"] == edge["target"]
+            ):
+                raise RuntimeError("certified graph retained an invalid direct edge")
+            source, target = edge["source"], edge["target"]
+            require_canonical_uuid_urn(source)
+            require_canonical_uuid_urn(target)
+            for vertex in (source, target):
+                plan.write("INSERT OR IGNORE INTO dag_levels VALUES (?, ?, ?, '1')", *scope, vertex)
+            plan.write(
+                "INSERT OR IGNORE INTO dag_edges VALUES (?, ?, ?, ?)", *scope, source, target
+            )
+            plan.write(
+                "INSERT OR IGNORE INTO dag_incoming VALUES (?, ?, ?, ?)", *scope, target, source
+            )
+            plan.write("DELETE FROM maps WHERE name=? AND key=?", name, key)
+            plan.adjacency_visits += 1
+        return plan, len(values) < count
+
     @declare_growth(_composed_declaration("prepare"), delegates=_graph_delegates("prepare"))
     def prepare(self, *, row_budget: int = 64) -> EdgeBatch:
         OnlineDag._budget(row_budget)
         state, prefix, graph = self._load()
         plan = None
         after = state
-        if state.phase == "start":
+        if state.phase == "seed":
+            plan, complete = self._seed_certified(graph, row_budget)
+            after = replace(state, phase="start" if complete else "seed", version=state.version + 1)
+        elif state.phase == "start":
             plan = self.checker._prepare_start(self._operation(prefix), self.source, self.target)
             after = replace(state, phase="graph", version=state.version + 1)
         elif state.phase == "graph":

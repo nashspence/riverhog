@@ -483,7 +483,7 @@ class LifecycleRecorder:
             finally:
                 self.recording = False
         primitive = observed_work(self, {key: 0 for key in self.metrics}, 0, 0)
-        if operation.__name__ == "open_retained":
+        if operation.__name__ in {"open_retained", "continue_retained"}:
             primitive.update(self.attempts)
             primitive.update(
                 opened_database_limit=primitive["opened_databases"],
@@ -519,7 +519,7 @@ def lifecycle_dimensions(
     catalog_octets=0,
     catalog_entries=0,
 ):
-    retained = operation.__name__ == "open_retained"
+    retained = operation.__name__ in {"open_retained", "continue_retained"}
     closing = operation is JournalValidationSession.close
     values = {
         "retained_rows": rows,

@@ -134,7 +134,7 @@ class JournalRetirementRegistry(WorkspaceRetirementRegistry[ValidationJob, bool]
     ) -> tuple[PhysicalWorkspaceExecutionKey, str, int]:
         if job.collection_id is not None or job.journal_id is not None:
             raise Conflict("Native cleanup cannot adopt linked source authority")
-        target = "native-journal:" + str(self._cleanup.root / job.workspace_id)
+        target = "native-journal:" + str(self._cleanup.root / job.directory_id)
         controls = {
             **asdict(job),
             "root": str(self._cleanup.root),

@@ -8,14 +8,18 @@ import sqlite3
 import sys
 from collections import defaultdict
 from contextlib import contextmanager, nullcontext
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from riverhog_canonical_json import canonical_json_bytes
-from riverhog_core.journal_validation_workspace import LostJournalValidationWorkspace
+from riverhog_core.journal_validation_workspace import (
+    LostJournalValidationWorkspace,
+    ValidationWorkspaceCustody,
+)
 from riverhog_core.retained_workspace_handles import RetainedWorkspaceResource
+from riverhog_core.services import primary_facts_jobs
 from riverhog_core.services import upload_journal_validation_owner as owner
 from riverhog_growth_contracts import growth_binding, project_bindings, validate_execution_samples
 from riverhog_provenance import graph_certificates as certificate_codec
@@ -36,7 +40,7 @@ jobs, source_owner = owner.jobs, owner.source_owner
 certificates_owner, replay = fences.certificates_owner, fences.replay
 OPEN = owner.UploadJournalValidationOwner._open
 CHILDREN = dict(owner._open_children())
-NATIVE, PROGRESS = CHILDREN["native"], CHILDREN["progress"]
+NATIVE, CONTINUE, PROGRESS = CHILDREN["native"], CHILDREN["continue_native"], CHILDREN["progress"]
 FUNCTIONS = tuple(
     dict.fromkeys(
         (
@@ -44,7 +48,7 @@ FUNCTIONS = tuple(
             *(
                 operation
                 for tag, operation in CHILDREN.items()
-                if tag not in {"native", "progress"}
+                if tag not in {"native", "continue_native", "progress"}
             ),
         )
     )
@@ -90,9 +94,11 @@ class Recorder(fences.Recorder):
         self.native_recorder = None
         self.inside_native = False
         self.projections = {}
-        self.prepare_sources((*FUNCTIONS, OPEN, NATIVE, PROGRESS))
+        self.prepare_sources((*FUNCTIONS, OPEN, NATIVE, CONTINUE, PROGRESS))
         self.lease_values = defaultdict(int)
         self.lease_active = False
+        self.custody_values = defaultdict(int)
+        self.custody_active = False
         self.own_path_probes = 0
 
     def prepare_sources(self, operations):
@@ -198,7 +204,11 @@ class Recorder(fences.Recorder):
                 if len(args) > 2
                 else None
             )
-            controls = [self.case.source_binding, self.case.certificate_binding]
+            controls = [
+                self.case.source_binding,
+                self.case.certificate_binding,
+                self.case.work.predecessor_json,
+            ]
             if job is not None:
                 controls.extend(
                     (
@@ -207,6 +217,7 @@ class Recorder(fences.Recorder):
                         job.progress_json,
                         job.outcome_json,
                         job.failure,
+                        job.predecessor_json,
                     )
                 )
                 width = max(width, octets(tuple(asdict(job).values())))
@@ -215,7 +226,12 @@ class Recorder(fences.Recorder):
             controls.extend(value for value in kwargs.values() if isinstance(value, str))
             return {
                 "retained_rows": len(rows[jobs.Job.__tablename__])
-                + len(rows[jobs.Journal.__tablename__]),
+                + len(rows[jobs.Journal.__tablename__])
+                + (
+                    len(rows[primary_facts_jobs.Job.__tablename__])
+                    if function is jobs.select_job
+                    else 0
+                ),
                 "metadata_row_octets": max(width, octets(controls)),
                 "control_octets": octets(controls),
             }
@@ -411,6 +427,7 @@ class Recorder(fences.Recorder):
             with pytest.MonkeyPatch.context() as patch:
                 patch.setattr(dbapi, "connect", observed_connect)
                 patch.setattr(jobs, "uuid4", uuid4)
+                patch.setattr(primary_facts_jobs, "uuid4", uuid4)
                 if not cold:
                     with engine.connect():
                         pass
@@ -431,6 +448,15 @@ class Recorder(fences.Recorder):
                 for function, (target, name) in self.locations.items():
 
                     def call(*args, _function=function, **kwargs):
+                        if (
+                            self.stack
+                            and _function
+                            not in dict(growth_binding(self.stack[-1][0]).delegates).values()
+                        ):
+                            # Selection owns its capsule codecs inclusively;
+                            # outcome is a separate named child only when the
+                            # opening owner calls it outside that selection.
+                            return _function(*args, **kwargs)
                         return self.invoke(
                             _function, lambda: _function(*args, **kwargs), args, kwargs
                         )
@@ -507,6 +533,7 @@ class Recorder(fences.Recorder):
         recorder = self
         actual_lease = owner.lease_journal_validation_workspace
         actual_acquire = RetainedWorkspaceResource.acquire
+        actual_verify_custody = ValidationWorkspaceCustody.verify_current
         groups = {
             "open": "open_calls",
             "close": "close_calls",
@@ -541,6 +568,18 @@ class Recorder(fences.Recorder):
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(RetainedWorkspaceResource, "acquire", acquiring)
+
+            def verify_custody(custody):
+                if not recorder.active:
+                    return actual_verify_custody(custody)
+                recorder.custody_values["verifications"] += 1
+                recorder.custody_active = True
+                try:
+                    return actual_verify_custody(custody)
+                finally:
+                    recorder.custody_active = False
+
+            patch.setattr(ValidationWorkspaceCustody, "verify_current", verify_custody)
             for name, metric in groups.items():
                 actual = getattr(os, name)
 
@@ -549,6 +588,10 @@ class Recorder(fences.Recorder):
                         recorder.lease_values[_metric] += 1
                         if _name in {"open", "mkdir", "stat"}:
                             recorder.lease_values["path_octets"] += len(os.fsencode(args[0]))
+                    if recorder.active and recorder.custody_active:
+                        recorder.custody_values[_metric] += 1
+                        if _name == "stat":
+                            recorder.custody_values["path_octets"] += len(os.fsencode(args[0]))
                     return _actual(*args, **kwargs)
 
                 patch.setattr(os, name, call)
@@ -649,7 +692,7 @@ class Recorder(fences.Recorder):
                     if error is not None:
                         raise error
                     work = lifecycle.observed_work(self, {key: 0 for key in self.metrics}, 0, 0)
-                    if operation is NATIVE:
+                    if operation in {NATIVE, CONTINUE}:
                         work.update(self.attempts)
                         work.update(
                             opened_database_limit=work["opened_databases"],
@@ -679,10 +722,11 @@ class Recorder(fences.Recorder):
             self.native_recorder = NativeRecorder()
         native = self.native_recorder
         with self.paused():
-            if operation is NATIVE:
+            if operation in {NATIVE, CONTINUE}:
                 cls, directory, selected = args
                 path = directory / "snapshot.sqlite3"
                 rows, checkpoint_rows, controls, initializing = 0, 0, [], True
+                continuing = False
                 if path.exists():
                     with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
                         names = [
@@ -702,6 +746,13 @@ class Recorder(fences.Recorder):
                                     tuple(db.execute('SELECT * FROM "' + name + '"').fetchall())
                                 )
                         initializing = "journal_validation" not in names
+                        if operation is CONTINUE and not initializing:
+                            continuing = (
+                                db.execute(
+                                    "SELECT attempt_id FROM journal_validation WHERE singleton=1"
+                                ).fetchone()[0]
+                                != kwargs["attempt_id"]
+                            )
                 metadata = 16384 + 2 * octets(
                     (
                         selected.binding.to_json(),
@@ -717,12 +768,26 @@ class Recorder(fences.Recorder):
                     checkpoint_rows=checkpoint_rows,
                     initializing=initializing,
                 )
-                dimensions["source_checks"] = 1
-                dimensions["load_calls"] = 1
+                dimensions["source_checks"] = 2 if continuing else 1
+                dimensions["load_calls"] = 2 if continuing else 1
+                if operation is CONTINUE:
+                    dimensions["replacement_calls"] = int(not continuing)
+                    dimensions["fence_calls"] = int(continuing)
                 native.initializing = initializing
                 native.retain_construction(kwargs["construction"])
                 proxy = native.source(selected)
                 kwargs = dict(kwargs)
+                if operation is CONTINUE:
+                    predecessor = kwargs["predecessor"]
+
+                    def verify_predecessor():
+                        recording, native.recording = native.recording, False
+                        try:
+                            return predecessor.verify_current()
+                        finally:
+                            native.recording = recording
+
+                    kwargs["predecessor"] = replace(predecessor, verify_current=verify_predecessor)
                 if kwargs.get("on_storage_open") is not None:
                     kwargs["on_storage_open"] = native.retention_callback(kwargs["on_storage_open"])
 
@@ -761,7 +826,7 @@ class Recorder(fences.Recorder):
 
         self.inside_native = True
         try:
-            with native.kernel() if operation is NATIVE else nullcontext():
+            with native.kernel() if operation in {NATIVE, CONTINUE} else nullcontext():
                 result, sample, error = native.measured(
                     operation, self.case.catalog, dimensions, action
                 )
@@ -778,6 +843,7 @@ class Recorder(fences.Recorder):
         self.native_recorder = None
         self.records.clear()
         self.lease_values.clear()
+        self.custody_values.clear()
         self.own_path_probes = 0
         self.full = {name: 0 for name in self.full}
         self.application = {name: 0 for name in self.application}
@@ -794,6 +860,11 @@ class Recorder(fences.Recorder):
                 )
                 patch.setattr(
                     owner.JournalValidationSession,
+                    "continue_retained",
+                    classmethod(lambda *args, **kwargs: self.native_call(CONTINUE, args, kwargs)),
+                )
+                patch.setattr(
+                    owner.JournalValidationSession,
                     "progress",
                     lambda *args, **kwargs: self.native_call(PROGRESS, args, kwargs),
                 )
@@ -807,6 +878,8 @@ class Recorder(fences.Recorder):
             "binding_output_octets": octets(
                 (self.case.source_binding, self.case.certificate_binding)
             ),
+            "accepted_prefix_octets": octets(self.case.work.predecessor_json),
+            "custody_verifications": self.custody_values["verifications"],
             "lease_root_path_octets": len(os.fsencode(current.root)),
             "lease_workspace_identity_octets": 32,
         }
@@ -829,7 +902,7 @@ class Recorder(fences.Recorder):
                 metrics[tag + "_" + bound.metric] = sum(
                     node["metrics"][bound.metric] for node in records
                 )
-            if operation in {NATIVE, PROGRESS}:
+            if operation in {NATIVE, CONTINUE, PROGRESS}:
                 aliases = {
                     "driver_statements": "sql_statements",
                     "json_decoded_octets": "decoded_json_octets",
@@ -842,6 +915,9 @@ class Recorder(fences.Recorder):
                     )
         for name, value in self.lease_values.items():
             metrics["lease_" + name] = value
+        for name, value in self.custody_values.items():
+            metrics["custody_" + name] = value
+        metrics["custody_verification_limit"] = self.custody_values["verifications"]
         metrics["lease_creation_callbacks"] = len(self.records[jobs.creation_current])
         metrics["own_path_probes"] = self.own_path_probes
         sample = {
@@ -1056,3 +1132,65 @@ def test_actual_opening_preserves_provider_costs_and_transferred_custody(
                 slot.lock.release()
             current.close()
             second.close()
+
+
+@pytest.mark.parametrize("depth", [2, 4])
+@pytest.mark.growth_witness(
+    "riverhog-validation-completed-prefix-opening/v1",
+    gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+    operation="riverhog_core.services.upload_journal_validation_owner.UploadJournalValidationOwner._open",
+)
+def test_completed_prefix_opening_accounts_for_capsule_and_original_custody(
+    tmp_path, monkeypatch, record_property, depth
+):
+    from tests.unit.test_collection_upload_preparation import _case
+    from tests.unit.test_upload_journal_completed_prefix import _prefixes
+    from tests.unit.test_upload_journal_completed_prefix_custody import _admit, _finish, _first
+
+    journal_id, prefixes = _prefixes(depth, 2)
+    samples = []
+    record_property("growth_samples", samples)
+    with _case(tmp_path, "segment") as case:
+        previous = _first(case, journal_id, prefixes[0])
+        with case.factory() as session:
+            engine = session.get_bind()
+
+        def measured_open(current, selected, slot, catalog):
+            certificates = owner.UploadJournalGraphCertificates(
+                case.factory, selected, catalog=catalog
+            )
+            inputs = SimpleNamespace(
+                engine=engine,
+                factory=case.factory,
+                work=selected,
+                catalog=catalog,
+                mode=certificates._mode,
+                source_binding=certificates.binding.source.to_json(),
+                certificate_binding=certificates.binding.to_json(),
+            )
+            result, error, sample = Recorder(inputs).measure(current, slot, cold=True)
+            samples.append(sample)
+            if error is not None:
+                raise error
+            assert slot.job.workspace_id != previous.workspace_id
+            assert slot.job.directory_id == previous.directory_id
+            assert slot.session.progress().accepted_frames == depth
+            return result
+
+        monkeypatch.setattr(owner.UploadJournalValidationOwner, "_open", measured_open)
+        _admit(case, journal_id, prefixes[1])
+        case.service.seal_provenance_journal(case.collection_id, journal_id)
+        _finish(case, journal_id)
+        assert len(samples) == 1
+        sample = samples[0]
+        assert sample["dimensions"]["accepted_prefix_octets"] > 0
+        assert sample["metrics"]["continue_native_calls"] == 1
+        assert sample["metrics"]["native_calls"] == 0
+        assert sample["metrics"]["current_calls"] == 5
+        assert sample["metrics"]["outcome_calls"] == 1
+        assert sample["metrics"]["custody_verifications"] == 2
+        assert sample["metrics"]["custody_stat_calls"] == 12
+        assert sample["metrics"]["custody_uid_calls"] == 6
+        selected = sample["delegates"]["select"][0]
+        assert selected["metrics"]["json_decodes"] == 6
+        assert selected["metrics"]["json_encodes"] == 7

@@ -386,6 +386,8 @@ class Recorder(opening.Recorder):
                     "binding_output_octets": octets(
                         (self.case.source_binding, self.case.certificate_binding)
                     ),
+                    "accepted_prefix_octets": octets(self.case.work.predecessor_json),
+                    "custody_verifications": 0,
                     "lease_root_path_octets": len(os.fsencode(self.owner.root)),
                     "lease_workspace_identity_octets": 32,
                 }
@@ -518,6 +520,7 @@ class Recorder(opening.Recorder):
         before = self.full.copy(), self.application.copy()
         changes = sum(db.total_changes for db in self.native)
         lease = self.lease_values.copy()
+        custody = self.custody_values.copy()
         path_probes = self.own_path_probes
         node = {
             "declaration": binding.declaration.id,
@@ -566,6 +569,10 @@ class Recorder(opening.Recorder):
             elif function is OPEN:
                 for name, value in self.lease_values.items():
                     values["lease_" + name] = value - lease.get(name, 0)
+                for name, value in self.custody_values.items():
+                    values["custody_" + name] = value - custody.get(name, 0)
+                dimensions["custody_verifications"] = values["custody_verifications"]
+                values["custody_verification_limit"] = values["custody_verifications"]
                 values["lease_creation_callbacks"] = len(node["delegates"]["creation"])
                 values["own_path_probes"] = self.own_path_probes - path_probes
             elif function is DROP:
@@ -768,7 +775,7 @@ class Recorder(opening.Recorder):
             context.__exit__(None, None, None)
 
     def native_call(self, operation, args, kwargs):
-        assert operation is opening.NATIVE
+        assert operation in {opening.NATIVE, opening.CONTINUE}
         result = super().native_call(operation, args, kwargs)
         sample = self.records[operation].pop()
         self.attach(operation, sample)
@@ -823,6 +830,7 @@ class Recorder(opening.Recorder):
         self.cursors.clear()
         self.statements.clear()
         self.lease_values.clear()
+        self.custody_values.clear()
         self.own_path_probes = 0
         self.full = dict.fromkeys(self.full, 0)
         self.application = dict.fromkeys(self.application, 0)
@@ -864,6 +872,13 @@ class Recorder(opening.Recorder):
                         "open_retained",
                         classmethod(
                             lambda *args, **kwargs: self.native_call(opening.NATIVE, args, kwargs)
+                        ),
+                    )
+                    patch.setattr(
+                        owner.JournalValidationSession,
+                        "continue_retained",
+                        classmethod(
+                            lambda *args, **kwargs: self.native_call(opening.CONTINUE, args, kwargs)
                         ),
                     )
                     patch.setattr(
@@ -1137,6 +1152,52 @@ def graph_case(witness, root, *, journal_constructions):
             finally:
                 current.close()
     return samples
+
+
+@pytest.mark.growth_witness(
+    "riverhog-validation-owner-opening-boundary-work/v1",
+    gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+    operation="riverhog_core.services.upload_journal_validation_owner.UploadJournalValidationOwner.advance",
+)
+def test_actual_owner_opening_boundary_composes_current_growth_inputs(
+    tmp_path, record_property, *, journal_constructions
+):
+    samples = []
+    record_property("growth_samples", samples)
+    with opening.build_cases(tmp_path / "opening-boundary", large=False) as cases:
+        for case in cases:
+            if case.malformed:
+                continue
+            populate(case)
+            lifecycle, native = opening.native_helpers()
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(lifecycle, "LifecycleConnection", mixed_connection(native, lifecycle))
+                current = owner.UploadJournalValidationOwner(
+                    case.factory,
+                    case.path / "boundary-native",
+                    construction_factory=journal_constructions.retain,
+                )
+                try:
+                    result, sample = Recorder(case).measure(
+                        current, cold=True, budget=owner.JournalValidationBudget(source_octets=7)
+                    )
+                    samples.append(sample)
+                    assert result.progressed and result.outcome is None
+                    opened = sample["delegates"]["open"][0]
+                    assert opened["metrics"]["native_calls"] == 1
+                    assert opened["dimensions"]["accepted_prefix_octets"] == 0
+                    assert opened["dimensions"]["custody_verifications"] == 0
+                    slot = current._slots[
+                        case.work.collection_id, case.work.journal_id, case.work.attempt_id
+                    ]
+                    assert (
+                        slot.session.progress().source_octets
+                        == owner.jobs.decode_progress(slot.job.progress_json).source_octets
+                        == 7
+                    )
+                finally:
+                    current.close()
+    assert len(samples) == 2
 
 
 @pytest.mark.growth_witness(

@@ -258,6 +258,7 @@ async def _run_archive_upload_reaper(
     wake = _ArchiveMaintenanceWake()
     binding = contextlib.ExitStack()
     bound_uploads = None
+    bound_workflows = None
     try:
         while True:
             full_sweep = True
@@ -267,14 +268,26 @@ async def _run_archive_upload_reaper(
                 if container is None:
                     delay_seconds = interval_seconds
                     continue
-                changed_owner = container.collection_uploads is not bound_uploads
+                changed_owner = (
+                    container.collection_uploads is not bound_uploads
+                    or container.collection_workflows is not bound_workflows
+                )
                 if changed_owner:
                     binding.close()
                     bound_uploads = None
-                    binding.enter_context(
-                        container.collection_uploads.archive_maintenance_wakeup(wake.notify)
-                    )
+                    bound_workflows = None
+                    # Receive either partial binding if the other owner refuses
+                    # it. Neither a retained callback nor a wake is authority.
+                    with contextlib.ExitStack() as selected_binding:
+                        selected_binding.enter_context(
+                            container.collection_uploads.archive_maintenance_wakeup(wake.notify)
+                        )
+                        selected_binding.enter_context(
+                            container.collection_workflows.archive_maintenance_wakeup(wake.notify)
+                        )
+                        binding = selected_binding.pop_all()
                     bound_uploads = container.collection_uploads
+                    bound_workflows = container.collection_workflows
                 full_sweep = (
                     startup_recovery or changed_owner or awakened or loop.time() >= next_full_sweep
                 )

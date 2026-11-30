@@ -674,24 +674,27 @@ class UploadJournalGraphCertificates:
             raise InvalidJournalGraphCertificate("finite rank preparation is not complete")
         query = (
             select(*(getattr(Scan, name) for name in _MANIFEST_FIELDS))
-            .join(
-                Journal,
+            .select_from(Journal)
+            .outerjoin(
+                Scan,
                 (Scan.collection_id == Journal.collection_id)
-                & (Scan.journal_id == Journal.journal_id),
+                & (Scan.journal_id == Journal.journal_id)
+                & (Scan.attempt_id == source.attempt_id)
+                & (Scan.preparation_id == source.preparation_id)
+                & (Scan.directory_id == source.directory_id)
+                & (Scan.version == work.parent.version),
             )
-            .where(
-                Scan.collection_id == source.collection_id,
-                Scan.journal_id == source.journal_id,
-                Scan.attempt_id == source.attempt_id,
-                Scan.directory_id == source.directory_id,
-                Scan.version == work.parent.version,
-                *source_owner._upload_journal_validation_fence(source),
-            )
+            .where(*source_owner._upload_journal_validation_fence(source))
         )
         with read_snapshot(factory) as session:
             with session.execute(query) as rows:
                 row = rows.one_or_none()
         if row is None:
+            # A concurrent terminal publication or source replacement can retire
+            # this selection after rank restoration. Distinguish that stale
+            # selection from a current source that lost its exact preparation.
+            raise source_owner._StaleUploadJournalValidation
+        if row[0] is None:
             raise InvalidJournalGraphCertificate("finite rank source changed during preparation")
         self.factory, self.source = factory, source
         self._manifest, self._mode = tuple(row), work.state
@@ -724,6 +727,7 @@ class UploadJournalGraphCertificates:
             Scan.collection_id == source.collection_id,
             Scan.journal_id == source.journal_id,
             Scan.attempt_id == source.attempt_id,
+            Scan.preparation_id == source.preparation_id,
             Scan.directory_id == source.directory_id,
             *(
                 getattr(Scan, name) == value
@@ -759,7 +763,7 @@ class UploadJournalGraphCertificates:
             return (
                 model.collection_id == self.source.collection_id,
                 model.journal_id == self.source.journal_id,
-                model.attempt_id == self.source.attempt_id,
+                model.attempt_id == self.source.preparation_id,
                 model.epoch == Frame.epoch_ordinal,
                 model.kind == kind,
             )
@@ -797,7 +801,7 @@ class UploadJournalGraphCertificates:
                     Frame.journal_id == self.source.journal_id,
                     Frame.directory_id == self.source.directory_id,
                     Frame.ordinal == frame_ordinal,
-                    Frame.epoch_attempt_id == self.source.attempt_id,
+                    Frame.epoch_attempt_id == self.source.preparation_id,
                 ),
             )
             .outerjoin(Result, and_(*epoch_key(Result)))

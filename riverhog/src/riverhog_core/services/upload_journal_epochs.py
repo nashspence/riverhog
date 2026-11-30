@@ -20,11 +20,15 @@ from riverhog_provenance.epoch_boundaries import (
     JournalEpochBoundary,
     classify_epoch_boundary,
 )
+from riverhog_provenance.epoch_union import GRAPH_KINDS
 from riverhog_provenance.framing import JournalFramePosition
+from riverhog_provenance.replay_binding import JournalReplayBinding
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 from state_schema import read_snapshot
 
 from riverhog_core.catalog_db import SessionFactory
+from riverhog_core.catalog_models import CollectionUploadProvenanceEpochGraphRecord as Graph
 from riverhog_core.catalog_models import (
     CollectionUploadProvenanceEpochScanRecord as Scan,
 )
@@ -34,8 +38,10 @@ from riverhog_core.catalog_models import (
 from riverhog_core.catalog_models import (
     CollectionUploadProvenanceJournalRecord as Journal,
 )
+from riverhog_core.provenance_catalog import admission_provenance_catalog
 
 from . import collection_uploads as source_owner
+from . import upload_journal_validation_jobs as jobs
 from .upload_journal_cleanup import advance_retired_upload_journal_preparation, enqueue_retirement
 
 _FRAME_BUDGET = 64
@@ -58,6 +64,7 @@ def _scan_fence(work: _EpochWork) -> tuple[Any, ...]:
         Scan.collection_id == source.collection_id,
         Scan.journal_id == source.journal_id,
         Scan.attempt_id == source.attempt_id,
+        Scan.preparation_id == source.preparation_id,
         Scan.directory_id == source.directory_id,
         Scan.algorithm == JOURNAL_EPOCH_BOUNDARY_ALGORITHM,
         Scan.version == work.version,
@@ -66,6 +73,51 @@ def _scan_fence(work: _EpochWork) -> tuple[Any, ...]:
         Scan.epoch == work.epoch,
         Scan.state == work.state,
     )
+
+
+def _continue_scan(
+    session: Session,
+    row: Scan,
+    source: source_owner._UploadJournalValidationWork,
+    previous: JournalReplayBinding,
+) -> None:
+    """Rebind current authority while retaining accepted directory facts in place."""
+    from . import upload_journal_rank as rank
+    from . import upload_journal_union as union
+
+    if (
+        row.attempt_id != previous.attempt_id
+        or row.preparation_id != source.preparation_id
+        or row.directory_id != previous.directory_id
+        or row.directory_id != source.directory_id
+        or row.replay_binding_json != previous.to_json()
+        or previous.catalog_sha256 != admission_provenance_catalog().checkpoint_sha256()
+        or previous.require_profiles
+        or row.state != "complete"
+        or row.topology_state != "complete"
+        or row.union_state != "complete"
+        or row.rank_state != "complete"
+        or row.next_frame != int(previous.frame_count)
+        or row.topology_next_frame != row.next_frame
+        or row.union_next_frame != row.next_frame
+        or row.byte_offset != int(previous.source_bytes)
+    ):
+        raise RuntimeError("completed preparation differs from accepted Native lineage")
+    header = union._decode(row.union_cursor_json)
+    if header.phase != "frame" or header.epoch != row.epoch:
+        raise RuntimeError("completed preparation lost its terminal union boundary")
+    for kind in GRAPH_KINDS:
+        graph = session.get(Graph, union._key(source, row.epoch, kind))
+        if graph is None or graph.state != "complete":
+            raise RuntimeError("completed preparation lost its final graph")
+        graph.state = "building"
+    row.attempt_id = source.attempt_id
+    row.version += 1
+    row.state = row.topology_state = "scanning"
+    row.union_state = "building"
+    row.rank_state = "ranking"
+    row.rank_cursor_json = rank._encode(rank._Header(epoch=row.epoch))
+    row.replay_binding_json = None
 
 
 def _begin_scan(
@@ -87,36 +139,46 @@ def _begin_scan(
             row = Scan(collection_id=source.collection_id, journal_id=source.journal_id)
             session.add(row)
         if row.attempt_id != source.attempt_id:
-            if row.attempt_id is not None:
-                enqueue_retirement(session, row)
-            row.attempt_id = source.attempt_id
-            row.directory_id = source.directory_id
-            row.algorithm = JOURNAL_EPOCH_BOUNDARY_ALGORITHM
-            row.version = row.next_frame = row.byte_offset = row.epoch = 0
-            row.state = "scanning"
-            row.topology_algorithm = "riverhog-journal-topology-facts/v1"
-            row.topology_next_frame = 0
-            row.topology_state = "scanning"
-            row.topology_cursor_json = '{"active":null,"facts":"0","last":null}'
-            row.union_algorithm = "riverhog-journal-epoch-union/v1"
-            row.union_next_frame = 0
-            row.union_state = "building"
-            row.union_cursor_json = (
-                '{"active":"0","consumed":"0","epoch":"0","item":"0",'
-                '"last_arc":null,"last_source":null,"phase":"frame",'
-                '"seed_after":null,"seeded":"0"}'
-            )
-            row.rank_algorithm = "riverhog-journal-epoch-rank/v1"
-            row.rank_state = "ranking"
-            row.rank_cursor_json = (
-                '{"active":null,"arcs":"0","edge_after":null,"epoch":"0",'
-                '"kind":"derivation","last_arc":null,"last_graph":null,'
-                '"last_vertex":null,"phase":"graph","ready":"0","seed_after":null,'
-                '"seeded":"0","settled":"0","vertices":"0","visited":"0"}'
-            )
-            row.replay_binding_json = None
+            previous = jobs.accepted_prefix_binding(source)
+            if previous is not None:
+                _continue_scan(session, row, source, previous)
+            else:
+                if row.attempt_id is not None:
+                    if row.preparation_id == source.preparation_id:
+                        raise RuntimeError(
+                            "same-directory preparation replacement has no accepted lineage"
+                        )
+                    enqueue_retirement(session, row)
+                row.attempt_id = source.attempt_id
+                row.preparation_id = source.preparation_id
+                row.directory_id = source.directory_id
+                row.algorithm = JOURNAL_EPOCH_BOUNDARY_ALGORITHM
+                row.version = row.next_frame = row.byte_offset = row.epoch = 0
+                row.state = "scanning"
+                row.topology_algorithm = "riverhog-journal-topology-facts/v1"
+                row.topology_next_frame = 0
+                row.topology_state = "scanning"
+                row.topology_cursor_json = '{"active":null,"facts":"0","last":null}'
+                row.union_algorithm = "riverhog-journal-epoch-union/v1"
+                row.union_next_frame = 0
+                row.union_state = "building"
+                row.union_cursor_json = (
+                    '{"active":"0","consumed":"0","epoch":"0","item":"0",'
+                    '"last_arc":null,"last_source":null,"phase":"frame",'
+                    '"seed_after":null,"seeded":"0"}'
+                )
+                row.rank_algorithm = "riverhog-journal-epoch-rank/v1"
+                row.rank_state = "ranking"
+                row.rank_cursor_json = (
+                    '{"active":null,"arcs":"0","edge_after":null,"epoch":"0",'
+                    '"kind":"derivation","last_arc":null,"last_graph":null,'
+                    '"last_vertex":null,"phase":"graph","ready":"0","seed_after":null,'
+                    '"seeded":"0","settled":"0","vertices":"0","visited":"0"}'
+                )
+                row.replay_binding_json = None
         if (
             row.directory_id != source.directory_id
+            or row.preparation_id != source.preparation_id
             or row.algorithm != JOURNAL_EPOCH_BOUNDARY_ALGORITHM
         ):
             raise RuntimeError("journal epoch checkpoint binding differs from its attempt")
@@ -135,7 +197,7 @@ def _begin_scan(
                 (source.collection_id, source.journal_id, source.directory_id, work.next_frame - 1),
             )
             if last is None or (
-                last.epoch_attempt_id != source.attempt_id
+                last.epoch_attempt_id != source.preparation_id
                 or last.epoch_ordinal != work.epoch
                 or last.epoch_entry_kind is None
                 or last.epoch_json_sha256 is None
@@ -403,7 +465,7 @@ def _commit_scan(factory: SessionFactory, work: _EpochWork, advance: _EpochAdvan
                     Frame.json_bytes == position.json_bytes,
                 )
                 .values(
-                    epoch_attempt_id=source.attempt_id,
+                    epoch_attempt_id=source.preparation_id,
                     epoch_ordinal=boundary.epoch,
                     epoch_entry_kind=boundary.entry_kind,
                     epoch_json_sha256=boundary.json_sha256,

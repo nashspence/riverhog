@@ -13,6 +13,7 @@ from riverhog_canonical_json import canonical_json_bytes
 from riverhog_core.catalog_journal_validation_models import JournalValidationJobRecord as Job
 from riverhog_core.checkpoint_sha256 import CheckpointSHA256
 from riverhog_core.services import collection_uploads as source_owner
+from riverhog_core.services import primary_facts_jobs
 from riverhog_core.services import upload_journal_validation_jobs as owner
 from riverhog_core.services.upload_journal_validation_owner import UploadJournalValidationOwner
 from riverhog_growth_contracts import growth_binding, project_bindings, validate_execution_samples
@@ -27,7 +28,7 @@ from tests.unit.test_staged_journal_range import JOURNAL
 from tests.unit.test_upload_journal_certificate_edge_growth import ready
 from tests.unit.test_upload_journal_source_growth import octets
 
-TABLES = (owner.Journal, Job)
+TABLES = (owner.Journal, Job, primary_facts_jobs.Job)
 
 
 def snapshot(engine):
@@ -180,6 +181,14 @@ def canonical(value):
 class Recorder(CatalogRecorder):
     def __init__(self):
         super().__init__(owner)
+
+    @contextmanager
+    def observe(self, engine, *, cold):
+        with super().observe(engine, cold=cold), pytest.MonkeyPatch.context() as patch:
+            # The caller includes source invalidation's independently generated
+            # version, even when its indexed UPDATE matches no primary row.
+            patch.setattr(primary_facts_jobs, "uuid4", owner.uuid4)
+            yield
 
 
 def measure(
@@ -688,3 +697,114 @@ def test_actual_job_outcome_includes_owned_metadata_work(job_cases, record_prope
     samples = []
     record_property("growth_samples", samples)
     codec_samples("outcome", job_cases, samples)
+
+
+def invalidation_samples(mode, cases, samples):
+    case = cases[0]
+    primary = primary_facts_jobs.Job
+    for count, width, state, cold in (
+        (1, 17, "allocated", False),
+        (17, 17, "pinned", True),
+        (1025, 17, "allocated", False),
+        (17, 4097, "corpus", True),
+    ):
+        with case.factory() as session, session.begin():
+            session.execute(delete(primary)).close()
+            session.add_all(
+                primary(
+                    workspace_id=f"{900000 + number:032x}",
+                    collection_id=case.work.collection_id if number == 0 else 100000 + number,
+                    construction="owned-construction:" + "x" * width,
+                    epoch="e" * 64,
+                    owner_id="f" * 32,
+                    root_identity="owned-root:" + "x" * width,
+                    namespace_identity=None if state == "allocated" else "owned-namespace",
+                    state=state,
+                    version="0" * 32,
+                )
+                for number in range(count)
+            )
+        with case.factory() as session:
+            before = {
+                row.workspace_id: primary_facts_jobs.PrimaryFactsJob.read(row)
+                for row in session.scalars(select(primary))
+            }
+        live = state in primary_facts_jobs.LIVE_STATES
+        if mode == "select_job":
+            reset(case, cases[1].opening)
+            arguments = {
+                "source_binding": case.source_binding,
+                "certificate_binding": case.certificate_binding,
+            }
+            _, sample = measure(
+                case,
+                mode,
+                partial(owner.select_job, case.factory, case.work, **arguments),
+                controls=tuple(arguments.values()),
+                cold=cold,
+                changed=2 + live,
+            )
+        else:
+            reset(case, case.opening)
+
+            def retire(extension=False):
+                with case.factory() as session, session.begin():
+                    owner.retire_source(
+                        session,
+                        case.work.collection_id,
+                        case.work.journal_id,
+                        case.work.attempt_id,
+                        accepted_prefix_extension=extension,
+                    )
+
+            _, sample = measure(case, mode, retire, cold=cold, changed=1 + live)
+        samples.append(sample)
+        assert sample["metrics"]["sql_statements"] == (5 if mode == "select_job" else 2)
+        assert sample["metrics"]["uuid_values"] == (4 if mode == "select_job" else 2)
+        with case.factory() as session:
+            after = {
+                row.workspace_id: primary_facts_jobs.PrimaryFactsJob.read(row)
+                for row in session.scalars(select(primary))
+            }
+        original = before[f"{900000:032x}"]
+        current = after.pop(original.workspace_id)
+        assert {
+            key: value for key, value in before.items() if key != original.workspace_id
+        } == after
+        if live:
+            assert current.version != original.version
+            assert current.failure == "accepted source authority changed"
+            assert replace(current, version=original.version, failure=original.failure) == original
+        else:
+            assert current == original
+        if mode == "retire_source":
+            reset(case, case.complete)
+            _, sample = measure(case, mode, partial(retire, True), cold=cold)
+            samples.append(sample)
+            assert sample["metrics"]["sql_statements"] == sample["metrics"]["uuid_values"] == 0
+    with case.factory() as session, session.begin():
+        session.execute(delete(primary)).close()
+
+
+@pytest.mark.growth_witness(
+    "riverhog-validation-job-selection-primary-invalidation/v1",
+    gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+    operation="riverhog_core.services.upload_journal_validation_jobs.select_job",
+)
+def test_selection_charges_one_schema_bounded_primary_invalidation(job_cases, record_property):
+    samples = []
+    record_property("growth_samples", samples)
+    invalidation_samples("select_job", job_cases, samples)
+
+
+@pytest.mark.growth_witness(
+    "riverhog-validation-job-retirement-primary-invalidation/v1",
+    gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+    operation="riverhog_core.services.upload_journal_validation_jobs.retire_source",
+)
+def test_retirement_charges_one_primary_invalidation_and_preserves_extensions(
+    job_cases, record_property
+):
+    samples = []
+    record_property("growth_samples", samples)
+    invalidation_samples("retire_source", job_cases, samples)

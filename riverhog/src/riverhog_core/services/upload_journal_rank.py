@@ -19,7 +19,7 @@ from riverhog_growth_contracts import (
 from riverhog_provenance.epoch_rank import EPOCH_RANK_ALGORITHM, decrement_rank_degrees
 from riverhog_provenance.epoch_union import GRAPH_KINDS
 from riverhog_provenance_contracts import require_canonical_uuid_urn
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.orm import Session
 from state_schema import read_snapshot
 
@@ -91,6 +91,7 @@ def _decode(raw: str) -> _Header:
             raise ValueError("invalid private rank checkpoint shape")
         if value["kind"] not in GRAPH_KINDS or value["phase"] not in {
             "graph",
+            "reset",
             "seed",
             "pop",
             "edges",
@@ -456,6 +457,9 @@ class _Advance:
     changes: tuple[_Change, ...] = ()
     result: str | None = None
     work_items: int = 0
+    deleted: tuple[str, ...] = ()
+    clear_result: bool = False
+    reused_result: bool = False
 
 
 def _advance(
@@ -502,14 +506,55 @@ def _compute(factory: SessionFactory, work: _Work, *, row_budget: int = _BUDGET)
             if not _current(session, work):
                 return None
             graph = session.get(Graph, union._key(work.source, h.epoch, h.kind))
-            if (
-                graph is None
-                or graph.state != "complete"
-                or session.get(Result, union._key(work.source, h.epoch, h.kind)) is not None
-            ):
+            if graph is None or graph.state != "complete":
                 raise RuntimeError("epoch rank lost an unprocessed complete union")
             vertices, arcs = graph.vertex_count, graph.arc_count
+            result = session.get(Result, union._key(work.source, h.epoch, h.kind))
+            if result is not None:
+                if not graph.rank_invalidated:
+                    if (
+                        (result.vertex_count, result.arc_count) != (vertices, arcs)
+                        or result.state != "acyclic"
+                        or result.settled_vertices != vertices
+                        or result.visited_arcs != arcs
+                    ):
+                        raise RuntimeError("continued rank counters differ from their union")
+                    continued = replace(
+                        work,
+                        header=replace(
+                            h,
+                            vertices=vertices,
+                            arcs=arcs,
+                            seeded=vertices,
+                            settled=vertices,
+                            visited=arcs,
+                        ),
+                    )
+                    return replace(_finish(continued), result=None, reused_result=True)
+                return _advance(replace(h, phase="reset", vertices=vertices, arcs=arcs))
         return _advance(replace(h, phase="seed", vertices=vertices, arcs=arcs))
+    if h.phase == "reset":
+        with read_snapshot(factory) as session:
+            if not _current(session, work):
+                return None
+            with session.scalars(
+                select(Ranked.vertex_id)
+                .where(
+                    *union._prefix(Ranked, work.source),
+                    Ranked.epoch == h.epoch,
+                    Ranked.kind == h.kind,
+                )
+                .order_by(Ranked.vertex_id)
+                .limit(row_budget)
+            ) as values:
+                deleted = tuple(values)
+        finished = len(deleted) < row_budget
+        return _Advance(
+            replace(h, phase="seed" if finished else "reset"),
+            deleted=deleted,
+            clear_result=finished,
+            work_items=len(deleted),
+        )
     rows = _page(factory, work, row_budget=row_budget)
     if rows is None:
         return None
@@ -616,10 +661,35 @@ def _commit(factory: SessionFactory, work: _Work, advance: _Advance) -> bool:
         base = dict(
             collection_id=source.collection_id,
             journal_id=source.journal_id,
-            attempt_id=source.attempt_id,
+            attempt_id=source.preparation_id,
             epoch=work.header.epoch,
             kind=work.header.kind,
         )
+        for vertex in advance.deleted:
+            removed = session.execute(
+                delete(Ranked)
+                .where(
+                    *union._prefix(Ranked, source),
+                    Ranked.epoch == work.header.epoch,
+                    Ranked.kind == work.header.kind,
+                    Ranked.vertex_id == vertex,
+                )
+                .returning(Ranked.vertex_id)
+            ).scalar_one_or_none()
+            if removed is None:
+                raise RuntimeError("rank invalidation lost its exact retained vertex")
+        if advance.clear_result:
+            removed_result = session.execute(
+                delete(Result)
+                .where(
+                    *union._prefix(Result, source),
+                    Result.epoch == work.header.epoch,
+                    Result.kind == work.header.kind,
+                )
+                .returning(Result.epoch)
+            ).scalar_one_or_none()
+            if removed_result is None:
+                raise RuntimeError("rank invalidation lost its previous completed result")
         for change in advance.changes:
             row = change.after
             values = dict(remaining_degree=row.remaining_degree, rank=row.rank, ready=row.ready)
@@ -657,6 +727,10 @@ def _commit(factory: SessionFactory, work: _Work, advance: _Advance) -> bool:
                     visited_arcs=h.visited,
                 )
             )
+            graph = session.get(Graph, union._key(source, h.epoch, h.kind))
+            if graph is None:
+                raise RuntimeError("rank completion lost its graph")
+            graph.rank_invalidated = False
         session.flush()
     return True
 

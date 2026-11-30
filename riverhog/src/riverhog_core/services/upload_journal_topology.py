@@ -41,6 +41,7 @@ def _fence(work: _Work) -> tuple[Any, ...]:
         Scan.collection_id == source.collection_id,
         Scan.journal_id == source.journal_id,
         Scan.attempt_id == source.attempt_id,
+        Scan.preparation_id == source.preparation_id,
         Scan.directory_id == source.directory_id,
         Scan.topology_algorithm == TOPOLOGY_CAPTURE_ALGORITHM,
         Scan.version == work.version,
@@ -91,7 +92,14 @@ def _begin(
             frame, array, item, digest = header.last
             last = session.get(
                 Fact,
-                (source.collection_id, source.journal_id, source.attempt_id, frame, array, item),
+                (
+                    source.collection_id,
+                    source.journal_id,
+                    source.preparation_id,
+                    frame,
+                    array,
+                    item,
+                ),
             )
             if (
                 frame > work.next_frame
@@ -136,7 +144,7 @@ def _read_frame(factory: SessionFactory, work: _Work) -> _Frame | None:
         )
         if (
             row is None
-            or row.epoch_attempt_id != source.attempt_id
+            or row.epoch_attempt_id != source.preparation_id
             or row.epoch_ordinal is None
             or row.epoch_json_sha256 is None
         ):
@@ -216,7 +224,7 @@ def _compute(factory: SessionFactory, work: _Work) -> _Advance | None:
         {
             "collection_id": work.source.collection_id,
             "journal_id": work.source.journal_id,
-            "attempt_id": work.source.attempt_id,
+            "attempt_id": work.source.preparation_id,
             "frame_ordinal": work.next_frame,
             "array_kind": fact.array,
             "item_ordinal": fact.index,

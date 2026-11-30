@@ -232,6 +232,7 @@ def _probe(
                 Scan.collection_id == Journal.collection_id,
                 Scan.journal_id == Journal.journal_id,
                 Scan.attempt_id == source.attempt_id,
+                Scan.preparation_id == source.preparation_id,
                 Scan.directory_id == source.directory_id,
             ),
         )

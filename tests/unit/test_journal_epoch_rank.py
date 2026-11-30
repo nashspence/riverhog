@@ -150,7 +150,7 @@ def test_private_ranks_cover_unique_arcs_or_quarantine_the_cyclic_union(
                     )
             for graph in session.scalars(select(rank.Graph)):
                 result = session.get(
-                    Result, (1, JOURNAL, source_work.attempt_id, graph.epoch, graph.kind)
+                    Result, (1, JOURNAL, source_work.preparation_id, graph.epoch, graph.kind)
                 )
                 assert (result.vertex_count, result.arc_count) == (
                     graph.vertex_count,
@@ -454,7 +454,7 @@ def test_actual_indexed_seed_ready_and_adjacency_pages(tmp_path, monkeypatch, re
             base = dict(
                 collection_id=1,
                 journal_id=JOURNAL,
-                attempt_id=source_work.attempt_id,
+                attempt_id=source_work.preparation_id,
                 epoch=0,
                 kind="derivation",
             )

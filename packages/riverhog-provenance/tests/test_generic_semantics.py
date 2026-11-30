@@ -794,6 +794,7 @@ def semantic_child_dimensions(current, budget):
             "assertions",
             "changes",
             "dag_retired",
+            "maps",
         )
     )
     old = child._admission_row()
@@ -826,7 +827,8 @@ def semantic_child_dimensions(current, budget):
     result = {
         "edge_retained_rows": retained,
         "edge_metadata_row_octets": max(width, native["metadata_row_octets"]),
-        "graph_retained_rows": native["retained_rows"],
+        "graph_retained_rows": native["retained_rows"]
+        + current.db.execute("SELECT count(*) FROM maps").fetchone()[0],
         "graph_metadata_row_octets": native["metadata_row_octets"],
         "edge_admission_calls": int(admission),
         "edge_unit_calls": int(state.phase == "edge"),
@@ -843,7 +845,9 @@ def semantic_child_dimensions(current, budget):
             edge_state.phase == "graph" and graph.work.phase != "complete"
         )
         result["graph_application_calls"] = (
-            result["graph_start_calls"] + result["graph_transition_calls"]
+            int(edge_state.phase == "seed")
+            + result["graph_start_calls"]
+            + result["graph_transition_calls"]
         )
     return result
 

@@ -47,6 +47,7 @@ from ._index_key import encode_index_key
 from ._journal_prefix import PrefixState
 from ._observation_coverage import ObservationCoverage
 from ._observation_projection import has_observer, read_observation_metadata
+from ._online_dag import _Work
 from ._relation_projection import read_relation_metadata
 from ._semantic_edge import EdgeAdmission, EdgeBatch, SemanticEdge
 from ._semantic_program import ROW_STAGES, ROW_TYPES, Frame, MemoryStack, Nodes, Program, Stack
@@ -60,7 +61,7 @@ from .graph_certificates import (
     JournalGraphCertificates,
 )
 
-ALGORITHM = "riverhog-generic-semantics/v12"
+ALGORITHM = "riverhog-generic-semantics/v13"
 MAX_STEPS = 64
 _HEADER_OCTETS = 2048
 _FRAME_OCTETS = 512
@@ -1044,6 +1045,7 @@ class _ProjectedValidator(_Validator):
     ) -> None:
         self.owner, self.meter = owner, meter
         self.edge_result = edge_result
+        self.outputs = outputs
         self.catalog, self.journal_id = owner.catalog, owner.source.journal_id
         self.require_profiles = owner.source.require_profiles
         self.objects = _Objects(owner, meter)
@@ -1084,7 +1086,20 @@ class _ProjectedValidator(_Validator):
                     target=target,
                 )
                 self.meter.claim(proof.encoded_octets())
-                return
+                run = self.owner._one("SELECT run_id,work FROM dag_runs WHERE kind=?", (kind,))
+                if run is None:
+                    raise RuntimeError("certified graph lost its active native run")
+                work = _Work.decode(run[1])
+                if work.phase == "idle" and work.operation_id is None:
+                    # Preserve the direct accepted arc even though its finite
+                    # certificate makes online traversal unnecessary. A later
+                    # finite extension may require the online cycle checker.
+                    edge = {"source": source, "target": target}
+                    pending = _Output(
+                        "certified-graph:" + kind + ":" + run[0], self.meter, self.outputs
+                    )
+                    pending[canonical_document(edge)] = edge
+                    return
         if self.edge_result is None:
             raise _GraphRequest
         if (kind, source, target) != (

@@ -97,6 +97,41 @@ def install(ledger: ValidationLedger) -> None:
     ).close()
 
 
+def continue_completed_input(ledger: ValidationLedger, before: ValidationSnapshot) -> None:
+    """Reopen only the exact completed cursor under its parent transaction."""
+    from ._journal_prefix import PrefixState
+
+    if not ledger.db.in_transaction:
+        raise RuntimeError("input continuation requires its owner transaction")
+    accepted = PrefixState.from_json(before.prefix[2])
+    with closing(
+        ledger.db.execute(
+            "SELECT substr(checkpoint,1,?) FROM journal_validation_input WHERE singleton=1",
+            (_HEADER_OCTETS + 1,),
+        )
+    ) as rows:
+        row = rows.fetchone()
+    if row is None:
+        raise StaleValidationCheckpoint("completed source cursor is missing")
+    state = _InputState.decode(row[0])
+    if (
+        not state.complete
+        or state.pending is not None
+        or state.cursor.frame_start is not None
+        or state.cursor.byte_offset != accepted.byte_count
+        or state.cursor.frame_count != accepted.frame_count
+    ):
+        raise StaleValidationCheckpoint("source continuation requires its completed exact cursor")
+    with closing(
+        ledger.db.execute(
+            "UPDATE journal_validation_input SET checkpoint=? WHERE singleton=1 AND checkpoint=?",
+            (replace(state, complete=False).encode(), row[0]),
+        )
+    ) as rows:
+        if rows.rowcount != 1:
+            raise StaleValidationCheckpoint("source continuation cursor was superseded")
+
+
 class RetainedInput:
     """Source bytes remain with the trusted owner; only a fixed cursor is stored."""
 

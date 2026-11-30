@@ -1,0 +1,118 @@
+{
+  "candidate_commit": "4a6a863e556f93e505728e21d8e6e2b9dc01190b",
+  "candidate_tree": "02c27e189eb59a2788912750a4f0483aa468f8ae",
+  "continuation_delta_base": "45bc378a07aa0f495177fb59312d900e331fdc38",
+  "full_patch_and_bundle_base": "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af",
+  "later_inspected_main": "806017f830e9be3b30b24e6a9534bf233049cd1c",
+  "previous_reference_commit": "ea8845f72af6bf0216bfb7c7a7eea9a3bd02dac3",
+  "product_files": 2605,
+  "proffer_contract_commit": "2ce5e15c3191fcdc2be70213c0170f57c852a883",
+  "publication_originals": [
+    {
+      "cleanup_confirmed": false,
+      "complete_boundary": {
+        "deadline_observations": [
+          {
+            "destination_seconds": null,
+            "elapsed_process_seconds": 248.95079424499954,
+            "label": "API GET",
+            "phase": "source.publication"
+          }
+        ],
+        "destination_deadline_met": false,
+        "destination_limit_seconds": 240,
+        "destination_seconds": null,
+        "includes": "source/processing/publication/verification/receiving/cleanup in process; destination starts before writer and includes verification/cleanup",
+        "process_deadline_met": true,
+        "process_limit_seconds": 360,
+        "process_seconds": 249.48163339600023
+      },
+      "directory": "publication-01",
+      "failure": {
+        "message": "absolute observer boundary expired before API GET",
+        "phase": "source.publication",
+        "type": "TimeoutError"
+      },
+      "process_receipt": {
+        "elapsed_seconds": 253.06940200399958,
+        "exit_code": 1,
+        "original_child_exit_received": true,
+        "process_deadline_seconds": 360,
+        "runtime_removed_after_original_child_received": false,
+        "timed_out": false
+      },
+      "source": "8784951edacab477e26c819bf9fad7c7eb2748f9",
+      "success": false
+    },
+    {
+      "cleanup_confirmed": true,
+      "complete_boundary": {
+        "deadline_observations": [],
+        "destination_deadline_met": true,
+        "destination_limit_seconds": 240,
+        "destination_seconds": 64.86406042399994,
+        "includes": "source/processing/publication/verification/receiving/cleanup in process; destination starts before writer and includes verification/cleanup",
+        "process_deadline_met": true,
+        "process_limit_seconds": 360,
+        "process_seconds": 146.81506112999978
+      },
+      "directory": "publication-02",
+      "failure": {
+        "message": "retained native validation is unavailable",
+        "phase": "destination.publication",
+        "type": "LostJournalValidationWorkspace"
+      },
+      "process_receipt": {
+        "elapsed_seconds": 149.66192793899972,
+        "exit_code": 1,
+        "original_child_exit_received": true,
+        "process_deadline_seconds": 360,
+        "runtime_removed_after_original_child_received": false,
+        "timed_out": false
+      },
+      "source": "9253af48162e31975e3a3692dd4c4444a7f93ead",
+      "success": false
+    },
+    {
+      "cleanup_confirmed": true,
+      "complete_boundary": {
+        "deadline_observations": [
+          {
+            "destination_seconds": 240.10971749099917,
+            "elapsed_process_seconds": 324.4648949149996,
+            "label": "API POST",
+            "phase": "destination.publication"
+          }
+        ],
+        "destination_deadline_met": false,
+        "destination_limit_seconds": 240,
+        "destination_seconds": 240.70594731799974,
+        "includes": "source/processing/publication/verification/receiving/cleanup in process; destination starts before writer and includes verification/cleanup",
+        "process_deadline_met": true,
+        "process_limit_seconds": 360,
+        "process_seconds": 325.0611247420002
+      },
+      "directory": "publication-03",
+      "failure": {
+        "message": "absolute observer boundary expired before API POST",
+        "phase": "destination.publication",
+        "type": "TimeoutError"
+      },
+      "process_receipt": {
+        "elapsed_seconds": 329.4157403480003,
+        "exit_code": 1,
+        "original_child_exit_received": true,
+        "process_deadline_seconds": 360,
+        "runtime_removed_after_original_child_received": false,
+        "timed_out": false
+      },
+      "source": "4a6a863e556f93e505728e21d8e6e2b9dc01190b",
+      "success": false
+    }
+  ],
+  "receiving_scope": "Original process/resource receipts are preserved per observation. Runtime retained on unsuccessful publication; no missing recovery phase is inferred from physical receiving.",
+  "repository": "nashspence/riverhog",
+  "schema_validation_scope": "Pinned Proffer validates record shape, not claims or integration acceptance.",
+  "source_branch_in_bundle": "refs/heads/work/991-prefix-continuation",
+  "source_scope": "Whole published product tree equals candidate; .reference is additional non-authoritative evidence. Full source patch and delta have distinct explicit bases."
+}

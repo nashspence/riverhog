@@ -104,14 +104,18 @@ def test_idle_reaper_activates_committed_work_and_keeps_original_until_join(
                 assert not captured and not pool.has_unreceived_work()
                 idle_sweeps = len(sweeps)
                 # These are the real complete and payload-unit entry points.
-                # The last one commits point readiness and emits the hint.
+                # Payload custody and whole-upload readiness each emit a hint.
                 await asyncio.to_thread(_seal, case)
                 await asyncio.wait_for(returned.wait(), timeout=10)
-                assert len(captured) == 1 and notifications == ["hint"]
+                assert len(captured) == 1 and notifications == ["hint", "hint"]
                 original = captured[0]
                 assert original.future.done() and original.worker.is_alive()
                 result = original.future.result()
-                assert result.progressed
+                # The payload hint can select a bounded semantic preparation
+                # turn before whole-upload finalization. A False turn is still
+                # an original result that cannot release its live worker.
+                assert result.selection
+                assert type(result.progressed) is bool
                 assert pool._slots[original.key] is original and received == []
                 await asyncio.wait_for(receiving.wait(), timeout=10)
 
@@ -128,8 +132,10 @@ def test_idle_reaper_activates_committed_work_and_keeps_original_until_join(
                     {
                         "fallback_seconds": 86400,
                         "idle_sweeps": idle_sweeps,
-                        "durable_transition_hints": 1,
+                        "durable_transition_hints": 2,
                         "fresh_claim_workers": len(captured),
+                        "original_selection": result.selection,
+                        "original_progressed": result.progressed,
                         "held_original_preserved_after_another_hint": True,
                     },
                 )

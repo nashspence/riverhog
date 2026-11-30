@@ -28,9 +28,11 @@ from riverhog_provenance import (
     JournalReplayBinding,
     JournalValidationBudget,
     JournalValidationCapacity,
+    JournalValidationPredecessor,
     JournalValidationSession,
     ProvenanceValidationError,
 )
+from riverhog_provenance.graph_certificates import JournalGraphCertificateBinding
 from riverhog_provenance_contracts import ContractCatalog
 from sqlite_admission import SqliteCapacity
 
@@ -38,6 +40,7 @@ from riverhog_core.catalog_db import SessionFactory
 from riverhog_core.growth_bounds import bound_envelope
 from riverhog_core.journal_validation_workspace import (
     LostJournalValidationWorkspace,
+    ValidationWorkspaceCustody,
     lease_journal_validation_workspace,
 )
 from riverhog_core.journal_validation_workspace_lease import ValidationWorkspaceLease
@@ -452,6 +455,10 @@ class _Slot:
     source: _OwnedSource | None = None
     work: source_owner._UploadJournalValidationWork | None = None
     catalog_sha256: str | None = None
+    custody: ValidationWorkspaceCustody | None = None
+
+    def retain_custody(self, custody: ValidationWorkspaceCustody) -> None:
+        self.custody = custody
 
     def receive_workspace(self) -> None:
         if self.construction is not None and not self.construction.dependents_received:
@@ -1135,6 +1142,7 @@ def _open_children() -> tuple[tuple[str, Callable[..., Any]], ...]:
         ("creation", jobs.creation_current),
         ("claim", jobs.claim_worker),
         ("native", cast(Any, JournalValidationSession.open_retained).__func__),
+        ("continue_native", cast(Any, JournalValidationSession.continue_retained).__func__),
         ("current", _OwnedSource.verify_current),
         ("progress", JournalValidationSession.progress),
         ("publish", jobs.publish_progress),
@@ -1226,9 +1234,16 @@ def _open_declaration() -> Declaration:
             OCTETS,
         ),
         "sqlite_vm_instructions": scale(8192, dimension("source_calls")),
-        "json_encoded_octets": scale(2, dimension("binding_output_octets")),
+        "json_decoded_octets": scale(8, dimension("accepted_prefix_octets")),
+        "json_encoded_octets": add(
+            (
+                scale(2, dimension("binding_output_octets")),
+                scale(10, dimension("accepted_prefix_octets")),
+            ),
+            OCTETS,
+        ),
     }
-    limits = {tag: 2 if tag == "current" else 1 for tag in children}
+    limits = {tag: 5 if tag == "current" else 1 for tag in children}
     lease = growth_binding(lease_journal_validation_workspace)
     return Declaration(
         id="riverhog-server.validation-owner-open.growth/v1",
@@ -1251,6 +1266,20 @@ def _open_declaration() -> Declaration:
                 "binding_output_octets",
                 OCTETS,
                 "Combined complete source and certificate binding output widths.",
+            ),
+            Dimension(
+                "accepted_prefix_octets",
+                OCTETS,
+                "Complete canonical predecessor capsule input width, zero when absent. "
+                "Its nonrecursive source, certificate and progress controls are each no "
+                "wider than this exact input. Outside the named outcome child, restoration "
+                "and predecessor construction decode eight and encode ten controls.",
+            ),
+            Dimension(
+                "custody_verifications",
+                COUNT,
+                "Actual completed-prefix callback checks of the held original workspace "
+                "descriptors and entries; continuation invokes this at most twice.",
             ),
             *(
                 Dimension("lease_" + item.name, item.unit, item.meaning)
@@ -1328,6 +1357,55 @@ def _open_declaration() -> Declaration:
                     "lease and native providers."
                 ),
             ),
+            Bound(
+                "custody_verifications",
+                COUNT,
+                "equal",
+                dimension("custody_verifications"),
+                "Preserve each actual verification after acquisition of the original lease.",
+            ),
+            Bound(
+                "custody_verification_limit",
+                COUNT,
+                "upper",
+                count(2),
+                "The predecessor port is checked before opening and inside its transition.",
+            ),
+            Bound(
+                "custody_stat_calls",
+                COUNT,
+                "upper",
+                scale(6, dimension("custody_verifications")),
+                "Each check reads three exact descriptor identities and their three entries.",
+            ),
+            Bound(
+                "custody_uid_calls",
+                COUNT,
+                "upper",
+                scale(3, dimension("custody_verifications")),
+                "Each of the three held descriptors verifies the current private owner.",
+            ),
+            Bound(
+                "custody_path_octets",
+                OCTETS,
+                "upper",
+                Expression(
+                    "product",
+                    terms=(
+                        Expression("constant", value=1, unit=(("count", -1),)),
+                        dimension("custody_verifications"),
+                        add(
+                            (
+                                dimension("lease_root_path_octets"),
+                                dimension("lease_workspace_identity_octets"),
+                                Expression("constant", value=6, unit=OCTETS),
+                            ),
+                            OCTETS,
+                        ),
+                    ),
+                ),
+                "Only the owned root path, exact workspace identity and .lease name are used.",
+            ),
             *(
                 Bound(
                     tag + "_calls",
@@ -1346,8 +1424,8 @@ def _open_declaration() -> Declaration:
                     count(limit),
                     (
                         "The opening control flow independently limits provider "
-                        "invocations; native opening and progress each make at most one "
-                        "concrete currentness check."
+                        "invocations; continuation checks new authority twice, its "
+                        "predecessor callback checks it twice, and progress checks once."
                     ),
                 )
                 for tag, limit in limits.items()
@@ -1986,9 +2064,10 @@ class UploadJournalValidationOwner:
         directory = resources.enter_context(
             lease_journal_validation_workspace(
                 self.root,
-                job.workspace_id,
+                job.directory_id,
                 receiver=slot.lease,
-                create=job.state == "opening",
+                on_custody=slot.retain_custody,
+                create=job.state == "opening" and job.predecessor_json is None,
                 creation_current=lambda: jobs.creation_current(self.factory, source, creation_job),
             )
         )
@@ -2000,20 +2079,58 @@ class UploadJournalValidationOwner:
         job = slot.job = claimed
         # Only unconfirmed initial creation may create a database. Active
         # accepted work never turns a missing file into a fresh validator.
-        create = job.state == "opening" and not (directory / "snapshot.sqlite3").exists()
-        owned_source = _OwnedSource(self.factory, selected, job, certificates)
-        current = JournalValidationSession.open_retained(
-            directory,
-            owned_source,
-            construction=slot.construction,
-            attempt_id=job.workspace_id,
-            worker_epoch=job.worker_epoch,
-            create=create,
-            catalog=catalog,
-            certificates=certificates,
-            on_storage_close=slot.receive_workspace,
-            on_storage_open=slot.retain_session,
+        create = (
+            job.state == "opening"
+            and job.predecessor_json is None
+            and not (directory / "snapshot.sqlite3").exists()
         )
+        owned_source = _OwnedSource(self.factory, selected, job, certificates)
+        if job.state == "opening" and job.predecessor_json is not None:
+            previous = jobs.accepted_prefix_job(source)
+            assert previous is not None
+
+            def continuation_current() -> bool:
+                return (
+                    slot.custody is not None
+                    and slot.custody.verify_current()
+                    and owned_source.verify_current()
+                    and job.predecessor_json == source.predecessor_json
+                )
+
+            predecessor = JournalValidationPredecessor(
+                attempt_id=previous.workspace_id,
+                worker_epoch=previous.worker_epoch,
+                source=JournalReplayBinding.from_json(previous.source_binding_json),
+                certificates=JournalGraphCertificateBinding.from_json(
+                    previous.certificate_binding_json
+                ),
+                verify_current=continuation_current,
+            )
+            current = JournalValidationSession.continue_retained(
+                directory,
+                owned_source,
+                predecessor=predecessor,
+                construction=slot.construction,
+                attempt_id=job.workspace_id,
+                worker_epoch=job.worker_epoch,
+                catalog=catalog,
+                certificates=certificates,
+                on_storage_close=slot.receive_workspace,
+                on_storage_open=slot.retain_session,
+            )
+        else:
+            current = JournalValidationSession.open_retained(
+                directory,
+                owned_source,
+                construction=slot.construction,
+                attempt_id=job.workspace_id,
+                worker_epoch=job.worker_epoch,
+                create=create,
+                catalog=catalog,
+                certificates=certificates,
+                on_storage_close=slot.receive_workspace,
+                on_storage_open=slot.retain_session,
+            )
         assert slot.session is current
         slot.transferred = True
         # Successful construction transfers the lease to final Native storage

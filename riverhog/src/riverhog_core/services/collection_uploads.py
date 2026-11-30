@@ -1598,6 +1598,14 @@ class SqlAlchemyCollectionUploadService:
                     if existing.capture_phase == "complete":
                         _require_upload_journal_capture_binding(existing)
                         _require_upload_journal_capture_directory(session, existing)
+                        from .upload_journal_validation_jobs import accept_completed_prefix
+
+                        existing.accepted_prefix_json = accept_completed_prefix(
+                            session,
+                            normalized_id,
+                            journal_id,
+                            catalog=admission_provenance_catalog(),
+                        )
                         existing.capture_phase = "extending"
                     elif existing.capture_phase != "pending":
                         raise RuntimeError("sealed journal has unfinished capture progress")
@@ -3513,6 +3521,7 @@ class SqlAlchemyCollectionUploadService:
         if source is not None:
             source.require_receipt_capacity(encoded)
         now = utc_timestamp_now()
+        payload_ready = False
         with session_scope(self._session_factory) as session:
             _writer(session)
             upload = session.scalar(ArchiveWriteAdmission._upload_query(collection_id))
@@ -3545,7 +3554,9 @@ class SqlAlchemyCollectionUploadService:
                 # Original receiving records custody, never fresh writer activity.
                 # Lease renewal remains with an authenticated heartbeat operation.
                 upload.archive_phase_updated_at = now
-                _record_payload_custody_progress(session, upload, record, now=now)
+                payload_ready = _record_payload_custody_progress(session, upload, record, now=now)
+        if payload_ready:
+            self._notify_archive_maintenance()
 
     def requeue_interrupted_finalizations_for_startup(self, *, limit: int = 100) -> int:
         if limit < 1:
@@ -8097,6 +8108,11 @@ class _UploadJournalValidationWork:
     phase: str
     cursor: JournalFramingCursor
     capture_failure: str | None
+    predecessor_json: str | None = None
+
+    @property
+    def preparation_id(self) -> str:
+        return self.directory_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -8134,6 +8150,10 @@ def _upload_journal_validation_fence(
         record.capture_frame_start == work.cursor.frame_start,
         record.capture_frame_count == work.cursor.frame_count,
         record.capture_failure == work.capture_failure,
+    ) + (
+        (record.accepted_prefix_json == work.predecessor_json,)
+        if isinstance(work, _UploadJournalValidationWork)
+        else ()
     )
 
 
@@ -8163,6 +8183,7 @@ def _read_upload_journal_validation(
                 record.capture_byte_offset, record.capture_frame_start, record.capture_frame_count
             ),
             record.capture_failure,
+            record.accepted_prefix_json,
         )
 
     if _check_upload_journal_capture_segment(factory, work) is None:
@@ -8896,7 +8917,7 @@ def _record_payload_custody_progress(
     sealed_volume: CollectionArchiveObjectUploadRecord,
     *,
     now: str,
-) -> None:
+) -> bool:
     """Track payload-only sealing so finalization can start without releasing sources."""
 
     newly_sealed_artifacts = 0
@@ -9011,6 +9032,7 @@ def _record_payload_custody_progress(
             upload,
             attribute_names=["payload_sealed_artifact_count", "payload_sealed_artifact_bytes"],
         )
+    return newly_sealed_artifacts > 0
 
 
 def _upload_payload(

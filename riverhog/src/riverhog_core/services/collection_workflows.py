@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import secrets
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any, cast
 
@@ -110,6 +112,7 @@ from riverhog_core.checkpoint_sha256 import CheckpointSHA256
 from riverhog_core.runtime_config import RuntimeConfig
 
 _MIN_LEASE_SECONDS = 30
+_LOG = logging.getLogger(__name__)
 _MAX_LEASE_SECONDS = 24 * 60 * 60
 _DEFAULT_LEASE_SECONDS = 30 * 60
 _CAPABILITY_AUDIENCE = re.compile(r"^[a-z0-9][a-z0-9._:/-]{0,299}$", re.ASCII)
@@ -130,6 +133,20 @@ _CLAIM_SORT_FIELDS = {
 
 class SqlAlchemyCollectionWorkflowService:
     """Own Riverhog's generic, content-opaque collection-processing authority."""
+
+    _archive_maintenance_wakeup: Callable[[], None] | None = None
+
+    @contextmanager
+    def archive_maintenance_wakeup(self, wakeup: Callable[[], None]) -> Iterator[None]:
+        """Bind the maintenance owner's local hint without granting work authority."""
+        if self._archive_maintenance_wakeup is not None:
+            raise RuntimeError("workflow maintenance wakeup is already bound")
+        self._archive_maintenance_wakeup = wakeup
+        try:
+            yield
+        finally:
+            if self._archive_maintenance_wakeup is wakeup:
+                self._archive_maintenance_wakeup = None
 
     def __init__(
         self,
@@ -1349,6 +1366,15 @@ class SqlAlchemyCollectionWorkflowService:
             disposition_set.failure = None
             disposition_set.updated_at = now
             claim.updated_at = now
+        # Independent due selection may start only after the original enqueue
+        # transaction has committed and its Session has been received.
+        wakeup = self._archive_maintenance_wakeup
+        if wakeup is not None:
+            try:
+                wakeup()
+            except Exception:
+                # The timer still finds committed work after a lost local hint.
+                _LOG.exception("workflow maintenance wake hint failed")
         self._advance_disposition_set(claim_id)
         return self.get_disposition_set(claim_id, principal=principal)
 

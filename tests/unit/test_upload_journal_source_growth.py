@@ -38,6 +38,7 @@ def source_metadata_octets(work):
             work.phase,
             work.version,
             work.capture_failure,
+            work.predecessor_json,
             work.cursor.byte_offset,
             work.cursor.frame_start,
             work.cursor.frame_count,

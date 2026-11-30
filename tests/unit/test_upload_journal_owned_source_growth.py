@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from riverhog_canonical_json import canonical_json_bytes
 from riverhog_core.services import collection_uploads as source_owner
+from riverhog_core.services import primary_facts_jobs
 from riverhog_core.services import upload_journal_certificates as certificates_owner
 from riverhog_core.services import upload_journal_replay as replay
 from riverhog_core.services import upload_journal_validation_jobs as jobs
@@ -67,7 +68,7 @@ def snapshot(engine):
             model.__tablename__: tuple(
                 connection.exec_driver_sql(f'SELECT * FROM "{model.__tablename__}"').fetchall()
             )
-            for model in (*TABLES, jobs.Job)
+            for model in (*TABLES, jobs.Job, primary_facts_jobs.Job)
         }
 
 

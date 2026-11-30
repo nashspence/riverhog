@@ -21,16 +21,19 @@ from riverhog_growth_contracts import (
 from riverhog_protocol.errors import Conflict
 from riverhog_provenance import JournalValidationCapacity, StaleCorpusWorkspace
 from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 from state_schema import read_snapshot
 from workspace_reclamation import InvalidWorkspaceFiles, WorkspaceReclamationCapacity
 
-from riverhog_core.catalog_db import SessionFactory
+from riverhog_core.catalog_db import SessionFactory, catalog_write_contention
 from riverhog_core.catalog_primary_facts_models import PrimaryFactsJobRecord as Job
 from riverhog_core.incremental_emission import VolumeEmissionCapacity
 from riverhog_core.journal_validation_workspace import LostJournalValidationWorkspace
 from riverhog_core.primary_facts_reclamation import (
     PrimaryFactsReclamationProgress,
     PrimaryFactsRetirementTurn,
+    _CatalogAcquisitionDeferred,
 )
 from riverhog_core.services import primary_facts_jobs as jobs
 from riverhog_core.services.archive_construction_retention import ArchiveConstructionRetention
@@ -49,6 +52,18 @@ from riverhog_core.services.workspace_retirement_registry import (
 )
 
 _PHASES = ("directory", "memo", "corpus", "allocated", "pinned")
+
+
+def _admit_catalog_writer(session: Session) -> None:
+    """Distinguish writer admission from an uncertain statement or commit."""
+    try:
+        session.connection(
+            execution_options={"sqlite_immediate_writer": True, "sqlite_defer_if_busy": True}
+        )
+    except OperationalError as error:
+        if not catalog_write_contention(error):
+            raise
+        raise _CatalogAcquisitionDeferred from error
 
 
 def _coordination_declaration() -> Declaration:
@@ -236,9 +251,7 @@ class UploadPrimaryFactsRetirement:
     def transition(self, job: jobs.PrimaryFactsJob, state: str) -> jobs.PrimaryFactsJob:
         with self.factory() as session, session.begin():
             # Do not wait behind a catalog writer while holding physical custody.
-            session.connection(
-                execution_options={"sqlite_immediate_writer": True, "sqlite_defer_if_busy": True}
-            )
+            _admit_catalog_writer(session)
             changed = jobs.transition(session, job, state)
             if changed is None:
                 raise Conflict("primary preparation retirement identity changed")
@@ -246,9 +259,7 @@ class UploadPrimaryFactsRetirement:
 
     def finish(self, job: jobs.PrimaryFactsJob) -> bool:
         with self.factory() as session, session.begin():
-            session.connection(
-                execution_options={"sqlite_immediate_writer": True, "sqlite_defer_if_busy": True}
-            )
+            _admit_catalog_writer(session)
             if jobs.finish(session, job):
                 return True
             # The same original can lose its catalog commit acknowledgement only

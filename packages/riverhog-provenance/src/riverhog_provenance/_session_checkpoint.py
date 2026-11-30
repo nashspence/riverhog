@@ -604,3 +604,51 @@ class ValidationLedger:
         return ValidationLedger(
             self.db, attempt_id=self.attempt_id, binding=self.binding, worker_epoch=worker_epoch
         )
+
+    def continue_completed(self, before: ValidationSnapshot, following: ValidationLedger) -> None:
+        """Rebind accepted facts to fresh authority inside the owner's transaction.
+
+        The Session has checked the exact immutable old source and the newly
+        authorized finite extension. Only the fixed parent and prefix bindings
+        change; accepted SHA state, frames, assertions and graph facts do not.
+        """
+        if following.db is not self.db or following.worker_epoch <= self.worker_epoch:
+            raise ValueError("prefix continuation requires the same owner and a newer worker")
+        if before.checkpoint.phase != "done":
+            raise StaleValidationCheckpoint("source continuation requires a completed prefix")
+        self._fence(before)
+        after = replace(before.checkpoint, version=before.checkpoint.version + 1, phase="frame")
+        with closing(
+            self.db.execute(
+                "UPDATE journal_prefix SET attempt_id=?,binding=? "
+                "WHERE singleton=1 AND attempt_id=? AND binding=? AND checkpoint=?",
+                (following.attempt_id, following.binding, *before.prefix),
+            )
+        ) as rows:
+            if rows.rowcount != 1:
+                raise StaleValidationCheckpoint("prefix continuation was superseded")
+        with closing(
+            self.db.execute(
+                "UPDATE journal_validation SET attempt_id=?,binding=?,worker_epoch=?,"
+                "checkpoint=?,prefix_attempt=?,prefix_binding=? "
+                "WHERE singleton=1 AND algorithm=? AND attempt_id=? AND binding=? "
+                "AND worker_epoch=? AND checkpoint=? AND prefix_attempt=? "
+                "AND prefix_binding=? AND prefix=?",
+                (
+                    following.attempt_id,
+                    following.binding,
+                    str(following.worker_epoch),
+                    after.to_json(),
+                    following.attempt_id,
+                    following.binding,
+                    ALGORITHM,
+                    self.attempt_id,
+                    self.binding,
+                    str(self.worker_epoch),
+                    before.checkpoint.to_json(),
+                    *before.prefix,
+                ),
+            )
+        ) as rows:
+            if rows.rowcount != 1:
+                raise StaleValidationCheckpoint("parent continuation was superseded")

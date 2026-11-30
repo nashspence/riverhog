@@ -1,0 +1,307 @@
+{
+  "base": "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af",
+  "base_objects_seeded": 2806,
+  "base_only_seed_no_alternates": true,
+  "base_tree": "ce4e245c1d278247a65b33a0b60c76fb696bf298",
+  "bundle_sha256": "dc9ce417e0ec9b340e857446f861142fdcfeae3333dfc62e7aa1f341ce1f5ae5",
+  "bundle_verification": "The bundle contains this ref:\n4a6a863e556f93e505728e21d8e6e2b9dc01190b refs/heads/work/991-prefix-continuation\nThe bundle requires this ref:\na0e51875a86f6a99d74ab5cacbc8b8c919e0d1af \nThe bundle uses this hash algorithm: sha1\n",
+  "commands": [
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/workspace/scratch/601921f6e668/riverhog",
+        "rev-parse",
+        "4a6a863e556f93e505728e21d8e6e2b9dc01190b^{tree}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/workspace/scratch/601921f6e668/riverhog",
+        "rev-parse",
+        "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af^{tree}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/workspace/scratch/601921f6e668/riverhog",
+        "ls-tree",
+        "-r",
+        "-t",
+        "--format=%(objectname)",
+        "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/workspace/scratch/601921f6e668/riverhog",
+        "pack-objects",
+        "--stdout"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "init",
+        "--bare",
+        "--quiet",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "index-pack",
+        "--stdin"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "update-ref",
+        "refs/heads/base",
+        "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "show-ref"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "bundle",
+        "verify",
+        "/workspace/scratch/601921f6e668/riverhog-reference/.reference/continuation/source.bundle"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": "/workspace/scratch/601921f6e668/riverhog-reference/.reference/continuation/source.bundle is okay\n"
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "fetch",
+        "--no-tags",
+        "/workspace/scratch/601921f6e668/riverhog-reference/.reference/continuation/source.bundle",
+        "refs/heads/work/991-prefix-continuation:refs/heads/reconstructed"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": "From /workspace/scratch/601921f6e668/riverhog-reference/.reference/continuation/source.bundle\n * [new branch]      work/991-prefix-continuation -> reconstructed\n"
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "rev-parse",
+        "refs/heads/reconstructed"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "rev-parse",
+        "4a6a863e556f93e505728e21d8e6e2b9dc01190b^{tree}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "45bc378a07aa0f495177fb59312d900e331fdc38^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "5070194f265edcf1a942e86b40064a89e854def3^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "1be819ecd51b2a888cb45ac97f20520120b5f013^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "43afa025d3fccb047e5d2103b0fc5573f8d59176^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "1898855dc394530d8fdd742b4d6a0bbe2b8fd084^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "8784951edacab477e26c819bf9fad7c7eb2748f9^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "b21a107d9aceb4fa47cb7cbdeb06175c8e481088^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "9253af48162e31975e3a3692dd4c4444a7f93ead^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "cat-file",
+        "-e",
+        "4a6a863e556f93e505728e21d8e6e2b9dc01190b^{commit}"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "/tmp/riverhog-991-bundle-cmdrrldu/base-only.git",
+        "fsck",
+        "--full",
+        "--strict"
+      ],
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "stderr": ""
+    }
+  ],
+  "exact_source": "4a6a863e556f93e505728e21d8e6e2b9dc01190b",
+  "exact_source_tree": "02c27e189eb59a2788912750a4f0483aa468f8ae",
+  "fetch_and_full_fsck_passed": true,
+  "fsck_stdout": "",
+  "initial_refs": "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af refs/heads/base\n",
+  "temporary_repository_removed_after_originals_received": true,
+  "tested_checkpoints_available": [
+    "45bc378a07aa0f495177fb59312d900e331fdc38",
+    "5070194f265edcf1a942e86b40064a89e854def3",
+    "1be819ecd51b2a888cb45ac97f20520120b5f013",
+    "43afa025d3fccb047e5d2103b0fc5573f8d59176",
+    "1898855dc394530d8fdd742b4d6a0bbe2b8fd084",
+    "8784951edacab477e26c819bf9fad7c7eb2748f9",
+    "b21a107d9aceb4fa47cb7cbdeb06175c8e481088",
+    "9253af48162e31975e3a3692dd4c4444a7f93ead",
+    "4a6a863e556f93e505728e21d8e6e2b9dc01190b"
+  ]
+}

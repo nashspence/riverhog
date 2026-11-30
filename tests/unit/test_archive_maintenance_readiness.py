@@ -121,7 +121,7 @@ def test_lost_atomic_readiness_race_does_not_emit_another_hint(tmp_path, monkeyp
     )
     # The existing race witness first completes one real upload, then changes
     # current facts after the point readiness read and before its atomic update.
-    assert hints == ["hint"]
+    assert hints == ["hint", "hint"]
 
 
 @pytest.mark.parametrize("missing", ("completion", "payload", "count", "bytes", "volume"))

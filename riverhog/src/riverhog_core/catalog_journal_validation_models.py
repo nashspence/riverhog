@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     ForeignKeyConstraint,
     Index,
@@ -32,6 +33,11 @@ class JournalValidationJobRecord(Base):
     progress_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     outcome_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     failure: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retained_storage_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    predecessor_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    storage_transferred: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -51,6 +57,10 @@ class JournalValidationJobRecord(Base):
             name="ck_journal_validation_retired_source",
         ),
         CheckConstraint("worker_epoch >= 0", name="ck_journal_validation_worker_epoch"),
+        CheckConstraint(
+            "NOT storage_transferred OR collection_id IS NULL",
+            name="ck_journal_validation_transferred_source",
+        ),
         CheckConstraint(
             "state IN ('opening','active','complete','failed','lost','retiring','directory')",
             name="ck_journal_validation_state",

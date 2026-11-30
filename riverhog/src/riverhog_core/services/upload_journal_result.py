@@ -487,7 +487,7 @@ def open_upload_journal_result(
         owned_source = _SealedSource(session, dict(admission._source), job, admission.binding)
         directory = resources.enter_context(
             lease_journal_validation_workspace(
-                root, job.workspace_id, shared=True, receiver=receiver.lease
+                root, job.directory_id, shared=True, receiver=receiver.lease
             )
         )
         if directory is None:

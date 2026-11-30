@@ -38,6 +38,8 @@ from riverhog_core.catalog_db import SessionFactory
 from riverhog_core.catalog_models import CollectionUploadProvenanceActiveEdgeRecord as Active
 from riverhog_core.catalog_models import CollectionUploadProvenanceEpochArcRecord as Arc
 from riverhog_core.catalog_models import CollectionUploadProvenanceEpochGraphRecord as Graph
+from riverhog_core.catalog_models import CollectionUploadProvenanceEpochRankGraphRecord as Result
+from riverhog_core.catalog_models import CollectionUploadProvenanceEpochRankVertexRecord as Ranked
 from riverhog_core.catalog_models import CollectionUploadProvenanceEpochScanRecord as Scan
 from riverhog_core.catalog_models import CollectionUploadProvenanceEpochVertexRecord as Vertex
 from riverhog_core.catalog_models import CollectionUploadProvenanceFrameRecord as Frame
@@ -171,18 +173,19 @@ def _prefix(model: Any, source: source_owner._UploadJournalValidationWork) -> tu
     return (
         model.collection_id == source.collection_id,
         model.journal_id == source.journal_id,
-        model.attempt_id == source.attempt_id,
+        model.attempt_id == (source.attempt_id if model is Scan else source.preparation_id),
     )
 
 
 def _key(source: source_owner._UploadJournalValidationWork, *parts: Any) -> tuple[Any, ...]:
-    return (source.collection_id, source.journal_id, source.attempt_id, *parts)
+    return (source.collection_id, source.journal_id, source.preparation_id, *parts)
 
 
 def _fence(work: _Work) -> tuple[Any, ...]:
     source = work.source
     return (
         *_prefix(Scan, source),
+        Scan.preparation_id == source.preparation_id,
         Scan.directory_id == source.directory_id,
         Scan.union_algorithm == EPOCH_UNION_ALGORITHM,
         Scan.version == work.version,
@@ -318,7 +321,7 @@ def _frame_step(factory: SessionFactory, work: _Work) -> _Advance | None:
         )
         if (
             frame is None
-            or frame.epoch_attempt_id != source.attempt_id
+            or frame.epoch_attempt_id != source.preparation_id
             or frame.epoch_ordinal is None
         ):
             raise RuntimeError("epoch union lost its captured frame boundary")
@@ -656,6 +659,71 @@ def _compute(factory: SessionFactory, work: _Work) -> _Advance | None:
     return _frame_step(factory, work) if work.header.phase == "frame" else _row_step(factory, work)
 
 
+def _extend_ranks(
+    session: Session,
+    source: source_owner._UploadJournalValidationWork,
+    epoch: int,
+    delta: EpochUnionDelta,
+) -> None:
+    """Reuse a completed ordering only where each new direct arc proves it still valid.
+
+    New endpoints receive the next unused dense positions. An arc that points
+    against that order invalidates this epoch/kind, whose bounded rank owner
+    then accounts for a fresh finite ordering. Other graph results are retained.
+    No prior authority or certificate is made current by these private writes.
+    """
+    for kind in GRAPH_KINDS:
+        arcs = tuple((left, right) for name, left, right in delta.arcs if name == kind)
+        if not arcs:
+            continue
+        result = session.get(Result, _key(source, epoch, kind))
+        if result is None:
+            continue
+        graph = session.get(Graph, _key(source, epoch, kind))
+        if graph is None:
+            raise RuntimeError("rank extension lost its owning epoch graph")
+        if graph.rank_invalidated:
+            continue
+        if result.state != "acyclic":
+            graph.rank_invalidated = True
+            continue
+        positions: dict[str, int] = {}
+        new: list[str] = []
+        for left, right in arcs:
+            for vertex in (left, right):
+                if vertex in positions:
+                    continue
+                row = session.get(Ranked, _key(source, epoch, kind, vertex))
+                if row is None:
+                    positions[vertex] = result.vertex_count + len(new)
+                    new.append(vertex)
+                else:
+                    if row.rank is None or row.remaining_degree or row.ready:
+                        raise RuntimeError("rank extension lost a completed vertex")
+                    positions[vertex] = row.rank
+        if any(positions[left] >= positions[right] for left, right in arcs):
+            graph.rank_invalidated = True
+            continue
+        for vertex in new:
+            session.add(
+                Ranked(
+                    collection_id=source.collection_id,
+                    journal_id=source.journal_id,
+                    attempt_id=source.preparation_id,
+                    epoch=epoch,
+                    kind=kind,
+                    vertex_id=vertex,
+                    remaining_degree=0,
+                    rank=positions[vertex],
+                    ready=False,
+                )
+            )
+        result.vertex_count += len(new)
+        result.arc_count += len(arcs)
+        result.settled_vertices = result.vertex_count
+        result.visited_arcs = result.arc_count
+
+
 def _commit(factory: SessionFactory, work: _Work, advance: _Advance) -> bool:
     source = work.source
     with factory() as session, session.begin():
@@ -684,7 +752,7 @@ def _commit(factory: SessionFactory, work: _Work, advance: _Advance) -> bool:
         base = {
             "collection_id": source.collection_id,
             "journal_id": source.journal_id,
-            "attempt_id": source.attempt_id,
+            "attempt_id": source.preparation_id,
         }
         for patch in advance.graphs:
             values = {"vertex_count": patch.vertices, "arc_count": patch.arcs, "state": patch.state}
@@ -718,6 +786,7 @@ def _commit(factory: SessionFactory, work: _Work, advance: _Advance) -> bool:
             if retired_identity is None:
                 raise RuntimeError("epoch union retirement lost its active documentary identity")
         if advance.delta is not None:
+            _extend_ranks(session, source, work.header.epoch, advance.delta)
             for edge in advance.delta.assertions:
                 session.add(
                     Active(

@@ -532,7 +532,7 @@ def test_actual_indexed_active_seed_work(tmp_path, monkeypatch, record_property)
                     Active(
                         collection_id=1,
                         journal_id=JOURNAL,
-                        attempt_id=source_work.attempt_id,
+                        attempt_id=source_work.preparation_id,
                         assertion_id=uid(10000 + n),
                         kind="derivation",
                         source_id=uid(0),
