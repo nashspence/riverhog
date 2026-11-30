@@ -79,6 +79,7 @@ class PrimarySession(PrimaryControl):
     allocation_sha256: Sha256
     create_request: ByteCommitment
     collection_id: CollectionId
+    archive_generation: Sha256
     delivery_context_id: ProvenanceId
     server_construction_identity_sha256: Sha256
     attribution_construction_identity_sha256: Sha256
@@ -191,6 +192,8 @@ class PrimaryCustody(PrimaryControl):
         collection_id: int,
         prepared: PreparedPrimary,
         receipt: CollectionUploadArtifactCustodyReceiptDocument,
+        *,
+        archive_generation: str,
     ) -> Self:
         """Validate the whole authenticated receipt before retaining its commitment."""
         import hashlib
@@ -201,7 +204,8 @@ class PrimaryCustody(PrimaryControl):
         )
         validate_collection_upload_artifact_custody_receipt(collection_id, prepared.member, receipt)
         if (
-            receipt.primary != prepared.primary
+            receipt.archive_generation != archive_generation
+            or receipt.primary != prepared.primary
             or receipt.completion_requirement_sha256 != prepared.completion_requirement_sha256
         ):
             raise ValueError("custody differs from the retained primary construction")

@@ -20,7 +20,6 @@ from riverhog_protocol import (
     ArtifactMemberIdentityDocument,
     CollectionUploadArtifactCustodyReceiptDocument,
     CollectionUploadCustodyObjectDocument,
-    CollectionUploadProvenanceCustodyObjectDocument,
 )
 from riverhog_provenance import BoundedSourceObserver, BytesSource
 
@@ -81,21 +80,14 @@ def original(tmp_path_factory):
                     volume_id="pack-" + "0" * 64, sealed_receipt_sha256="f" * 64
                 ),
             ),
-            provenance_objects=(
-                CollectionUploadProvenanceCustodyObjectDocument(
-                    object_id="original-primary",
-                    relative_path="provenance/payloads/original.bin.age",
-                    plaintext_bytes=str(len(produced.content)),
-                    plaintext_sha256=prepared.journal.sha256,
-                    sealed_receipt_sha256="e" * 64,
-                ),
-            ),
+            archive_generation="a" * 64,
+            early_inputs=None,
         )
         yield prepared, receipt
 
 
 def _retained(prepared, receipt):
-    return PrimaryCustody.from_receipt(42, prepared, receipt)
+    return PrimaryCustody.from_receipt(42, prepared, receipt, archive_generation="a" * 64)
 
 
 def test_custody_binds_the_original_primary_and_survives_absent_large_files(
@@ -118,12 +110,10 @@ def test_custody_binds_the_original_primary_and_survives_absent_large_files(
     assert PrimaryDecisionAccepted.model_validate_json(primary_control_bytes(accepted)) == accepted
 
 
-@pytest.mark.parametrize("changed", ["primary", "completion", "member", "collection"])
+@pytest.mark.parametrize("changed", ["primary", "completion", "member", "collection", "generation"])
 def test_a_self_consistent_receipt_cannot_acknowledge_another_preparation(
     original, changed: str
 ) -> None:
-    from riverhog_canonical_json import canonical_json_sha256
-
     prepared, receipt = original
     value = receipt.model_dump(mode="json")
     if changed == "primary":
@@ -134,12 +124,25 @@ def test_a_self_consistent_receipt_cannot_acknowledge_another_preparation(
         value["completion_requirement_sha256"] = "f" * 64
     elif changed == "member":
         value["bytes"] = str(receipt.bytes + 1)
+    elif changed == "generation":
+        value["archive_generation"] = "b" * 64
     else:
         value["collection_id"] = "43"
-    value["receipt_sha256"] = canonical_json_sha256(
-        {key: item for key, item in value.items() if key != "receipt_sha256"}
+    other = CollectionUploadArtifactCustodyReceiptDocument.seal(
+        collection_id=int(value["collection_id"]),
+        archive_generation=value["archive_generation"],
+        artifact_id=receipt.artifact_id,
+        bytes=int(value["bytes"]),
+        sha256=value["sha256"],
+        primary=type(receipt.primary).model_validate(value["primary"]),
+        completion_requirement_sha256=value["completion_requirement_sha256"],
+        early_inputs=None,
+        archive_objects=(
+            CollectionUploadCustodyObjectDocument(
+                volume_id="pack-" + "0" * 64, sealed_receipt_sha256="f" * 64
+            ),
+        ),
     )
-    other = CollectionUploadArtifactCustodyReceiptDocument.model_validate(value)
     with pytest.raises(ValueError):
         _retained(prepared, other)
 

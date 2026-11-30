@@ -43,7 +43,6 @@ from riverhog_protocol import (
     ArtifactMemberIdentityDocument,
     CollectionUploadArtifactCustodyReceiptDocument,
     CollectionUploadCustodyObjectDocument,
-    CollectionUploadProvenanceCustodyObjectDocument,
     PortableCollectionInventoryPage,
 )
 from riverhog_protocol.artifact_identity import ArtifactId
@@ -421,6 +420,7 @@ class UploadApi(ReadApi):
             "state": "open",
             "delivery_context_id": "urn:uuid:11111111-1111-4111-8111-111111111111",
             "construction_identity_sha256": "c" * 64,
+            "archive_generation": "a" * 64,
             "registration_constraints": {
                 "pack_member_bytes": "1048576",
                 "raw_part_plaintext_bytes": "65536",
@@ -612,6 +612,7 @@ class UploadApi(ReadApi):
             "collection_id": "2",
             "delivery_context_id": "urn:uuid:11111111-1111-4111-8111-111111111111",
             "construction_identity_sha256": "c" * 64,
+            "archive_generation": "a" * 64,
             "registration_constraints": {
                 "pack_member_bytes": "1048576",
                 "raw_part_plaintext_bytes": "65536",
@@ -641,15 +642,8 @@ class UploadApi(ReadApi):
                         sealed_receipt_sha256="a" * 64,
                     ),
                 ),
-                provenance_objects=(
-                    CollectionUploadProvenanceCustodyObjectDocument(
-                        object_id="fixture-primary",
-                        relative_path="provenance/payloads/fixture.bin.age",
-                        plaintext_bytes=str(primary.journal.prefix_bytes),
-                        plaintext_sha256=primary.journal.prefix_sha256,
-                        sealed_receipt_sha256="b" * 64,
-                    ),
-                ),
+                archive_generation="a" * 64,
+                early_inputs=None,
             ).model_dump(mode="json")
         return {**row, "custody_receipt": receipt}
 

@@ -156,6 +156,7 @@ class PrimaryPublisher:
         if (
             current.get("state") != "open"
             or current.get("collection_id") != str(retained.collection_id)
+            or current.get("archive_generation") != retained.archive_generation
             or current.get("delivery_context_id") != retained.delivery_context_id
             or current.get("construction_identity_sha256")
             != retained.server_construction_identity_sha256

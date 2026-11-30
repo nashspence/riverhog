@@ -37,7 +37,6 @@ from riverhog_protocol import (
     CollectionArtifactProvenanceBindingDocument,
     CollectionUploadArtifactCustodyReceiptDocument,
     CollectionUploadCustodyObjectDocument,
-    CollectionUploadProvenanceCustodyObjectDocument,
     CollectionUploadWorkBatchDocument,
 )
 from riverhog_protocol.errors import NotFound
@@ -80,6 +79,7 @@ class _CustodyApi:
             "collection_id": "42",
             "resumed": self.session_calls > 1,
             "construction_identity_sha256": "c" * 64,
+            "archive_generation": "a" * 64,
             "state": "open",
             "delivery_context_id": "urn:uuid:11111111-1111-4111-8111-111111111111",
             "registration_constraints": {
@@ -94,6 +94,7 @@ class _CustodyApi:
             "state": "finalized" if self.completed is not None else "open",
             "delivery_context_id": "urn:uuid:11111111-1111-4111-8111-111111111111",
             "construction_identity_sha256": "c" * 64,
+            "archive_generation": "a" * 64,
             "registration_constraints": {
                 "pack_member_bytes": "1024",
                 "raw_part_plaintext_bytes": "65536",
@@ -127,15 +128,8 @@ class _CustodyApi:
                     sealed_receipt_sha256="f" * 64,
                 ),
             ),
-            provenance_objects=(
-                CollectionUploadProvenanceCustodyObjectDocument(
-                    object_id="fixture-primary",
-                    relative_path="provenance/payloads/fixture.bin.age",
-                    plaintext_bytes=str(primary.journal.prefix_bytes),
-                    plaintext_sha256=primary.journal.prefix_sha256,
-                    sealed_receipt_sha256="e" * 64,
-                ),
-            ),
+            archive_generation="a" * 64,
+            early_inputs=None,
         ).model_dump(mode="json")
 
     def list_collection_upload_session_artifacts(self, _collection_id, **_kwargs):
@@ -695,7 +689,6 @@ def test_stop_retains_owned_resources_until_the_heartbeat_worker_actually_exits(
 
 
 def test_resume_custody_rejects_every_changed_receipt_coordinate(primary_store, tmp_path):
-    from riverhog_canonical_json import canonical_json_sha256
 
     class ChangedReceiptApi(_CustodyApi):
         change = None
@@ -704,7 +697,9 @@ def test_resume_custody_rejects_every_changed_receipt_coordinate(primary_store, 
             value = super()._receipt(row)
             if value is None or self.change is None:
                 return value
-            if self.change == "collection":
+            if self.change == "generation":
+                value["archive_generation"] = "b" * 64
+            elif self.change == "collection":
                 value["collection_id"] = "43"
             elif self.change == "bytes":
                 value["bytes"] = str(int(value["bytes"]) + 1)
@@ -730,12 +725,25 @@ def test_resume_custody_rejects_every_changed_receipt_coordinate(primary_store, 
                     )
                 else:
                     journal["through"][self.change] = "1" * 64
-            value["receipt_sha256"] = canonical_json_sha256(
-                {key: item for key, item in value.items() if key != "receipt_sha256"}
+            changed = CollectionUploadArtifactCustodyReceiptDocument.seal(
+                collection_id=int(value["collection_id"]),
+                archive_generation=value["archive_generation"],
+                artifact_id=ArtifactId(value["artifact_id"]),
+                bytes=int(value["bytes"]),
+                sha256=value["sha256"],
+                primary=CollectionArtifactProvenanceBindingDocument.model_validate(
+                    value["primary"]
+                ),
+                completion_requirement_sha256=value["completion_requirement_sha256"],
+                early_inputs=None,
+                archive_objects=(
+                    CollectionUploadCustodyObjectDocument(
+                        volume_id="pack-" + "0" * 64,
+                        sealed_receipt_sha256="f" * 64,
+                    ),
+                ),
             )
-            # Every injected receipt remains a complete internally consistent document.
-            CollectionUploadArtifactCustodyReceiptDocument.model_validate(value)
-            return value
+            return changed.model_dump(mode="json")
 
     api = ChangedReceiptApi()
     source = tmp_path / "source.bin"
@@ -758,6 +766,7 @@ def test_resume_custody_rejects_every_changed_receipt_coordinate(primary_store, 
         assert original.compact
         source.unlink()
         for coordinate in (
+            "generation",
             "collection",
             "bytes",
             "sha256",

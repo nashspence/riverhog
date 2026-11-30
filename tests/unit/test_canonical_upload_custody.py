@@ -295,7 +295,9 @@ def test_source_custody_precedes_final_roots_and_reuses_encrypted_primary(tmp_pa
         )
         assert receipt.primary == f.primary.binding
         assert receipt.completion_requirement_sha256 is None
-        assert receipt.archive_object_count == 2 and receipt.provenance_object_count == 1
+        assert receipt.archive_object_count == 2
+        assert receipt.selection_policy == "riverhog-early-custody-selection/v1"
+        assert receipt.early_inputs is None
         assert _custody_stats(session, 1) == (1, 3)
     path, stored = next(iter(f.store.objects.items()))
     ciphertext = stored.content

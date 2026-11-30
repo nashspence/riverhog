@@ -132,6 +132,17 @@ class ArchiveArtifactCustodyReceiptSource:
             or artifact.payload_sealed_at is None
             or artifact.bytes != int(receipt.bytes)
             or artifact.sha256 != receipt.sha256
+            or receipt.archive_generation != upload.archive_generation
+            or (
+                None
+                if receipt.early_inputs is None
+                else receipt.early_inputs.model_dump(mode="json")
+            )
+            != (
+                None
+                if binding.history_imports_ref_json is None
+                else json.loads(binding.history_imports_ref_json)
+            )
             or not _matches_primary(binding, receipt)
             or upload.completion_requirement_json != self.completion_requirement_json
             or binding.history_imports_ref_json != self.history_imports_ref_json
@@ -171,6 +182,7 @@ class ArchiveArtifactCustodyReceiptSource:
             or artifact is None
             or artifact.bytes != int(receipt.bytes)
             or artifact.sha256 != receipt.sha256
+            or receipt.archive_generation != collection.archive_generation
             or artifact.custody_receipt_json != self.receipt_json
         ):
             raise Conflict("original artifact custody publication is unavailable")

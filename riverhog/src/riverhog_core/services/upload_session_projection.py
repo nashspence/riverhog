@@ -51,6 +51,7 @@ def upload_session_payload(
         "provenance_identity": None,
         "delivery_context_id": upload.delivery_context_id,
         "construction_identity_sha256": upload.creation_identity_sha256,
+        "archive_generation": upload.archive_generation,
         "completion_journal_id": upload.completion_journal_id,
         "completion_receipt": None
         if upload.completion_receipt_json is None

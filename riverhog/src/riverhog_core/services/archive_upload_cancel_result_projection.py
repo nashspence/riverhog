@@ -46,6 +46,7 @@ _INTEGERS = (*_COUNTERS, "files_total", "bytes_total", "description_revision", "
 _FIELDS = frozenset(
     (
         "collection_id",
+        "archive_generation",
         "created_at",
         "ingest_source",
         "description",

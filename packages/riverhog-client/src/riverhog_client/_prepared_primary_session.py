@@ -126,6 +126,7 @@ def open_primary_session(
                         "sha256": hashlib.sha256(request).hexdigest(),
                     },
                     "collection_id": session.get("collection_id"),
+                    "archive_generation": session.get("archive_generation"),
                     "delivery_context_id": session.get("delivery_context_id"),
                     "server_construction_identity_sha256": session.get(
                         "construction_identity_sha256"
@@ -145,6 +146,7 @@ def open_primary_session(
             )
             if (
                 session.get("collection_id") != str(retained.collection_id)
+                or session.get("archive_generation") != retained.archive_generation
                 or session.get("delivery_context_id") != retained.delivery_context_id
                 or session.get("construction_identity_sha256")
                 != retained.server_construction_identity_sha256
