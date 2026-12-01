@@ -584,7 +584,6 @@ class SemanticEdge:
         )
     )
     def prepare_admission(self) -> EdgeAdmission:
-        self._detached()
         prefix = self._prefix()
         self._subject()
         graph = self._dag()
@@ -641,6 +640,7 @@ class SemanticEdge:
 
     def initialize(self) -> EdgeState:
         """Admit a new operation; restoration calls load/advance instead."""
+        self._detached()
         batch = self.prepare_admission()
         self.db.execute("BEGIN IMMEDIATE").close()
         try:
@@ -652,7 +652,6 @@ class SemanticEdge:
         return state
 
     def _load(self) -> tuple[EdgeState, tuple[str, bytes, str], _Snapshot]:
-        self._detached()
         row = self._one(
             "SELECT algorithm,substr(prefix_attempt,1,?),substr(prefix_binding,1,?), "
             "substr(prefix,1,?),substr(checkpoint,1,?) FROM journal_semantic_edges "

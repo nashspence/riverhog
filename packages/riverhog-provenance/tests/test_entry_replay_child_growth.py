@@ -534,7 +534,7 @@ def trajectories(root, catalog, build, specifications=TRAJECTORIES):
                                 "family": family,
                             }
                         )
-                current.advance(ReplayBudget(rows=16))
+                current.advance(ReplayBudget(rows=1))
             else:
                 pytest.fail("finite actual child trajectory did not complete")
             with validate_journal(case["raw"], catalog=catalog) as expected:
@@ -552,7 +552,12 @@ def dimensions_for(current, case, *, cold_child, cold_row, budget):
     kind = state.phase.removesuffix("-admission")
     admission = state.phase.endswith("-admission")
     probe = replace(current._current)
-    child = current._child(state, probe, kind, "0" * 32 if admission else state.child_id)
+    spent, changed = current._spent, current.db.total_changes
+    try:
+        child = current._child(state, probe, kind, "0" * 32 if admission else state.child_id)
+    finally:
+        current._spent = spent
+        assert current.db.total_changes == changed
     retained = None if admission else child.load()
     done = not admission and retained.done
     header = tuple(
@@ -593,7 +598,7 @@ def dimensions_for(current, case, *, cold_child, cold_row, budget):
     }
     delegates = growth_binding(EntryReplay._child_step).delegates
     for tag, operation in delegates:
-        active = tag in {"fence", "publication"}
+        active = tag in {"fence", "publication"} and current._working is None
         child_values = {}
         if tag.startswith(family + "_"):
             stage = tag.removeprefix(family + "_")
@@ -652,6 +657,8 @@ def dimensions_for(current, case, *, cold_child, cold_row, budget):
                 elif child.operation == "row" and child.kind in {"derivation", "specialization"}:
                     extras.update(semantic_child_dimensions(child, budget.rows))
                 child_values.update(extras)
+        if tag in {"fence", "publication"} and not active:
+            child_values = {}
         values[tag + "_calls"] = int(active)
         for item in growth_binding(operation).declaration.dimensions:
             values[tag + "_" + item.name] = child_values.get(item.name, 0)

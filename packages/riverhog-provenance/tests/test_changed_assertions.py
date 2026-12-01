@@ -222,9 +222,20 @@ def test_native_row_checks_observe_no_open_assertion_cursor(journal, catalog, mo
         return connection
 
     seen = []
+    active = set()
+    original_advance = _entry_replay.EntryReplay.advance
+
+    def advance(replay, *args, **kwargs):
+        assert replay.db not in active and not replay.db.in_transaction
+        active.add(replay.db)
+        try:
+            return original_advance(replay, *args, **kwargs)
+        finally:
+            active.remove(replay.db)
+            assert not replay.db.in_transaction and replay._working is None
 
     def admission(worker):
-        assert worker.db in connections and not worker.db.in_transaction
+        assert worker.db in connections and worker.db in active and worker.db.in_transaction
         assert all(cursor.closed for _sql, _args, cursor in worker.db.statements)
         seen.append(worker.assertion_id)
         return original_admission(worker)
@@ -239,9 +250,11 @@ def test_native_row_checks_observe_no_open_assertion_cursor(journal, catalog, mo
     monkeypatch.setattr(journal_store.sqlite3, "connect", tracked_connect)
     monkeypatch.setattr(_entry_replay, "read_changed_assertion", read)
     monkeypatch.setattr(GenericSemantics, "prepare_admission", admission)
+    monkeypatch.setattr(_entry_replay.EntryReplay, "advance", advance)
     with validate_journal(journal, catalog=catalog) as summary:
         assert seen == sorted(seen) and set(seen) == set(summary.assertion_entries)
         assert summary.journal_bytes == len(journal)
+    assert not active
 
 
 @pytest.mark.growth_witness(

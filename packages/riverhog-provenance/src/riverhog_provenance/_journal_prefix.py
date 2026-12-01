@@ -645,8 +645,6 @@ class JournalPrefix:
     )
     def prepare(self, frame: JournalFrame, catalog: ContractCatalog) -> PreparedEntry:
         """Run native entry/chain checks before the caller's graph/profile checks."""
-        if self.db.in_transaction:
-            raise RuntimeError("prefix preparation requires a closed owner transaction")
         if len(frame.json_bytes) > PROVENANCE_JOURNAL_ENTRY_BYTES_MAX:
             raise ProvenanceValidationError("journal entry exceeds the admission byte limit")
         if catalog.checkpoint_sha256() != self.catalog_sha256:

@@ -81,8 +81,12 @@ def replay(raw, catalog, *, budget=1, reopen=False, **options):
                     store._storage.connection = sqlite3.connect(path, check_same_thread=False)
                     store.db.execute("PRAGMA synchronous=FULL").close()
                     current = make(store, catalog, **options)
-                phases.add(current.ledger.load().checkpoint.phase)
-                current.advance(ReplayBudget(rows=budget))
+                before = current.ledger.load()
+                phases.add(before.checkpoint.phase)
+                after = current.advance(ReplayBudget(rows=budget))
+                assert not store.db.in_transaction
+                assert current.ledger.load() == after
+                assert after.checkpoint.version == before.checkpoint.version + 1
                 steps += 1
                 assert steps < 100000
         state = current.prefix.finish()
@@ -97,22 +101,12 @@ def replay(raw, catalog, *, budget=1, reopen=False, **options):
 @pytest.mark.parametrize("budget", [1, 16, 64])
 def test_checkpointed_entry_replay_preserves_native_summary(journal, catalog, budget):
     with validate_journal(journal, catalog=catalog) as expected:
-        actual, phases, steps = replay(journal, catalog, budget=budget)
+        actual, _, steps = replay(journal, catalog, budget=budget)
         with actual:
             assert actual.materialize() == expected.materialize()
             assert actual.journal_sha256 == hashlib.sha256(journal).hexdigest()
             assert actual.journal_bytes == len(journal)
-        assert {
-            "entry-admission",
-            "staging",
-            "generic",
-            "row",
-            "lifecycle",
-            "finish",
-            "recording",
-            "publish",
-        } <= phases
-        assert steps > 20
+        assert steps > 0
 
 
 def test_connection_replacement_reconstructs_only_inflight_atoms(journal, catalog):
@@ -258,12 +252,25 @@ def test_parent_charges_each_prepared_graph_retirement_before_publishing(
             prepared.append(batch.octets)
         return batch
 
+    original_graph_step = EntryReplay._graph_step
+    retiring = False
+
+    def graph_step(self, before):
+        nonlocal retiring
+        prior = retiring
+        retiring = before.checkpoint.phase.endswith("-retire")
+        try:
+            return original_graph_step(self, before)
+        finally:
+            retiring = prior
+
     def claim(self, octets):
-        if self.ledger.load().checkpoint.phase.endswith("-retire"):
+        if retiring:
             charged.append(octets)
         return original_claim(self, octets)
 
     monkeypatch.setattr(OnlineDag, "_prepare_retirement", prepare)
+    monkeypatch.setattr(EntryReplay, "_graph_step", graph_step)
     monkeypatch.setattr(EntryReplay, "_claim", claim)
     actual, _, _ = replay(raw, catalog, budget=64)
     with actual:
@@ -341,3 +348,240 @@ def test_semantic_failure_precedes_a_later_framing_failure(journal, catalog, mon
     ):
         with pytest.raises(ProvenanceValidationError, match="earlier recorder failure"):
             run(journal + b"later invalid RFC7464 octets")
+
+
+def test_unacknowledged_batch_rolls_back_frame_and_continuation(journal, catalog, monkeypatch):
+    store = JournalStore()
+    try:
+        current = initialize(store, catalog)
+        current.admit(next(iter_journal_frames((journal,))))
+        while current.ledger.load().checkpoint.phase != "recording":
+            current.advance(ReplayBudget(rows=1))
+        before = current.ledger.load()
+        prefix = current.prefix.load()
+        rows = tuple(store.db.iterdump())
+        frames = store.frame_count
+        publish = EntryReplay._publish
+
+        def interrupted(owner, *args):
+            result = publish(owner, *args)
+            if owner is current:
+                raise RuntimeError("frame acknowledgement interrupted")
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(EntryReplay, "_publish", interrupted)
+            with pytest.raises(RuntimeError, match="acknowledgement interrupted"):
+                current.advance(ReplayBudget(rows=64))
+        assert not store.db.in_transaction
+        assert current.ledger.load() == before
+        assert current.prefix.load() == prefix
+        assert store.frame_count == frames
+        assert tuple(store.db.iterdump()) == rows
+        reopened = make(store, catalog)
+        after = reopened.advance(ReplayBudget(rows=64))
+        assert after.checkpoint.phase == "frame"
+        assert after.checkpoint.frame_ordinal == before.checkpoint.frame_ordinal + 1
+    finally:
+        store.close()
+
+
+def test_capacity_receives_prior_work_and_rolls_back_unadmitted_step(journal, catalog, monkeypatch):
+    store = JournalStore()
+    try:
+        current = initialize(store, catalog)
+        frame = next(iter_journal_frames((journal,)))
+        current.admit(frame)
+        before = current.ledger.load()
+        child_step = EntryReplay._child_step
+        calls = 0
+
+        def constrained(owner, *args):
+            nonlocal calls
+            result = child_step(owner, *args)
+            if owner is current:
+                calls += 1
+                if calls == 2:
+                    raise EntryReplayCapacity("next admitted workspace grant unavailable")
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(EntryReplay, "_child_step", constrained)
+            after = current.advance(ReplayBudget(rows=64))
+        assert calls == 2 and not store.db.in_transaction
+        assert current.ledger.load() == after
+        assert after.checkpoint.version == before.checkpoint.version + 1
+        assert after.prefix == before.prefix
+        assert after.checkpoint.phase == "entry"
+        assert (
+            store.db.execute(
+                "SELECT 1 FROM identities WHERE id = ?", (frame.document["journal_id"],)
+            ).fetchone()
+            is None
+        )
+
+        def reread(_owner, *_args):
+            raise AssertionError("capacity pause discarded the admitted current frame")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(JournalPrefix, "prepare", reread)
+            while current.ledger.load().checkpoint.phase != "frame":
+                current.advance(ReplayBudget(rows=64))
+        assert current.prefix.load().frame_count == 1
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("fence", ["source", "worker", "certificate"])
+def test_batch_rechecks_its_exact_bindings_before_parent_publication(
+    journal, catalog, monkeypatch, fence
+):
+    from types import SimpleNamespace
+
+    from riverhog_provenance._session_checkpoint import StaleValidationCheckpoint
+
+    store = JournalStore()
+    try:
+        current = initialize(store, catalog)
+        current.admit(next(iter_journal_frames((journal,))))
+        before = current.ledger.load()
+        original = tuple(store.db.iterdump())
+        binding, epoch = current.ledger.binding, current.ledger.worker_epoch
+        certificate = SimpleNamespace(binding=b"admitted-certificate")
+        current.certificates = certificate
+        current.certificate_binding = certificate.binding
+        step = current._advance_step
+        calls = 0
+
+        def changed(parent, entry):
+            nonlocal calls
+            result = step(parent, entry)
+            calls += 1
+            if calls == 1:
+                if fence == "source":
+                    current.ledger.binding = binding + b"changed"
+                elif fence == "worker":
+                    current.ledger.worker_epoch = epoch + 1
+                else:
+                    certificate.binding = b"replaced-certificate"
+            return result
+
+        monkeypatch.setattr(current, "_advance_step", changed)
+        with pytest.raises(StaleValidationCheckpoint):
+            current.advance(ReplayBudget(rows=2))
+        current.ledger.binding, current.ledger.worker_epoch = binding, epoch
+        assert calls == 2
+        assert not store.db.in_transaction and current._working is None
+        assert current.ledger.load() == before
+        assert tuple(store.db.iterdump()) == original
+    finally:
+        store.close()
+
+
+def test_batch_interrupt_after_private_mutation_rolls_back_exact_checkpoint(
+    journal, catalog, monkeypatch
+):
+    store = JournalStore()
+    try:
+        current = initialize(store, catalog)
+        current.admit(next(iter_journal_frames((journal,))))
+        before = current.ledger.load()
+        original = tuple(store.db.iterdump())
+        runs, frames = dict(store._dag_runs), store.frame_count
+        step = current._advance_step
+
+        def interrupted(parent, entry):
+            step(parent, entry)
+            raise KeyboardInterrupt("private Native mutation interrupted")
+
+        monkeypatch.setattr(current, "_advance_step", interrupted)
+        with pytest.raises(KeyboardInterrupt, match="Native mutation interrupted"):
+            current.advance(ReplayBudget(rows=64))
+        assert not store.db.in_transaction and current._working is None
+        assert current.ledger.load() == before
+        assert tuple(store.db.iterdump()) == original
+        assert store._dag_runs == runs and store.frame_count == frames
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("cold", [False, True])
+def test_first_step_capacity_rollback_keeps_the_admitted_frame(journal, catalog, monkeypatch, cold):
+    store = JournalStore()
+    try:
+        current = initialize(store, catalog)
+        current.admit(next(iter_journal_frames((journal,))))
+        before = current.ledger.load()
+        original = tuple(store.db.iterdump())
+        step = current._advance_step
+        if cold:
+            current._current = None
+
+        def refused(parent, entry):
+            step(parent, entry)
+            raise EntryReplayCapacity("first private transition cannot fit")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(current, "_advance_step", refused)
+            with pytest.raises(EntryReplayCapacity, match="first private transition"):
+                current.advance(ReplayBudget(rows=64))
+        assert current.ledger.load() == before
+        assert tuple(store.db.iterdump()) == original
+        assert not store.db.in_transaction
+        assert current._current is not None and current._current.child is None
+
+        def reparsed(*_args, **_kwargs):
+            raise AssertionError("first-step capacity refusal discarded the admitted frame")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(JournalPrefix, "prepare", reparsed)
+            with monkeypatch.context() as refusal:
+                refusal.setattr(current, "_advance_step", refused)
+                with pytest.raises(EntryReplayCapacity, match="first private transition"):
+                    current.advance(ReplayBudget(rows=64))
+            assert current.ledger.load() == before
+            assert tuple(store.db.iterdump()) == original
+            while current.ledger.load().checkpoint.phase != "frame":
+                current.advance(ReplayBudget(rows=64))
+        assert current.prefix.load().frame_count == 1
+    finally:
+        store.close()
+
+
+def test_first_publication_capacity_rolls_back_prefix_without_reparsing(
+    journal, catalog, monkeypatch
+):
+    store = JournalStore()
+    try:
+        current = initialize(store, catalog)
+        current.admit(next(iter_journal_frames((journal,))))
+        while current.ledger.load().checkpoint.phase != "publish":
+            current.advance(ReplayBudget(rows=1))
+        before = current.ledger.load()
+        original = tuple(store.db.iterdump())
+        frames = store.frame_count
+        publish = current._publish
+
+        def refused(parent, entry):
+            publish(parent, entry)
+            raise EntryReplayCapacity("publication could not be received")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(current, "_publish", refused)
+            with pytest.raises(EntryReplayCapacity, match="publication could not"):
+                current.advance(ReplayBudget(rows=64))
+        assert current.ledger.load() == before
+        assert tuple(store.db.iterdump()) == original
+        assert not store.db.in_transaction and store.frame_count == frames
+        assert current._current is not None
+
+        def reparsed(*_args, **_kwargs):
+            raise AssertionError("publication rollback discarded the admitted frame")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(JournalPrefix, "prepare", reparsed)
+            result = current.advance(ReplayBudget(rows=64))
+        assert result.checkpoint.phase == "frame"
+        assert result.checkpoint.frame_ordinal == before.checkpoint.frame_ordinal + 1
+    finally:
+        store.close()

@@ -692,7 +692,9 @@ class UploadJournalGraphCertificates:
             with session.execute(query) as rows:
                 row = rows.one_or_none()
         if row is None:
-            raise InvalidJournalGraphCertificate("finite rank source changed during preparation")
+            # Preparation or source publication can advance between the detached
+            # rank snapshot and this manifest read. Nothing has been admitted yet.
+            raise source_owner._StaleUploadJournalValidation
         self.factory, self.source = factory, source
         self._manifest, self._mode = tuple(row), work.state
         source_binding = _binding(source, catalog)

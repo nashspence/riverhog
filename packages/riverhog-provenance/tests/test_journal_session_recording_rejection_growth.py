@@ -109,8 +109,12 @@ def recording_samples(root, catalog, *, samples, large=True, journal_constructio
                         pytest.fail("finite source did not reach the selected recording predicate")
                     original = snapshot(db)
                     input_state = session._input.state
+                    invocations = {}
                     dimensions, _ = rejected_recording_dimensions(
-                        session, JournalValidationBudget()
+                        session,
+                        JournalValidationBudget(),
+                        advance_invocations=invocations,
+                        construction_factory=journal_constructions.retain,
                     )
                     source.calls.clear()
                     with db.observe():
@@ -123,6 +127,7 @@ def recording_samples(root, catalog, *, samples, large=True, journal_constructio
                             session,
                             dimensions,
                             ADVANCE,
+                            advance_invocations=invocations,
                             failed_operations=(
                                 EntryReplay.advance,
                                 JournalStore._check_entry_recording,
@@ -161,10 +166,8 @@ def recording_samples(root, catalog, *, samples, large=True, journal_constructio
                     assert not sample["delegates"]["progress"]
                     execution = sample["delegates"]["entry_advance"][0]
                     assert len(execution["delegates"]["recording"]) == 1
-                    assert (
-                        not execution["delegates"]["fence"]
-                        and not execution["delegates"]["publication"]
-                    )
+                    assert len(execution["delegates"]["fence"]) == 1
+                    assert not execution["delegates"]["publication"]
                     source.calls.clear()
                     with pytest.raises(RuntimeError, match="session failed"):
                         session.advance()

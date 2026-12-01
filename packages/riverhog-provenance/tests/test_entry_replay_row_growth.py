@@ -176,7 +176,7 @@ def row_fixture(build, specification, catalog, *, cold):
                 and before.checkpoint.row_key == selected
             ):
                 break
-            current.advance(ReplayBudget(rows=64))
+            current.advance(ReplayBudget(rows=1))
         else:
             pytest.fail("the finite native row fixture did not reach its selected admission")
         cached = current._current

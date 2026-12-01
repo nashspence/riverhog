@@ -20,6 +20,21 @@ FORMAT = "riverhog-growth-declarations/v1"
 COST_MODEL = "riverhog-primitive-growth-costs/v1"
 _NAME = re.compile(r"[a-z][a-z0-9_-]*\Z")
 F = TypeVar("F", bound=Callable[..., Any])
+# This closed algebra is coordinatewise monotone on its admitted nonnegative
+# domain. Keep this admission separate from dispatch: adding an operator must
+# not silently authorize evaluating a child at dominating input dimensions.
+_MONOTONE_OPS = frozenset(
+    {
+        "constant",
+        "dimension",
+        "sum",
+        "product",
+        "maximum",
+        "log2_ceil",
+        "delegate",
+        "delegate_upper",
+    }
+)
 
 
 def _unit(value: Unit) -> Unit:
@@ -58,9 +73,24 @@ def _product_units(values: tuple[Unit, ...], *, _work: _NumericWork | None = Non
 
 @dataclass(frozen=True, slots=True)
 class Expression:
-    """A closed arithmetic tree; expressions never execute strings or callbacks."""
+    """A closed arithmetic tree; expressions never execute strings or callbacks.
 
-    op: Literal["constant", "dimension", "sum", "product", "maximum", "log2_ceil", "delegate"]
+    ``delegate`` requires identical exact child inputs. ``delegate_upper``
+    retains exact invocation multiplicity, adds a source-owned call limit, and
+    admits heterogeneous child inputs dominated by its complete argument map.
+    Its result is an upper envelope, never an equality or an execution grant.
+    """
+
+    op: Literal[
+        "constant",
+        "dimension",
+        "sum",
+        "product",
+        "maximum",
+        "log2_ceil",
+        "delegate",
+        "delegate_upper",
+    ]
     terms: tuple[Expression, ...] = ()
     name: str = ""
     value: int = 0
@@ -103,11 +133,11 @@ class Expression:
             valid = len(self.terms) == 1 and not (
                 self.name or self.value or self.unit or self.metric or self.arguments
             )
-        elif self.op == "delegate":
+        elif self.op in {"delegate", "delegate_upper"}:
             valid = (
                 bool(_NAME.fullmatch(self.name))
                 and bool(_NAME.fullmatch(self.metric))
-                and len(self.terms) == 1
+                and len(self.terms) == (2 if self.op == "delegate_upper" else 1)
                 and not (self.value or self.unit)
             )
         else:
@@ -131,7 +161,7 @@ class Expression:
             if _work is not None:
                 _work.source_record(self, Expression, "source_projection_dimension", retain=True)
             return {"op": self.op, "name": self.name}
-        if self.op == "delegate":
+        if self.op in {"delegate", "delegate_upper"}:
             return {
                 "op": self.op,
                 "name": self.name,
@@ -142,6 +172,19 @@ class Expression:
                     else Expression.project(
                         _record_tuple(self, Expression, "terms", _work)[0], _work=_work
                     )
+                ),
+                **(
+                    {
+                        "call_limit": (
+                            self.terms[1].project()
+                            if _work is None
+                            else Expression.project(
+                                _record_tuple(self, Expression, "terms", _work)[1], _work=_work
+                            )
+                        )
+                    }
+                    if self.op == "delegate_upper"
+                    else {}
                 ),
                 "arguments": {
                     name: term.project() if _work is None else Expression.project(term, _work=_work)
@@ -741,6 +784,10 @@ def _expression_unit(
         if context.source_owned:
             work.source_record(context.declaration, Declaration, "source_unit_context", retain=True)
         work.unit_nodes += 1
+    if expression.op not in _MONOTONE_OPS:
+        raise ValueError("growth expression is outside the closed monotone algebra")
+    if expression.op == "delegate_upper" and relation != "upper":
+        raise ValueError("growth delegate envelope requires an upper parent relation")
     dimensions = context.dimension_units
     if dimensions is None:
         dimensions = _dimension_table(context)
@@ -778,7 +825,8 @@ def _expression_unit(
             work.source_record(expression, Expression, "source_unit_delegate", retain=True)
         work.charge(2 * context.numeric_delegate_lookup_work + len(stack), "unit_delegate")
         work.unit_values(units, "unit_multiplicity")
-    if expression.name not in context.delegates or units != (COUNT,):
+    expected_units = (COUNT, COUNT) if expression.op == "delegate_upper" else (COUNT,)
+    if expression.name not in context.delegates or units != expected_units:
         raise ValueError("growth delegate lacks an owned call-count binding")
     if work is not None and context.source_owned:
         work.source_record(expression, Expression, "source_unit_delegate", retain=True)
@@ -834,6 +882,10 @@ def _literal_expression_unit(
     if work is not None:
         work.expression_record(expression, "unit_expression")
         work.unit_nodes += 1
+    if expression.op not in _MONOTONE_OPS:
+        raise ValueError("growth expression is outside the closed monotone algebra")
+    if expression.op == "delegate_upper" and relation != "upper":
+        raise ValueError("growth delegate envelope requires an upper parent relation")
     # Only the private decoded graph uses this route. Its complete delegate
     # graph has already passed cycle/depth checks. Prove each metric body once,
     # but check every incoming use before consulting that invocation's proof.
@@ -870,7 +922,8 @@ def _literal_expression_unit(
     if work is not None:
         work.charge(2 * context.numeric_delegate_lookup_work, "unit_delegate")
         work.unit_values(units, "unit_multiplicity")
-    if expression.name not in context.delegates or units != (COUNT,):
+    expected_units = (COUNT, COUNT) if expression.op == "delegate_upper" else (COUNT,)
+    if expression.name not in context.delegates or units != expected_units:
         raise ValueError("growth delegate lacks an owned call-count binding")
     child = context.delegates[expression.name]
     if work is not None:
@@ -1049,15 +1102,26 @@ def _read_expression(
     if op == "dimension":
         row = _fields(value, {"op", "name"})
         return Expression("dimension", name=row["name"])
-    if op == "delegate":
-        row = _fields(value, {"op", "name", "metric", "multiplicity", "arguments"})
+    if op in {"delegate", "delegate_upper"}:
+        row = _fields(
+            value,
+            {"op", "name", "metric", "multiplicity", "arguments"}
+            | ({"call_limit"} if op == "delegate_upper" else set()),
+        )
         if not isinstance(row["arguments"], Mapping):
             raise ValueError("growth delegate argument data must be a dimension mapping")
         return Expression(
-            "delegate",
+            op,
             name=row["name"],
             metric=row["metric"],
-            terms=(_read_expression(row["multiplicity"], budget, depth=depth + 1, _work=_work),),
+            terms=(
+                _read_expression(row["multiplicity"], budget, depth=depth + 1, _work=_work),
+                *(
+                    (_read_expression(row["call_limit"], budget, depth=depth + 1, _work=_work),)
+                    if op == "delegate_upper"
+                    else ()
+                ),
+            ),
             arguments=tuple(
                 (name, _read_expression(term, budget, depth=depth + 1, _work=_work))
                 for name, term in sorted(row["arguments"].items())
@@ -1368,11 +1432,19 @@ def _execution_root_checker(
             if work is not None:
                 work.charge(1 + len(expression.terms) + len(expression.arguments), "composition")
                 work.composition_nodes += 1
-            if expression.op == "delegate":
+            if expression.op in {"delegate", "delegate_upper"}:
                 if work is not None:
                     work.charge(context.numeric_delegate_lookup_work, "composition_delegate")
                 child_samples = delegates[expression.name]
                 count = _evaluate_expression(expression.terms[0], context, row["dimensions"])
+                if expression.op == "delegate_upper":
+                    limit = _evaluate_expression(expression.terms[1], context, row["dimensions"])
+                    if work is not None:
+                        work.comparison(count, limit, "composition_call_limit")
+                    if count > limit:
+                        raise ValueError(
+                            "actual delegate multiplicity exceeds its source call limit"
+                        )
                 if work is not None:
                     work.arguments(expression.arguments)
                 arguments = {
@@ -1386,10 +1458,32 @@ def _execution_root_checker(
                     # equality/callback work; this prepays the finite prefix.
                     if actual_count == count:
                         work.charge(actual_count, "original_child_comparisons")
-                if actual_count != count or any(
-                    sample["dimensions"] != arguments for sample in child_samples
-                ):
+                if actual_count != count:
                     raise ValueError("actual delegate calls contradict the declared composition")
+                for sample in child_samples:
+                    actual = sample["dimensions"]
+                    if expression.op == "delegate":
+                        if actual != arguments:
+                            raise ValueError(
+                                "actual delegate calls contradict the declared composition"
+                            )
+                        continue
+                    # Each original child has already passed its own complete
+                    # declaration, digest and primitive validation. Recheck the
+                    # live mapping here; neither observations nor an envelope
+                    # grant authority to skip a dimension or enlarge the loop.
+                    if not isinstance(actual, Mapping) or set(actual) != set(arguments):
+                        raise ValueError("actual child dimensions contradict the delegate envelope")
+                    if work is not None:
+                        work.charge(len(arguments), "original_child_envelope_comparisons")
+                    for name, limit in arguments.items():
+                        value = actual[name]
+                        if work is not None:
+                            work.comparison(value, limit, "composition_envelope")
+                        if type(value) is not int or value < 0 or value > limit:
+                            raise ValueError(
+                                "actual child dimensions contradict the delegate envelope"
+                            )
             for term in expression.terms:
                 recurse(recurse, term)
             for _, argument in expression.arguments:
@@ -1548,6 +1642,11 @@ def _evaluate_expression(
         values = tuple(recurse(recurse, term) for term in expression.terms)
         if work is not None and context.source_owned:
             work.source_record(expression, Expression, "source_numeric_dispatch", retain=True)
+        if expression.op == "delegate_upper":
+            if work is not None:
+                work.comparison(values[0], values[1], "delegate_call_limit")
+            if values[0] > values[1]:
+                raise ValueError("actual delegate multiplicity exceeds its source call limit")
         if expression.op == "sum":
             if work is not None:
                 work.addition(values)

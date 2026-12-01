@@ -411,7 +411,6 @@ class CorrectionTargets:
         )
     )
     def prepare_admission(self) -> TargetAdmission:
-        self._detached()
         return self._admission()
 
     @declare_growth(
@@ -444,6 +443,7 @@ class CorrectionTargets:
         return batch.after
 
     def initialize(self) -> TargetState:
+        self._detached()
         batch = self.prepare_admission()
         self.db.execute("BEGIN IMMEDIATE").close()
         try:
@@ -475,7 +475,6 @@ class CorrectionTargets:
         return TargetState.from_json(row[3], self.count), row[2]
 
     def _header(self) -> tuple[TargetState, str]:
-        self._detached()
         return self._read_checkpoint()
 
     def _source_row(self, row: tuple[int, str, str]) -> None:
