@@ -12,7 +12,7 @@ from dataclasses import replace
 import pytest
 from riverhog_canonical_json import canonical_json_bytes
 from riverhog_growth_contracts import growth_binding, project_bindings, validate_execution_samples
-from riverhog_provenance import journal_store, validate_journal
+from riverhog_provenance import _entry_replay, journal_store, validate_journal
 from riverhog_provenance._journal_prefix import PrefixState
 from riverhog_provenance._semantic_finish import (
     FinishState,
@@ -526,12 +526,23 @@ def test_native_wrapper_runs_the_private_phase_without_publishing_early(
 ):
     observed = []
     original_prepare, original_apply = SemanticFinish.prepare, SemanticFinish._apply
+    original_advance = _entry_replay.EntryReplay.advance
+    active = set()
+
+    def advance(replay, *args, **kwargs):
+        assert replay.db not in active and not replay.db.in_transaction
+        active.add(replay.db)
+        try:
+            return original_advance(replay, *args, **kwargs)
+        finally:
+            active.remove(replay.db)
+            assert not replay.db.in_transaction and replay._working is None
 
     def prepare(self, **options):
-        assert not self.db.in_transaction
+        assert self.db in active and self.db.in_transaction
         changes = self.db.total_changes
         batch = original_prepare(self, row_budget=1, byte_budget=options["byte_budget"])
-        assert self.db.total_changes == changes and not self.db.in_transaction
+        assert self.db.total_changes == changes and self.db.in_transaction
         return batch
 
     def apply(self, batch):
@@ -545,9 +556,11 @@ def test_native_wrapper_runs_the_private_phase_without_publishing_early(
 
     monkeypatch.setattr(SemanticFinish, "prepare", prepare)
     monkeypatch.setattr(SemanticFinish, "_apply", apply)
+    monkeypatch.setattr(_entry_replay.EntryReplay, "advance", advance)
     with validate_journal(journal, catalog=catalog) as summary:
         assert summary.journal_sha256 == hashlib.sha256(journal).hexdigest()
     assert {"row", "lifecycle", "content", "externals"} <= set(observed)
+    assert not active
 
 
 CRASH_PROGRAM = r"""
