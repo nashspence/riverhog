@@ -6783,6 +6783,9 @@ def _validate_staged_canonical_journal_set(
         _validate_staged_execution_completion(
             session, upload, closure, catalog=catalog, corpus=corpus
         )
+    # Returned readers no longer need custody across the catalog commit.
+    # Receive their original construction and namespace before its acknowledgement.
+    result_resources.receive_retired()
 
 
 def _validate_staged_execution_completion(
