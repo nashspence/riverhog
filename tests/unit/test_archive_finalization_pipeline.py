@@ -404,8 +404,9 @@ def test_useful_pulse_receives_two_real_catalog_units_without_reprobing_prior_st
 
 
 @pytest.mark.parametrize("committed", (False, True))
+@pytest.mark.parametrize("work_limit", (2, 8))
 def test_useful_pulse_keeps_prior_progress_and_the_second_original_through_reply_loss(
-    tmp_path, monkeypatch, committed
+    tmp_path, monkeypatch, committed, work_limit
 ):
     with _catalog_case(tmp_path, monkeypatch, "artifact-tree") as (case, claim, _catalog):
         children = []
@@ -434,7 +435,7 @@ def test_useful_pulse_keeps_prior_progress_and_the_second_original_through_reply
             stages=tuple(
                 ArchiveFinalizationStagePlan.fixed(create) for create in (tree, _forbidden)
             ),
-            work_limit=2,
+            work_limit=work_limit,
         )
         with pytest.raises(OSError, match="catalog commit acknowledgement"):
             owner.advance()
@@ -503,3 +504,36 @@ def test_terminal_between_received_units_prevents_the_next_catalog_effect(tmp_pa
         with pytest.raises(Conflict, match="stopped for its terminal"):
             owner.advance()
         assert _cursor(case, children[0]) == children[0]._after and len(children) == 2
+
+
+def test_retried_empty_original_returns_before_selecting_fresh_work(tmp_path, monkeypatch):
+    with _catalog_case(tmp_path, monkeypatch, "artifact-tree") as (case, _claim, _catalog):
+        original = OriginalImmutableArchiveReport(case.factory, case.collection_id)
+        advance = original.advance
+        calls = 0
+
+        def interrupted():
+            nonlocal calls
+            calls += 1
+            result = advance()
+            assert result is False and not original.has_pending
+            if calls == 1:
+                raise OSError("empty original result acknowledgement lost")
+            return result
+
+        monkeypatch.setattr(original, "advance", interrupted)
+        owner = ArchiveFinalizationPipeline(
+            case.factory,
+            collection_id=case.collection_id,
+            stages=tuple(
+                ArchiveFinalizationStagePlan.fixed(create)
+                for create in (lambda: original, _forbidden)
+            ),
+            work_limit=8,
+        )
+        with pytest.raises(OSError, match="original result acknowledgement"):
+            owner.advance()
+        assert owner.has_pending and owner._original is original
+        assert owner.advance() is False and not owner.has_pending
+        assert calls == 2 and owner._original is original
+        assert owner.advance() is False and calls == 2

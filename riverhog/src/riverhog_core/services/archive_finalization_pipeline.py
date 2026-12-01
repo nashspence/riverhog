@@ -82,6 +82,7 @@ class ArchiveFinalizationPipeline:
                 return self._result
             if self._construction_failure:
                 raise Conflict("original finalization constructor remains unresolved")
+            receiving_original = self._original is not None
             while self._index < len(self._stages):
                 if self._original is None:
                     if self._selected_create is None:
@@ -101,12 +102,13 @@ class ArchiveFinalizationPipeline:
                 if progressed:
                     self._completed_units += 1
                     if (
-                        self._completed_units == self._work_limit
+                        receiving_original
+                        or self._completed_units == self._work_limit
                         or self._index == len(self._stages) - 1
                     ):
-                        # The final stage may publish and retire its parent. Its
-                        # exact original result must reach the workflow receiver
-                        # before another source or claim can be selected.
+                        # A retried original must reach its receiver before
+                        # selecting fresh work under a possibly replaced claim.
+                        # The final stage can also retire the parent itself.
                         self._result = True
                         return True
                     # This child has received its bounded effect. Re-enter its
@@ -115,6 +117,9 @@ class ArchiveFinalizationPipeline:
                     self._original = None
                     self._selected_create = None
                     continue
+                if receiving_original:
+                    self._result = self._completed_units > 0
+                    return self._result
                 self._original = None
                 self._selected_create = None
                 self._index += 1
