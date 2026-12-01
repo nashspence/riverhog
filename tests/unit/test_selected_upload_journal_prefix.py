@@ -316,14 +316,13 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
             assert measured["elapsed_seconds"] >= 0
             assert measured["thread_cpu_seconds"] >= 0
         shared = [row for row in validations if row["journal_id"] == case.shared_anchor.journal_id]
-        assert len(shared) == 2
+        assert len(shared) == 1
         assert [(row["owner"], row["anchor"], row["octets"]) for row in shared] == [
-            ("closure", case.shared_terminal_anchor.to_mapping(), len(case.shared_raw)),
             ("closure", case.shared_anchor.to_mapping(), case.shared_anchor.prefix_bytes),
         ]
         assert all(row["native_advances"] > 0 for row in validations)
         assert sum(row["native_advances"] for row in validations) == len(advances)
-        assert len(validations) == case.members + 2
+        assert len(validations) == 1
         assert len(summaries) == 2 * case.members + 2
         assert all(row["returned_anchor"] == row["anchor"] for row in summaries)
         assert sum(row["native_advances"] for row in summaries) == len(advances)
@@ -338,19 +337,19 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
             len(case.shared_raw),
             case.shared_anchor.prefix_bytes,
         ]
-        assert all(row["native_advances"] > 0 for row in shared_summaries)
+        assert shared_summaries[0]["native_advances"] == 0
+        assert shared_summaries[1]["native_advances"] > 0
         per_journal = {case.shared_anchor.journal_id: len(shared)}
         for primary in case.primaries:
             rows = [row for row in validations if row["journal_id"] == primary.journal_id]
             expected = primary.binding.journal.model_dump(mode="json")
-            assert [(row["owner"], row["anchor"]) for row in rows] == [("closure", expected)]
+            assert rows == []
             requested = [row for row in summaries if row["journal_id"] == primary.journal_id]
             assert [row["anchor"] for row in requested] == [expected, expected]
             assert [row["raw_octets"] for row in requested] == [int(expected["prefix_bytes"])] * 2
-            assert requested[0]["native_advances"] > 0
-            assert requested[1]["native_advances"] == 0
+            assert all(row["native_advances"] == 0 for row in requested)
             per_journal[primary.journal_id] = len(rows)
-        assert {row["journal_id"] for row in validations} == set(per_journal)
+        assert {row["journal_id"] for row in validations} == {case.shared_anchor.journal_id}
         record_property(
             "selected_prefix_profile",
             {
@@ -379,7 +378,7 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
                 "native_validation_calls": len(validations),
                 "terminal_summary_calls": len(summaries),
                 "terminal_summary_input_octets": sum(row["raw_octets"] for row in summaries),
-                "unique_validated_journals": len(per_journal),
+                "unique_validated_journals": sum(count > 0 for count in per_journal.values()),
                 "native_advances": len(advances),
                 "validation_input_octets": sum(row["octets"] for row in validations),
                 "shared_validation_calls": len(shared),
@@ -414,10 +413,8 @@ def test_changed_raw_selected_bytes_cannot_cross_the_complete_closure_barrier(
         # Frozen semantic evidence does not authorize current raw archive bytes.
         _advance_member(case)
         assert _state(case) == (2, False, None)
-        # The full raw pass rejects the broken tail link before prefix selection.
-        with pytest.raises(
-            ProvenanceValidationError, match="predecessor does not match exact previous JSON text"
-        ):
+        # The full raw identity check rejects changed bytes before prefix selection.
+        with pytest.raises(ProvenanceValidationError, match="journal prefix identity changed"):
             _owner(case).advance()
         assert _state(case) == (2, False, None)
         with session_scope(case.factory) as session:
@@ -425,6 +422,52 @@ def test_changed_raw_selected_bytes_cannot_cross_the_complete_closure_barrier(
                 Chunk, (case.collection_id, case.shared_anchor.journal_id, 0)
             ).content = original
         _finish(case)
+
+
+def test_terminal_reuse_retains_the_original_failed_native_close_until_retry(tmp_path, monkeypatch):
+    from riverhog_core.services import upload_journal_result as result_owner
+
+    with _shared_finalization(tmp_path, monkeypatch, members=2, fanout=2) as case:
+        _advance_member(case)
+        _advance_member(case)
+        owner = _owner(case)
+        actual = result_owner.open_upload_journal_result
+        openings, failed_closes = [], []
+        can_close = [False]
+
+        def observe(*args, **options):
+            original = options["receiver"]
+            summary = actual(*args, **options)
+            openings.append(original)
+            if len(openings) == 1:
+                close = original.lease._handles.close
+
+                def uncertain_close():
+                    failed_closes.append(original)
+                    if not can_close[0]:
+                        raise OSError("original terminal reader lease close unconfirmed")
+                    close()
+
+                monkeypatch.setattr(original.lease._handles, "close", uncertain_close)
+            return summary
+
+        monkeypatch.setattr(result_owner, "open_upload_journal_result", observe)
+        try:
+            with pytest.raises(OSError, match="terminal reader lease close unconfirmed"):
+                owner.advance()
+            original = openings[0]
+            assert owner.has_pending and owner.result_resources.pending
+            assert not original.lease.received and not original.result.storage_received
+            assert _state(case) == (2, False, None)
+            can_close[0] = True
+            assert owner.advance()
+            assert len(failed_closes) >= 2 and all(value is original for value in failed_closes)
+            assert original.lease.received and original.construction.received
+            assert not owner.has_pending and not owner.result_resources.pending
+            assert _state(case) == (2, True, None)
+        finally:
+            can_close[0] = True
+            owner.result_resources.close()
 
 
 def test_selected_proof_reopens_after_service_restart_without_revalidation(tmp_path, monkeypatch):

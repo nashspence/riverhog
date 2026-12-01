@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import closing
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -20,6 +21,7 @@ from riverhog_core.catalog_models import (
     CollectionUploadRecord,
 )
 from riverhog_core.services.collection_uploads import _validate_staged_canonical_journal_set
+from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 from riverhog_protocol import (
     ArtifactMemberIdentityDocument,
     CollectionUploadArtifactCustodyReceiptDocument,
@@ -191,9 +193,19 @@ def test_durable_primary_replays_after_actual_http_stage_bind_and_decision_ackno
                 break
         else:
             pytest.fail("the single member history did not seal in bounded steps")
-        with session_scope(api.service._session_factory) as session_db:
+        with (
+            closing(
+                UploadJournalResultResources(api.service._journal_storage.journal)
+            ) as resources,
+            session_scope(api.service._session_factory) as session_db,
+        ):
             upload = session_db.get(CollectionUploadRecord, collection_id)
-            _validate_staged_canonical_journal_set(session_db, upload)
+            _validate_staged_canonical_journal_set(
+                session_db,
+                upload,
+                result_root=api.service._journal_validation_owner.root,
+                result_resources=resources,
+            )
         unrelated = build_member_journal(
             member=member,
             observation=observations[0],
@@ -208,10 +220,20 @@ def test_durable_primary_replays_after_actual_http_stage_bind_and_decision_ackno
             byte_count=len(unrelated.content),
             sha256=hashlib.sha256(unrelated.content).hexdigest(),
         )
-        with session_scope(api.service._session_factory) as session_db:
+        with (
+            closing(
+                UploadJournalResultResources(api.service._journal_storage.journal)
+            ) as resources,
+            session_scope(api.service._session_factory) as session_db,
+        ):
             upload = session_db.get(CollectionUploadRecord, collection_id)
             with pytest.raises(Conflict, match="unrelated journals"):
-                _validate_staged_canonical_journal_set(session_db, upload)
+                _validate_staged_canonical_journal_set(
+                    session_db,
+                    upload,
+                    result_root=api.service._journal_validation_owner.root,
+                    result_resources=resources,
+                )
     finally:
         store.close()
         api.close()

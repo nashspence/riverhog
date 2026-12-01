@@ -67,6 +67,8 @@ class UploadJournalResultResources:
     Warm journals, retired borrowers and a new opening share the same three
     grants. Receiving precedes removal; a retired borrower retains its exact
     opening until final storage, construction and namespace closure confirm.
+    A returned handle whose storage already closed can return its grant before
+    the next opening; unconfirmed final readers remain charged.
     """
 
     def __init__(self, construction_factory: Callable[[], JournalConstruction]) -> None:
@@ -106,7 +108,8 @@ class UploadJournalResultResources:
 
     def receive_retired(self) -> None:
         for original in tuple(self._openings):
-            if original._retired and original.close_step():
+            received = original.result is not None and original.result.storage_received
+            if (original._retired or received) and original.close_step():
                 self._openings.remove(original)
 
     def close(self) -> None:
