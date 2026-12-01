@@ -1525,19 +1525,19 @@ class JournalValidationSession:
             ):
                 raise IncompleteSourceError("retained validation source is no longer current")
             before = self._ledger.load()
-            # The entry conductor admits the same fixed owner/prefix controls.
-            self._replay._start(before, ReplayBudget(budget.rows, budget.octets))
             phase = before.checkpoint.phase
+            if phase not in {"frame", "terminal", "done"}:
+                return self._progress(
+                    self._replay.advance(ReplayBudget(budget.rows, budget.octets))
+                )
+            # Entry replay admits these controls itself for its owned phases.
+            self._replay._start(before, ReplayBudget(budget.rows, budget.octets))
             if phase == "terminal":
                 return self._progress(self._finish(before))
             if phase == "done":
                 if self._summary is None:
                     return self._progress(self._finish(before))
                 return self._progress(before)
-            if phase != "frame":
-                return self._progress(
-                    self._replay.advance(ReplayBudget(budget.rows, budget.octets))
-                )
             if isinstance(self._input, RetainedInput):
                 changed = self._input.synchronize(before, budget.octets)
                 if changed is not None:

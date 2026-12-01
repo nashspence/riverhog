@@ -28,6 +28,7 @@ from riverhog_provenance import (
     JournalReplayBinding,
     JournalValidationBudget,
     JournalValidationCapacity,
+    JournalValidationProgress,
     JournalValidationSession,
     ProvenanceValidationError,
 )
@@ -452,6 +453,7 @@ class _Slot:
     source: _OwnedSource | None = None
     work: source_owner._UploadJournalValidationWork | None = None
     catalog_sha256: str | None = None
+    confirmed_progress: JournalValidationProgress | None = None
 
     def receive_workspace(self) -> None:
         if self.construction is not None and not self.construction.dependents_received:
@@ -2020,10 +2022,11 @@ class UploadJournalValidationOwner:
         # release, including independently borrowed frozen readers.
         slot.source, slot.work = owned_source, source
         slot.catalog_sha256 = catalog.checkpoint_sha256()
-        adopted = jobs.publish_progress(self.factory, source, job, current.progress())
+        progress = current.progress()
+        adopted = jobs.publish_progress(self.factory, source, job, progress)
         if adopted is None:
             raise source_owner._StaleUploadJournalValidation
-        slot.job = adopted
+        slot.job, slot.confirmed_progress = adopted, progress
         return None
 
     def advance(
@@ -2056,7 +2059,9 @@ class UploadJournalValidationOwner:
                 raise RuntimeError("validation reservation has no native owner")
             if slot.work != source or slot.catalog_sha256 != catalog.checkpoint_sha256():
                 raise source_owner._StaleUploadJournalValidation
-            before = current.progress()
+            before = slot.confirmed_progress
+            if before is None:
+                raise RuntimeError("active validation has no confirmed native progress")
             outcome = None
             try:
                 after = current.advance(budget)
@@ -2083,7 +2088,7 @@ class UploadJournalValidationOwner:
             published = jobs.publish_progress(self.factory, source, job, after, outcome=outcome)
             if published is None:
                 raise source_owner._StaleUploadJournalValidation
-            slot.job = published
+            slot.job, slot.confirmed_progress = published, after
             if outcome is not None:
                 self._drop(key, slot)
             return ValidationAdvance(after != before or outcome is not None, outcome)
