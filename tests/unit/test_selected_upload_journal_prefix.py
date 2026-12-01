@@ -197,14 +197,16 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
     with _shared_finalization(
         tmp_path, monkeypatch, fanout=fanout, text_octets=text_octets
     ) as case:
-        validations, selected, advances = [], [], []
+        validations, selected, advances, summaries = [], [], [], []
         active_validation = []
         active_selected = []
+        active_summary = []
         actual_advance = JournalValidationSession.advance
         actual_proof = prefix_owner.verify_selected_upload_journal_prefix
         actual_open = prefix_owner.open_upload_journal_result
         actual_read = service_owner._iter_upload_journal_chunks
         actual_anchor = JournalSummary.anchor_at
+        actual_summary = history_owner.MemberHistoryClosure.summary_at
 
         def observe_advance(self, *args, **kwargs):
             advances.append(1)
@@ -212,6 +214,8 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
                 active_validation[-1]["native_advances"] += 1
             if active_selected:
                 active_selected[-1]["native_advances"] += 1
+            if active_summary:
+                active_summary[-1]["native_advances"] += 1
             return actual_advance(self, *args, **kwargs)
 
         def observe_proof(*args, **kwargs):
@@ -240,7 +244,25 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
             for chunk in actual_read(*args, **kwargs):
                 if active_selected:
                     active_selected[-1]["raw_octets"] += len(chunk)
+                if active_summary:
+                    active_summary[-1]["raw_octets"] += len(chunk)
                 yield chunk
+
+        def observe_summary(self, anchor):
+            measured = {
+                "journal_id": anchor.journal_id,
+                "anchor": anchor.to_mapping(),
+                "raw_octets": 0,
+                "native_advances": 0,
+            }
+            summaries.append(measured)
+            active_summary.append(measured)
+            try:
+                result = actual_summary(self, anchor)
+                measured["returned_anchor"] = result.anchor
+                return result
+            finally:
+                active_summary.pop()
 
         def observe_validation(actual, owner):
             def observed(chunks, **options):
@@ -270,6 +292,7 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
         with monkeypatch.context() as patch:
             patch.setattr(JournalValidationSession, "advance", observe_advance)
             patch.setattr(JournalSummary, "anchor_at", observe_anchor)
+            patch.setattr(history_owner.MemberHistoryClosure, "summary_at", observe_summary)
             patch.setattr(prefix_owner, "verify_selected_upload_journal_prefix", observe_proof)
             patch.setattr(prefix_owner, "open_upload_journal_result", observe_open)
             patch.setattr(service_owner, "_iter_upload_journal_chunks", observe_read)
@@ -295,20 +318,37 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
         shared = [row for row in validations if row["journal_id"] == case.shared_anchor.journal_id]
         assert len(shared) == 2
         assert [(row["owner"], row["anchor"], row["octets"]) for row in shared] == [
-            ("finalizer", case.shared_terminal_anchor.to_mapping(), len(case.shared_raw)),
+            ("closure", case.shared_terminal_anchor.to_mapping(), len(case.shared_raw)),
             ("closure", case.shared_anchor.to_mapping(), case.shared_anchor.prefix_bytes),
         ]
         assert all(row["native_advances"] > 0 for row in validations)
         assert sum(row["native_advances"] for row in validations) == len(advances)
-        assert len(validations) == 2 * case.members + 2
+        assert len(validations) == case.members + 2
+        assert len(summaries) == 2 * case.members + 2
+        assert all(row["returned_anchor"] == row["anchor"] for row in summaries)
+        assert sum(row["native_advances"] for row in summaries) == len(advances)
+        shared_summaries = [
+            row for row in summaries if row["journal_id"] == case.shared_anchor.journal_id
+        ]
+        assert [row["anchor"] for row in shared_summaries] == [
+            case.shared_terminal_anchor.to_mapping(),
+            case.shared_anchor.to_mapping(),
+        ]
+        assert [row["raw_octets"] for row in shared_summaries] == [
+            len(case.shared_raw),
+            case.shared_anchor.prefix_bytes,
+        ]
+        assert all(row["native_advances"] > 0 for row in shared_summaries)
         per_journal = {case.shared_anchor.journal_id: len(shared)}
         for primary in case.primaries:
             rows = [row for row in validations if row["journal_id"] == primary.journal_id]
             expected = primary.binding.journal.model_dump(mode="json")
-            assert [(row["owner"], row["anchor"]) for row in rows] == [
-                ("finalizer", expected),
-                ("closure", expected),
-            ]
+            assert [(row["owner"], row["anchor"]) for row in rows] == [("closure", expected)]
+            requested = [row for row in summaries if row["journal_id"] == primary.journal_id]
+            assert [row["anchor"] for row in requested] == [expected, expected]
+            assert [row["raw_octets"] for row in requested] == [int(expected["prefix_bytes"])] * 2
+            assert requested[0]["native_advances"] > 0
+            assert requested[1]["native_advances"] == 0
             per_journal[primary.journal_id] = len(rows)
         assert {row["journal_id"] for row in validations} == set(per_journal)
         record_property(
@@ -317,6 +357,7 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
                 "selected_proofs": selected,
                 "per_journal_validation_calls": per_journal,
                 "shared_validations": shared,
+                "terminal_summary_requests": summaries,
             },
         )
         record_property(
@@ -336,6 +377,8 @@ def test_complete_finalization_reuses_selected_semantics_independently_of_fanout
                 "selected_source_payload_octets": sum(row["raw_octets"] for row in selected),
                 "selected_native_advances": sum(row["native_advances"] for row in selected),
                 "native_validation_calls": len(validations),
+                "terminal_summary_calls": len(summaries),
+                "terminal_summary_input_octets": sum(row["raw_octets"] for row in summaries),
                 "unique_validated_journals": len(per_journal),
                 "native_advances": len(advances),
                 "validation_input_octets": sum(row["octets"] for row in validations),

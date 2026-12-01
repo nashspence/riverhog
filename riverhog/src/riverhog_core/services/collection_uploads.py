@@ -3900,6 +3900,7 @@ class SqlAlchemyCollectionUploadService:
         return ArchiveFinalizationPipeline(
             self._session_factory,
             collection_id=claim.collection_id,
+            work_limit=8,
             stages=gated(
                 (
                     fixed(partial(OriginalNativeArchiveSeal, self, claim.collection_id)),
@@ -6705,13 +6706,10 @@ def _validate_staged_canonical_journal_set(
             admission = prepare_upload_journal_result(
                 session, collection_id, record.journal_id, catalog=catalog
             )
-            with validate_journal_chunks(
-                _iter_upload_journal_chunks(session, record),
-                catalog=catalog,
-                expected_anchor=admission.anchor,
-                require_exact_tail=True,
-                require_profiles=False,
-            ) as summary:
+            # Admission binds this anchor to the complete current sealed source.
+            # Reuse the closure's bounded snapshot owner for later exact-prefix
+            # selection; every read and the final source/job fence still run.
+            with closure.summary_at(HistoryJournalAnchor.from_mapping(admission.anchor)) as summary:
                 corpus.add(summary)
             if not admission.verify_current(session):
                 raise Conflict("canonical provenance source or validation job changed")

@@ -13,7 +13,7 @@ from riverhog_core.services import upload_journal_replay as replay
 from riverhog_core.services import upload_journal_topology as topology
 from riverhog_core.services import upload_journal_union as union
 from riverhog_provenance import append_assertions, assertion, new_id, reference, validate_journal
-from sqlalchemy import update
+from sqlalchemy import event, update
 
 from tests.unit.test_journal_capture import retained, validation_service
 from tests.unit.test_journal_replay_binding import progress, ready
@@ -86,9 +86,9 @@ def test_current_source_without_complete_binding_keeps_original_preparation(
             raise AssertionError("unbound source cannot enter completed restoration")
 
         with monkeypatch.context() as patch:
-            patch.setattr(epochs, "_begin_scan", no_restoration)
-            patch.setattr(topology, "_begin", no_restoration)
-            patch.setattr(rank, "_begin", no_restoration)
+            patch.setattr(epochs, "_restore_scan", no_restoration)
+            patch.setattr(topology, "_restore", no_restoration)
+            patch.setattr(rank, "_restore", no_restoration)
             assert not prepared(factory, work)
         assert engine.pool.checkedout() == 0
         with validation_service(factory, tmp_path / "native") as service:
@@ -114,61 +114,121 @@ def test_stale_prepared_source_cannot_start_restoration(tmp_path, monkeypatch, f
         def forbidden(*_args, **_kwargs):
             raise AssertionError("stale source entered checkpoint restoration")
 
-        monkeypatch.setattr(epochs, "_begin_scan", forbidden)
+        monkeypatch.setattr(epochs, "_restore_scan", forbidden)
         assert not prepared(factory, work)
         assert engine.pool.checkedout() == 0 and terminal(factory)["anchor"] is None
 
 
 @pytest.mark.parametrize("fault", ["missing", "changed", "malformed"])
-def test_binding_rechecked_after_completed_restoration(tmp_path, monkeypatch, fault):
+def test_binding_replaced_after_readiness_cannot_publish_native_progress(
+    tmp_path, monkeypatch, fault
+):
     with admitted(tmp_path) as (engine, factory, work):
-        original = rank._begin
-        before = progress(factory)
-        replacement = (
-            None
-            if fault == "missing"
-            else "{}"
-            if fault == "malformed"
-            else replace(
-                replay._binding(work, owner.admission_provenance_catalog()),
-                source_sha256="f" * 64,
-            ).to_json()
-        )
+        with validation_service(factory, tmp_path / "native") as service:
+            before = warm(service, factory)
+            original = rank._restore
+            replacement = (
+                None
+                if fault == "missing"
+                else "{}"
+                if fault == "malformed"
+                else replace(
+                    replay._binding(work, owner.admission_provenance_catalog()),
+                    source_sha256="f" * 64,
+                ).to_json()
+            )
+            changed = []
 
-        def change_binding(*args, **kwargs):
+            def change_binding(*args, **kwargs):
+                result = original(*args, **kwargs)
+                if not changed:
+                    with factory() as session, session.begin():
+                        session.execute(update(replay.Scan).values(replay_binding_json=replacement))
+                    changed.append(True)
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(rank, "_restore", change_binding)
+                with pytest.raises(RuntimeError):
+                    service._advance_provenance_journal_validation_unit(1, JOURNAL)
+            assert changed == [True]
+            assert selected(factory).progress_json == before.progress_json
+            assert terminal(factory)["anchor"] is None and engine.pool.checkedout() == 0
+
+
+def test_readiness_retains_one_snapshot_during_preparation_replacement(tmp_path, monkeypatch):
+    with admitted(tmp_path) as (engine, factory, work):
+        original = topology._restore
+        changed = []
+
+        def replaced(*args, **kwargs):
             result = original(*args, **kwargs)
-            with factory() as session, session.begin():
-                session.execute(update(replay.Scan).values(replay_binding_json=replacement))
+            if not changed:
+                with factory() as session, session.begin():
+                    row = session.get(replay.Scan, (1, JOURNAL))
+                    row.version += 1
+                    row.rank_cursor_json = "malformed"
+                changed.append(True)
             return result
 
         with monkeypatch.context() as patch:
-            patch.setattr(rank, "_begin", change_binding)
-            if fault == "missing":
-                assert not prepared(factory, work)
-            else:
-                with pytest.raises(RuntimeError, match="retained"):
-                    prepared(factory, work)
-        with factory() as session, session.begin():
-            session.execute(update(replay.Scan).values(replay_binding_json=before[1]))
-        assert prepared(factory, work)
-        assert progress(factory) == before and engine.pool.checkedout() == 0
-
-
-def test_changed_checkpoint_version_cannot_mix_prepared_snapshots(tmp_path, monkeypatch):
-    with admitted(tmp_path) as (engine, factory, work):
-        original = topology._begin
-
-        def changed(*args, **kwargs):
-            result = original(*args, **kwargs)
-            with factory() as session, session.begin():
-                session.get(replay.Scan, (1, JOURNAL)).version += 1
-            return result
-
-        with monkeypatch.context() as patch:
-            patch.setattr(topology, "_begin", changed)
-            assert not prepared(factory, work)
-        assert prepared(factory, work)
+            patch.setattr(topology, "_restore", replaced)
+            assert prepared(factory, work)
+        assert changed == [True]
+        with pytest.raises(RuntimeError, match="invalid retained epoch rank checkpoint"):
+            prepared(factory, work)
         assert engine.pool.checkedout() == 0
+
+
+def test_preparation_replaced_after_snapshot_cannot_advance_live_native(tmp_path, monkeypatch):
+    with admitted(tmp_path) as (engine, factory, _work):
+        with validation_service(factory, tmp_path / "native") as service:
+            before = warm(service, factory)
+            original = topology._restore
+            changed = []
+
+            def replaced(*args, **kwargs):
+                result = original(*args, **kwargs)
+                if not changed:
+                    with factory() as session, session.begin():
+                        session.get(replay.Scan, (1, JOURNAL)).version += 1
+                    changed.append(True)
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(topology, "_restore", replaced)
+                with pytest.raises(LostJournalValidationWorkspace):
+                    service._advance_provenance_journal_validation_unit(1, JOURNAL)
+            after = selected(factory)
+            assert changed == [True]
+            assert after.state == "lost" and after.progress_json == before.progress_json
+            assert terminal(factory)["anchor"] is None and engine.pool.checkedout() == 0
+            assert not service._journal_validation_owner.active_keys()
+
+
+def test_prepared_readiness_has_one_restoration_snapshot_and_a_fresh_binding_fence(tmp_path):
+    with admitted(tmp_path) as (engine, factory, work):
+        commands, checkouts = [], []
+
+        def statement(_connection, _cursor, sql, _parameters, _context, _many):
+            commands.append(sql.lstrip().split(None, 1)[0].upper())
+
+        def checkout(_connection, _record, _proxy):
+            checkouts.append(True)
+
+        before = progress(factory)
+        event.listen(engine, "before_cursor_execute", statement)
+        event.listen(engine, "checkout", checkout)
+        try:
+            assert prepared(factory, work)
+        finally:
+            event.remove(engine, "before_cursor_execute", statement)
+            event.remove(engine, "checkout", checkout)
+        assert checkouts == [True, True]
+        assert commands.count("BEGIN") == 2
+        assert commands.count("SELECT") <= 11
+        assert set(commands) == {"BEGIN", "SELECT"}
+        assert progress(factory) == before and engine.pool.checkedout() == 0
 
 
 @contextmanager

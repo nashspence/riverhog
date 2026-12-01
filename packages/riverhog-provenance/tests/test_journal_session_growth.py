@@ -28,7 +28,12 @@ from riverhog_provenance.journal_session import (
 )
 from riverhog_provenance.replay_binding import JournalReplayBinding
 from test_child_admission_growth import octets
-from test_entry_replay_advance_growth import AdvanceConnection, advance_inputs, advance_observer
+from test_entry_replay_advance_growth import (
+    AdvanceConnection,
+    advance_inputs,
+    advance_observer,
+    unique_child_ids,
+)
 from test_entry_replay_graph_growth import graph_histories as graph_histories
 from test_entry_replay_graph_growth import initialize_graph_cache
 from test_entry_replay_growth import REGIMES
@@ -964,13 +969,9 @@ def _checkpoint_samples(
                         journal_constructions=journal_constructions,
                     ) as oracle:
                         with pytest.MonkeyPatch.context() as patch:
-                            from types import SimpleNamespace
-
                             from riverhog_provenance import _entry_replay as replay_owner
 
-                            patch.setattr(
-                                replay_owner, "uuid4", lambda: SimpleNamespace(hex="f" * 32)
-                            )
+                            patch.setattr(replay_owner, "uuid4", unique_child_ids())
                             expected = invoke(oracle, operation, budget)
                         expected_rows = snapshot(oracle._store.db)
                         if result_operation:
@@ -985,11 +986,9 @@ def _checkpoint_samples(
                     if current._source is not None:
                         current._source.source.calls.clear()
                     with pytest.MonkeyPatch.context() as patch:
-                        from types import SimpleNamespace
-
                         from riverhog_provenance import _entry_replay as replay_owner
 
-                        patch.setattr(replay_owner, "uuid4", lambda: SimpleNamespace(hex="f" * 32))
+                        patch.setattr(replay_owner, "uuid4", unique_child_ids())
                         with session_observer(
                             current,
                             dimensions,

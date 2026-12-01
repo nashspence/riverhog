@@ -33,7 +33,7 @@ class ArchiveFinalizationStagePlan:
 
 
 class ArchiveFinalizationPipeline:
-    """Select at most one progressing step from an application-owned fixed plan.
+    """Run a finite pulse of received useful steps from an application-owned fixed plan.
 
     Selection, constructors and continuations run in the containing registry's worker.
     The original child survives every failure, including a constructor without
@@ -47,9 +47,14 @@ class ArchiveFinalizationPipeline:
         *,
         collection_id: int,
         stages: tuple[ArchiveFinalizationStagePlan, ...],
+        work_limit: int = 1,
     ) -> None:
         if not stages:
             raise ValueError("archive finalization requires its fixed stage plan")
+        if type(work_limit) is not int or work_limit < 1:
+            raise ValueError("archive finalization work limit must be positive")
+        self._work_limit = work_limit
+        self._completed_units = 0
         self._stages = stages
         self._index = 0
         self._original: ArchiveFinalizationStage | None = None
@@ -61,9 +66,13 @@ class ArchiveFinalizationPipeline:
 
     @property
     def has_pending(self) -> bool:
-        return self._construction_failure or (
-            (self._original is not None or self._selected_create is not None)
-            and self._result is None
+        return (
+            self._construction_failure
+            or (self._completed_units > 0 and self._result is None)
+            or (
+                (self._original is not None or self._selected_create is not None)
+                and self._result is None
+            )
         )
 
     def advance(self) -> bool:
@@ -73,6 +82,7 @@ class ArchiveFinalizationPipeline:
                 return self._result
             if self._construction_failure:
                 raise Conflict("original finalization constructor remains unresolved")
+            receiving_original = self._original is not None
             while self._index < len(self._stages):
                 if self._original is None:
                     if self._selected_create is None:
@@ -90,13 +100,31 @@ class ArchiveFinalizationPipeline:
                 if self._original.has_pending:
                     raise Conflict("original finalization step has not finished its bounded turn")
                 if progressed:
-                    self._result = True
-                    return True
+                    self._completed_units += 1
+                    if (
+                        receiving_original
+                        or self._completed_units == self._work_limit
+                        or self._index == len(self._stages) - 1
+                    ):
+                        # A retried original must reach its receiver before
+                        # selecting fresh work under a possibly replaced claim.
+                        # The final stage can also retire the parent itself.
+                        self._result = True
+                        return True
+                    # This child has received its bounded effect. Re-enter its
+                    # stage with fresh source checks while retaining this claim
+                    # and the already traversed portion of the fixed plan.
+                    self._original = None
+                    self._selected_create = None
+                    continue
+                if receiving_original:
+                    self._result = self._completed_units > 0
+                    return self._result
                 self._original = None
                 self._selected_create = None
                 self._index += 1
-            self._result = False
-            return False
+            self._result = self._completed_units > 0
+            return self._result
 
     def drain_terminal(self, operation_id: str) -> TerminalDrainStatus:
         if not self._lock.acquire(blocking=False):

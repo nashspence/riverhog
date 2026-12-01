@@ -13,6 +13,7 @@ from riverhog_provenance.topology_facts import (
     plan_topology_frame,
 )
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 from state_schema import read_snapshot
 
 from riverhog_core.catalog_db import SessionFactory
@@ -67,45 +68,47 @@ def _begin(
         row = session.get(Scan, (source.collection_id, source.journal_id), with_for_update=True)
         if row is None or row.attempt_id != source.attempt_id:
             return None
-        if (
-            row.directory_id != source.directory_id
-            or row.topology_algorithm != TOPOLOGY_CAPTURE_ALGORITHM
-        ):
-            raise RuntimeError("topology checkpoint binding differs from its attempt")
-        header = TopologyCaptureCheckpoint.from_json(row.topology_cursor_json)
-        work = _Work(
-            source,
-            row.version,
-            row.topology_next_frame,
-            row.topology_state,
-            row.topology_cursor_json,
-            header,
+        return _restore(session, source, row)
+
+
+def _restore(
+    session: Session, source: source_owner._UploadJournalValidationWork, row: Scan
+) -> _Work | None:
+    if (
+        row.directory_id != source.directory_id
+        or row.topology_algorithm != TOPOLOGY_CAPTURE_ALGORITHM
+    ):
+        raise RuntimeError("topology checkpoint binding differs from its attempt")
+    header = TopologyCaptureCheckpoint.from_json(row.topology_cursor_json)
+    work = _Work(
+        source,
+        row.version,
+        row.topology_next_frame,
+        row.topology_state,
+        row.topology_cursor_json,
+        header,
+    )
+    if not 0 <= work.next_frame <= source.cursor.frame_count:
+        raise RuntimeError("topology checkpoint frame differs from its source")
+    if work.state == "complete" and (work.next_frame != source.cursor.frame_count or header.active):
+        raise RuntimeError("completed topology checkpoint differs from its source")
+    if header.last is not None:
+        frame, array, item, digest = header.last
+        last = session.get(
+            Fact,
+            (source.collection_id, source.journal_id, source.attempt_id, frame, array, item),
         )
-        if not 0 <= work.next_frame <= source.cursor.frame_count:
-            raise RuntimeError("topology checkpoint frame differs from its source")
-        if work.state == "complete" and (
-            work.next_frame != source.cursor.frame_count or header.active
+        if (
+            frame > work.next_frame
+            or last is None
+            or (last.directory_id != source.directory_id or last.json_sha256 != digest)
         ):
-            raise RuntimeError("completed topology checkpoint differs from its source")
-        if header.last is not None:
-            frame, array, item, digest = header.last
-            last = session.get(
-                Fact,
-                (source.collection_id, source.journal_id, source.attempt_id, frame, array, item),
-            )
-            if (
-                frame > work.next_frame
-                or last is None
-                or (last.directory_id != source.directory_id or last.json_sha256 != digest)
-            ):
-                raise RuntimeError("topology checkpoint lost its last documentary fact")
-        if row.state == "deferred":
-            return _Work(
-                source, work.version, work.next_frame, "deferred", work.cursor_json, header
-            )
-        if row.state != "complete":
-            return None
-        return work
+            raise RuntimeError("topology checkpoint lost its last documentary fact")
+    if row.state == "deferred":
+        return _Work(source, work.version, work.next_frame, "deferred", work.cursor_json, header)
+    if row.state != "complete":
+        return None
+    return work
 
 
 @dataclass(frozen=True, slots=True)

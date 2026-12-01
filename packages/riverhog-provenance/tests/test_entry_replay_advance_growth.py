@@ -10,6 +10,7 @@ import sqlite3
 from collections import defaultdict
 from contextlib import closing, contextmanager
 from dataclasses import replace
+from itertools import count
 from pathlib import Path
 from tempfile import mkdtemp
 from types import SimpleNamespace
@@ -524,6 +525,11 @@ def input_oracle_store(construction_factory):
         shutil.rmtree(directory)
 
 
+def unique_child_ids():
+    identities = count(1)
+    return lambda: SimpleNamespace(hex=f"ffffffffffffffff{next(identities):016x}")
+
+
 def advance_inputs(
     current,
     case,
@@ -731,7 +737,7 @@ def advance_inputs(
                 patch.setattr(
                     owner, operation.__name__, wrapped(tag, getattr(owner, operation.__name__))
                 )
-            patch.setattr(replay_owner, "uuid4", lambda: SimpleNamespace(hex="f" * 32))
+            patch.setattr(replay_owner, "uuid4", unique_child_ids())
             after = before
             if expected_failure is None:
                 after = replay.advance(budget)
@@ -881,14 +887,12 @@ def _advance_samples(root, catalog, build, graphs, *, samples, early, checkpoint
                     # Same native cold/warm cache state on a separate uninstrumented pager.
                     with advance_fixture(case, catalog, budget, cold=cold, measured=True) as oracle:
                         with pytest.MonkeyPatch.context() as patch:
-                            patch.setattr(
-                                replay_owner, "uuid4", lambda: SimpleNamespace(hex="f" * 32)
-                            )
+                            patch.setattr(replay_owner, "uuid4", unique_child_ids())
                             expected = oracle.advance(budget)
                         expected_rows = snapshot(oracle.db)
                         expected_runs = dict(oracle.store._dag_runs)
                     with pytest.MonkeyPatch.context() as patch:
-                        patch.setattr(replay_owner, "uuid4", lambda: SimpleNamespace(hex="f" * 32))
+                        patch.setattr(replay_owner, "uuid4", unique_child_ids())
                         with advance_observer(
                             current, dimensions, batch=batch, advance_invocations=invocations
                         ) as (

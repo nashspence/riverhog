@@ -585,3 +585,42 @@ def test_first_publication_capacity_rolls_back_prefix_without_reparsing(
         assert result.checkpoint.frame_ordinal == before.checkpoint.frame_ordinal + 1
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("phase", ["generic", "finish"])
+def test_native_batch_spans_child_work_within_one_aggregate_grant(
+    journal, catalog, monkeypatch, phase
+):
+    from riverhog_provenance._generic_semantics import GenericSemantics
+    from riverhog_provenance._semantic_finish import SemanticFinish
+
+    store = JournalStore()
+    try:
+        current = initialize(store, catalog)
+        current.admit(next(iter_journal_frames((journal,))))
+        for _ in range(10000):
+            before = current.ledger.load()
+            if before.checkpoint.phase == phase:
+                break
+            current.advance(ReplayBudget(rows=1))
+        else:
+            pytest.fail("complete fixture did not reach its selected semantic child")
+        child_type = GenericSemantics if phase == "generic" else SemanticFinish
+        prepare = child_type.prepare
+        grants = []
+
+        def observed(child, *args, **kwargs):
+            grants.append(kwargs["step_budget" if phase == "generic" else "row_budget"])
+            return prepare(child, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(child_type, "prepare", observed)
+            after = current.advance(ReplayBudget(rows=64))
+        assert len(grants) > 1
+        assert all(1 <= grant < 64 for grant in grants)
+        assert sum(grants) <= 64
+        assert after == current.ledger.load()
+        assert after.checkpoint.version == before.checkpoint.version + 1
+        assert not store.db.in_transaction
+    finally:
+        store.close()

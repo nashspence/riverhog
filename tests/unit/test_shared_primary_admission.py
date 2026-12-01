@@ -411,6 +411,7 @@ def _runtime_work(monkeypatch):
         phase=None,
         metrics=defaultdict(lambda: defaultdict(int)),
         calls=[],
+        summary_requests=[],
         samples=[],
         object_reads=[],
         extension_reads=[],
@@ -418,6 +419,7 @@ def _runtime_work(monkeypatch):
     )
     actual_advance = JournalValidationSession.advance
     actual_chunks = service_owner._iter_upload_journal_chunks
+    actual_summary = history_owner.MemberHistoryClosure.summary_at
     actual_records = service_owner.validate_collection_production_records
     actual_completion = service_owner.validate_member_completion_requirement
     actual_frame, actual_frames = journal_store._Frames.__getitem__, journal_store._Frames.__iter__
@@ -634,6 +636,23 @@ def _runtime_work(monkeypatch):
                 active[-1]["native_advances"] += 1
         return actual_advance(*args, **kwargs)
 
+    def summary_at(self, anchor):
+        phase = measured.phase
+        values = measured.metrics[phase]
+        before = (values["native_advances"], values["catalog_source_octets"])
+        result = actual_summary(self, anchor)
+        measured.summary_requests.append(
+            {
+                "phase": phase,
+                "journal_id": anchor.journal_id,
+                "anchor": anchor.to_mapping(),
+                "returned_anchor": result.anchor,
+                "native_advances": values["native_advances"] - before[0],
+                "catalog_source_octets": values["catalog_source_octets"] - before[1],
+            }
+        )
+        return result
+
     def chunks(*args, **kwargs):
         for content in actual_chunks(*args, **kwargs):
             if measured.phase is not None:
@@ -678,6 +697,7 @@ def _runtime_work(monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(JournalValidationSession, "advance", advance)
+        patch.setattr(history_owner.MemberHistoryClosure, "summary_at", summary_at)
         patch.setattr(service_owner, "_iter_upload_journal_chunks", chunks)
         patch.setattr(service_owner, "validate_collection_production_records", records)
         patch.setattr(service_owner, "validate_member_completion_requirement", completion)
@@ -857,10 +877,25 @@ def test_real_member_turns_share_primary_admission_with_independent_record_exten
         shared = [row for row in work.calls if row["journal_id"] == case.material.anchor.journal_id]
         terminal = [row for row in shared if row["phase"] == "terminal"]
         assert [(row["owner"], row["input_octets"]) for row in terminal] == [
-            ("finalizer", len(case.material.raw)),
-            ("history", len(case.material.prefix)),
+            ("history", len(case.material.raw)),
         ]
         assert all(row["native_advances"] > 0 for row in terminal)
+        terminal_summaries = [
+            row
+            for row in work.summary_requests
+            if row["phase"] == "terminal" and row["journal_id"] == case.material.anchor.journal_id
+        ]
+        assert [row["anchor"] for row in terminal_summaries] == [
+            case.material.terminal.to_mapping(),
+            case.material.anchor.to_mapping(),
+        ]
+        assert all(row["returned_anchor"] == row["anchor"] for row in terminal_summaries)
+        assert terminal_summaries[0]["native_advances"] > 0
+        assert terminal_summaries[1]["native_advances"] == 0
+        assert [row["catalog_source_octets"] for row in terminal_summaries] == [
+            len(case.material.raw),
+            len(case.material.prefix),
+        ]
         record_property(
             "growth_observations",
             {
@@ -872,6 +907,7 @@ def test_real_member_turns_share_primary_admission_with_independent_record_exten
                 "opaque_occurrence_and_observation_octets": 2 * opaque_octets,
                 "phase_work": {phase: dict(values) for phase, values in work.metrics.items()},
                 "shared_validation_calls": shared,
+                "terminal_summary_requests": terminal_summaries,
                 "primary_scratch_received": all(not path.exists() for path in preparation_paths),
             },
         )

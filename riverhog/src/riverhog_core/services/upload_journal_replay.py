@@ -93,36 +93,50 @@ def is_upload_journal_replay_prepared(
     *,
     catalog: ContractCatalog,
 ) -> bool:
-    """Restore each completed checkpoint once before a prepared Native turn.
+    """Restore completed controls together, then recheck the exact live binding.
 
-    A current source without its exact binding is not positive readiness. Unbound,
-    unfinished and deferred preparation remains with the bounded producers.
-    Last-record checks remain necessary even when the checkpoint headers agree.
-    Native still owns its independent source, worker and frozen-manifest fences.
+    Unbound, unfinished and deferred preparation remains with its bounded
+    producers. The detached readiness result grants no Native authority: its
+    owner still checks the current source, worker and frozen manifest.
     """
-    current, raw = _probe(factory, source)
-    if not current or raw is None:
-        return False
-    binding = _binding(source, catalog)
-    if JournalReplayBinding.from_json(raw) != binding:
-        raise RuntimeError("retained replay inputs differ from the selected attempt")
-
     from . import upload_journal_epochs as epochs
     from . import upload_journal_topology as topology
+    from . import upload_journal_union as union
 
-    scan = epochs._begin_scan(factory, source)
-    if scan is None or scan.state != "complete":
-        return False
-    captured = topology._begin(factory, source)
-    if captured is None or captured.state != "complete":
-        return False
-    work = rank._begin(factory, source)
-    if (
-        work is None
-        or work.state != "complete"
-        or not scan.version == captured.version == work.parent.version
-    ):
-        return False
+    query = (
+        select(Scan)
+        .join(
+            Journal,
+            (Scan.collection_id == Journal.collection_id) & (Scan.journal_id == Journal.journal_id),
+        )
+        .where(
+            *source_owner._upload_journal_validation_fence(source),
+            Scan.attempt_id == source.attempt_id,
+            Scan.directory_id == source.directory_id,
+        )
+    )
+    with read_snapshot(factory) as session:
+        row = session.scalar(query)
+        if row is None or row.replay_binding_json is None:
+            return False
+        binding = _binding(source, catalog)
+        if JournalReplayBinding.from_json(row.replay_binding_json) != binding:
+            raise RuntimeError("retained replay inputs differ from the selected attempt")
+        scan = epochs._restore_scan(session, source, row)
+        if scan.state != "complete":
+            return False
+        captured = topology._restore(session, source, row)
+        if captured is None or captured.state != "complete":
+            return False
+        parent = union._restore(session, source, row)
+        if parent is None or parent.state != "complete":
+            return False
+        work = rank._restore(session, parent, row)
+        if work is None or work.state != "complete":
+            return False
+    # The consistent restoration snapshot closes before this fresh fence. A
+    # missing binding can legitimately select deferred Native validation, so
+    # Native source-currentness alone cannot replace positive prepared readiness.
     current, raw = _probe(factory, source)
     if raw is not None and JournalReplayBinding.from_json(raw) != binding:
         raise RuntimeError("retained replay inputs differ from the selected attempt")

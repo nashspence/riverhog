@@ -22,6 +22,7 @@ from riverhog_provenance.epoch_boundaries import (
 )
 from riverhog_provenance.framing import JournalFramePosition
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 from state_schema import read_snapshot
 
 from riverhog_core.catalog_db import SessionFactory
@@ -115,42 +116,43 @@ def _begin_scan(
                 '"seeded":"0","settled":"0","vertices":"0","visited":"0"}'
             )
             row.replay_binding_json = None
-        if (
-            row.directory_id != source.directory_id
-            or row.algorithm != JOURNAL_EPOCH_BOUNDARY_ALGORITHM
-        ):
-            raise RuntimeError("journal epoch checkpoint binding differs from its attempt")
-        work = _EpochWork(
-            source, row.version, row.next_frame, row.byte_offset, row.epoch, row.state
+        return _restore_scan(session, source, row)
+
+
+def _restore_scan(
+    session: Session, source: source_owner._UploadJournalValidationWork, row: Scan
+) -> _EpochWork:
+    if row.directory_id != source.directory_id or row.algorithm != JOURNAL_EPOCH_BOUNDARY_ALGORITHM:
+        raise RuntimeError("journal epoch checkpoint binding differs from its attempt")
+    work = _EpochWork(source, row.version, row.next_frame, row.byte_offset, row.epoch, row.state)
+    if not (
+        0 <= work.next_frame <= source.cursor.frame_count
+        and 0 <= work.byte_offset <= source.cursor.byte_offset
+        and 0 <= work.epoch <= work.next_frame
+    ):
+        raise RuntimeError("journal epoch checkpoint extent differs from its source")
+    if work.next_frame:
+        last = session.get(
+            Frame,
+            (source.collection_id, source.journal_id, source.directory_id, work.next_frame - 1),
         )
-        if not (
-            0 <= work.next_frame <= source.cursor.frame_count
-            and 0 <= work.byte_offset <= source.cursor.byte_offset
-            and 0 <= work.epoch <= work.next_frame
+        if last is None or (
+            last.epoch_attempt_id != source.attempt_id
+            or last.epoch_ordinal != work.epoch
+            or last.epoch_entry_kind is None
+            or last.epoch_json_sha256 is None
+            or last.byte_offset + last.json_bytes + 2 != work.byte_offset
         ):
-            raise RuntimeError("journal epoch checkpoint extent differs from its source")
-        if work.next_frame:
-            last = session.get(
-                Frame,
-                (source.collection_id, source.journal_id, source.directory_id, work.next_frame - 1),
-            )
-            if last is None or (
-                last.epoch_attempt_id != source.attempt_id
-                or last.epoch_ordinal != work.epoch
-                or last.epoch_entry_kind is None
-                or last.epoch_json_sha256 is None
-                or last.byte_offset + last.json_bytes + 2 != work.byte_offset
-            ):
-                raise RuntimeError("journal epoch checkpoint lost its last published frame")
-        elif work.byte_offset or work.epoch:
-            raise RuntimeError("empty journal epoch checkpoint has nonempty progress")
-        if work.state == "complete" and (
-            work.next_frame != source.cursor.frame_count
-            or work.byte_offset != source.source_bytes
-            or source.phase != "complete"
-        ):
-            raise RuntimeError("completed journal epoch checkpoint differs from its source")
-        return work
+            raise RuntimeError("journal epoch checkpoint lost its last published frame")
+    elif work.byte_offset or work.epoch:
+        raise RuntimeError("empty journal epoch checkpoint has nonempty progress")
+    if work.state == "complete" and (
+        work.next_frame != source.cursor.frame_count
+        or work.byte_offset != source.source_bytes
+        or source.phase != "complete"
+    ):
+        raise RuntimeError("completed journal epoch checkpoint differs from its source")
+    return work
 
 
 @declare_growth(

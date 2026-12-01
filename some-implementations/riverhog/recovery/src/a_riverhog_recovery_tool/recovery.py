@@ -19,10 +19,13 @@ from riverhog_archive_contracts import (
     RECOVERY_DESCRIPTOR_PATH,
     RETAINED_HISTORY_EXTENT,
     CollectionArchiveManifest,
+    HistoryJournalAnchor,
     MemberHistoryBinding,
     MemberHistoryStore,
     RecoveryDescriptor,
+    member_history_object_path,
     provenance_structure_identity,
+    read_bounded_history_object,
 )
 from riverhog_canonical_json import canonical_json_bytes
 from riverhog_materialization import (
@@ -309,6 +312,7 @@ def _selected_advice(
     sha256: str,
     journals: sqlite3.Connection,
     staging: Path,
+    closure: MemberHistoryClosure,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     journal = journals.execute(
         "SELECT bytes, path FROM journals WHERE journal_id = ?",
@@ -318,11 +322,11 @@ def _selected_advice(
         raise RecoveryError("primary binding selects a missing journal prefix")
     source = Path(str(journal[1]))
     prefix_bytes = int(binding.journal.prefix_bytes)
-    with validate_journal_chunks(
-        _prefix_chunks(source, prefix_bytes),
-        expected_anchor=binding.journal.model_dump(mode="json"),
-        require_exact_tail=True,
-        require_profiles=False,
+    # Reuse the closure's bounded exact validation while re-reading current
+    # prefix bytes through its provider. The sidecar is independently copied
+    # and checked below, including on a validated-summary cache hit.
+    with closure.summary_at(
+        HistoryJournalAnchor.from_mapping(binding.journal.model_dump(mode="json"))
     ) as summary:
         state, occurrence = selected_delivery_occurrence(
             summary,
@@ -414,7 +418,17 @@ def _stage_mapping(
                 ):
                     raise RecoveryError("member history differs from exact archive member fixity")
                 closure.resolve(history_binding, extent=RETAINED_HISTORY_EXTENT)
-                history = closure.store.descriptor(history_binding)
+                # resolve() validated both complete sets. Read the exact
+                # descriptor again for current primary advice without repeating
+                # those sets; exported structures are independently read below.
+                history = history_binding.verify_descriptor(
+                    read_bounded_history_object(
+                        reader.read_structure(
+                            member_history_object_path(history_binding.history_sha256)
+                        ),
+                        history_binding.history_bytes,
+                    )
+                )
                 binding = CollectionArtifactProvenanceBindingDocument.model_validate(
                     {
                         "artifact_id": artifact_id,
@@ -429,6 +443,7 @@ def _stage_mapping(
                     sha256=sha256,
                     journals=journals,
                     staging=staging,
+                    closure=closure,
                 )
                 selected.execute(
                     "INSERT INTO selected VALUES (?, ?, ?, ?, ?, ?)",
