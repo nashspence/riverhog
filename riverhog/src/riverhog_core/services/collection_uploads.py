@@ -2142,7 +2142,8 @@ class SqlAlchemyCollectionUploadService:
                 if record.accepted_bytes != record.bytes or digest.hexdigest() != record.sha256:
                     raise Conflict("provenance journal content does not match its exact authority")
                 _begin_upload_journal_capture(session, record)
-        self._advance_provenance_journal_validation(normalized_id, journal_id)
+        # The response reads current state; only scheduling needs a progress comparison.
+        self._advance_provenance_journal_validation_unit(normalized_id, journal_id)
         return self.get_provenance_journal(normalized_id, journal_id)
 
     def _advance_provenance_journal_validation(self, collection_id: int, journal_id: str) -> bool:
