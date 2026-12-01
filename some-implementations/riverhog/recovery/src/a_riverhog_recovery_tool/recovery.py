@@ -19,6 +19,7 @@ from riverhog_archive_contracts import (
     RECOVERY_DESCRIPTOR_PATH,
     RETAINED_HISTORY_EXTENT,
     CollectionArchiveManifest,
+    HistoryJournalAnchor,
     MemberHistoryBinding,
     MemberHistoryStore,
     RecoveryDescriptor,
@@ -309,6 +310,7 @@ def _selected_advice(
     sha256: str,
     journals: sqlite3.Connection,
     staging: Path,
+    closure: MemberHistoryClosure,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     journal = journals.execute(
         "SELECT bytes, path FROM journals WHERE journal_id = ?",
@@ -318,11 +320,11 @@ def _selected_advice(
         raise RecoveryError("primary binding selects a missing journal prefix")
     source = Path(str(journal[1]))
     prefix_bytes = int(binding.journal.prefix_bytes)
-    with validate_journal_chunks(
-        _prefix_chunks(source, prefix_bytes),
-        expected_anchor=binding.journal.model_dump(mode="json"),
-        require_exact_tail=True,
-        require_profiles=False,
+    # Reuse the closure's bounded exact validation while re-reading current
+    # prefix bytes through its provider. The sidecar is independently copied
+    # and checked below, including on a validated-summary cache hit.
+    with closure.summary_at(
+        HistoryJournalAnchor.from_mapping(binding.journal.model_dump(mode="json"))
     ) as summary:
         state, occurrence = selected_delivery_occurrence(
             summary,
@@ -429,6 +431,7 @@ def _stage_mapping(
                     sha256=sha256,
                     journals=journals,
                     staging=staging,
+                    closure=closure,
                 )
                 selected.execute(
                     "INSERT INTO selected VALUES (?, ?, ?, ?, ?, ?)",
