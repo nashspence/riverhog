@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 
+import pytest
 from riverhog_archive_contracts import provenance_structure_identity
 from riverhog_canonical_json import canonical_json_bytes
 from riverhog_client.canonical_production import ProducerAttribution, build_member_journal
@@ -42,7 +43,14 @@ from riverhog_core.services.collection_uploads import _advance_catalog_canonical
 from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 from riverhog_protocol import ArtifactMemberIdentityDocument, collection_tag_set_identity
 from riverhog_protocol.collection_production_provenance import collection_production_contract
-from riverhog_provenance import BoundedSourceObserver, BytesSource, create_journal, validate_journal
+from riverhog_provenance import (
+    BoundedSourceObserver,
+    BytesSource,
+    ProvenanceValidationError,
+    create_journal,
+    validate_journal,
+)
+from riverhog_provenance import history as history_owner
 from riverhog_provenance_contracts import ContractCatalog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -197,8 +205,9 @@ def test_complete_generation_requires_every_snapshot_row_and_has_content_identit
     engine.dispose()
 
 
+@pytest.mark.parametrize("corrupt_raw", [False, True])
 def test_initial_catalog_publication_waits_for_exact_canonical_index(
-    *, journal_constructions
+    monkeypatch, corrupt_raw, *, journal_constructions
 ) -> None:
     engine = create_catalog_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
@@ -325,7 +334,13 @@ def test_initial_catalog_publication_waits_for_exact_canonical_index(
             )
         )
         session.commit()
-        for _ in range(3):
+
+        def forbid_history_replay(*_args, **_options):
+            pytest.fail("exact admitted index history repeated Native validation")
+
+        monkeypatch.setattr(history_owner, "validate_journal_chunks", forbid_history_replay)
+
+        def advance():
             _advance_catalog_canonical_index(
                 session,
                 upload,
@@ -339,15 +354,31 @@ def test_initial_catalog_publication_waits_for_exact_canonical_index(
                 ),
             )
             session.commit()
-        assert upload.catalog_phase == "terminal"
-        assert collection.is_published is False
-        state = session.get(CollectionProvenanceIndexStateRecord, collection.id)
-        assert state is not None and state.phase == "ready"
-        assert state.active_build_id is not None
-        assert (
-            session.scalar(
-                select(func.count()).select_from(CollectionProvenanceIndexMembershipRecord)
+
+        for step in range(3):
+            if corrupt_raw and step == 1:
+                chunk = session.get(
+                    CollectionUploadProvenanceJournalChunkRecord, (1, produced.journal_id, 0)
+                )
+                original = bytes(chunk.content)
+                chunk.content = b"!" + original[1:]
+                session.flush()
+                with pytest.raises(ProvenanceValidationError, match="prefix identity changed"):
+                    advance()
+                assert upload.catalog_phase == "index"
+                assert collection.is_published is False
+                break
+            advance()
+        if not corrupt_raw:
+            assert upload.catalog_phase == "terminal"
+            assert collection.is_published is False
+            state = session.get(CollectionProvenanceIndexStateRecord, collection.id)
+            assert state is not None and state.phase == "ready"
+            assert state.active_build_id is not None
+            assert (
+                session.scalar(
+                    select(func.count()).select_from(CollectionProvenanceIndexMembershipRecord)
+                )
+                > 0
             )
-            > 0
-        )
     engine.dispose()

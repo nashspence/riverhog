@@ -272,6 +272,9 @@ def _observe_terminal(case, monkeypatch):
         summaries=[],
         resolutions=[],
         native_openings=0,
+        opening_journals=[],
+        native_result_openings=0,
+        workspace_leases=0,
         raw_admissions=[],
         raw_current_checks=[],
         catalog_statements=0,
@@ -287,6 +290,9 @@ def _observe_terminal(case, monkeypatch):
     original_frame = journal_store._Frames.__getitem__
     original_closure = service_owner._staged_history_closure
     original_open = result_owner.open_upload_journal_result
+    original_native = result_owner.open_retained_journal_result
+    original_lease = result_owner.lease_journal_validation_workspace
+    active_opening = []
     original_prepare = result_owner.prepare_upload_journal_result
     original_current = result_owner.SealedJournalResultAdmission.verify_current
 
@@ -432,12 +438,26 @@ def _observe_terminal(case, monkeypatch):
         return result
 
     def opened(*args, **options):
+        assert not active_import, "terminal imported-primary facts opened another Native result"
         observed.native_openings += 1
-        return original_open(*args, **options)
+        observed.opening_journals.append(args[3])
+        active_opening.append(args[3])
+        try:
+            result = original_open(*args, **options)
+            observed.summaries.append(result)
+            return result
+        finally:
+            active_opening.pop()
 
-    def forbidden_open(*_args, **_options):
-        observed.native_openings += 1
-        pytest.fail("terminal imported-primary facts opened another Native result or lease")
+    def native(*args, **options):
+        assert active_opening and not active_import
+        observed.native_result_openings += 1
+        return original_native(*args, **options)
+
+    def lease(*args, **options):
+        assert active_opening and not active_import
+        observed.workspace_leases += 1
+        return original_lease(*args, **options)
 
     engine = case.factory.kw["bind"]
     wall, cpu = perf_counter(), thread_time()
@@ -455,8 +475,8 @@ def _observe_terminal(case, monkeypatch):
         patch.setattr(result_owner, "prepare_upload_journal_result", prepare)
         patch.setattr(import_owner, "prepare_upload_journal_result", prepare)
         patch.setattr(result_owner.SealedJournalResultAdmission, "verify_current", verify_current)
-        patch.setattr(result_owner, "open_retained_journal_result", forbidden_open)
-        patch.setattr(result_owner, "lease_journal_validation_workspace", forbidden_open)
+        patch.setattr(result_owner, "open_retained_journal_result", native)
+        patch.setattr(result_owner, "lease_journal_validation_workspace", lease)
         for module, label in ((service_owner, "terminal"), (history_owner, "history")):
             patch.setattr(
                 module, "validate_journal_chunks", validation(module.validate_journal_chunks, label)
@@ -507,7 +527,7 @@ def test_complete_terminal_import_work_depends_on_distinct_source_not_fanout(
             assert _state(case) == (case.members, True, None)
             expected = {shared_id, *(primary.journal_id for primary in case.primaries)}
             assert set(observed.reads) == expected
-            assert {row["journal_id"] for row in observed.validations} == expected
+            assert {row["journal_id"] for row in observed.validations} == {shared_id}
             assert {row["journal_id"] for row in observed.corpus_sources} == expected
             assert observed.resolutions == [
                 (binding, RETAINED_HISTORY_EXTENT) for binding in case.histories
@@ -543,16 +563,32 @@ def test_complete_terminal_import_work_depends_on_distinct_source_not_fanout(
                 for row in rows
             )
             assert len(observed.imports) == fanout
-            assert len(observed.raw_admissions) == len(observed.raw_current_checks) == 5
+            full_selections = 2 * len(expected)
+            assert len(observed.raw_admissions) == len(expected) + full_selections
+            assert len(observed.raw_current_checks) == len(expected) == 5
             assert {row["journal_id"] for row in observed.raw_admissions} == expected
             assert {row["journal_id"] for row in observed.raw_current_checks} == expected
             assert all(row["sql_statements"] == 2 for row in observed.raw_admissions)
             assert all(row["sql_statements"] == 1 for row in observed.raw_current_checks)
             assert all(row["sql_statements"] == 3 for row in observed.imports)
             assert observed.catalog_statements == (
-                3 * len(expected) + 3 * fanout + observed.catalog_other_statements
+                3 * len(expected)
+                + 2 * full_selections
+                + 3 * fanout
+                + observed.catalog_other_statements
             )
-            assert observed.native_openings == 0
+            assert (
+                observed.native_openings
+                == observed.native_result_openings
+                == observed.workspace_leases
+                == full_selections
+            )
+            assert set(observed.opening_journals) == expected
+            assert observed.opening_journals.count(shared_id) == 2
+            assert all(
+                observed.opening_journals.count(primary.journal_id) == 2
+                for primary in case.primaries
+            )
             assert len(observed.closures) == len(observed.corpora) == 1
             assert all(summary.storage_received for summary in observed.summaries)
             assert sum(row["native_advances"] for row in observed.validations) == observed.advances
@@ -568,13 +604,9 @@ def test_complete_terminal_import_work_depends_on_distinct_source_not_fanout(
                 for owner in observed.corpora
             )
             shared = [row for row in observed.validations if row["journal_id"] == shared_id]
-            assert len(shared) == 2 and all(row["owner"] == "history" for row in shared)
-            assert shared[0]["anchor"] == material.full_anchor.to_mapping()
-            assert {HistoryJournalAnchor.from_mapping(row["anchor"]) for row in shared} == {
-                material.primary.journal,
-                material.full_anchor,
-            }
-            assert len(observed.validations) == len(expected) + 1
+            assert len(shared) == 1 and shared[0]["owner"] == "history"
+            assert shared[0]["anchor"] == material.primary.journal.to_mapping()
+            assert len(observed.validations) == 1
             samples.append(observed)
     first, repeated = samples
     assert first.advances == repeated.advances
@@ -597,6 +629,14 @@ def test_complete_terminal_import_work_depends_on_distinct_source_not_fanout(
             "shared_reads_large": len(repeated.reads[shared_id]),
             "shared_payload_octets_small": sum(row["octets"] for row in first.reads[shared_id]),
             "shared_payload_octets_large": sum(row["octets"] for row in repeated.reads[shared_id]),
+            "terminal_native_openings_small": first.native_openings,
+            "terminal_native_openings_large": repeated.native_openings,
+            "terminal_native_result_openings_small": first.native_result_openings,
+            "terminal_native_result_openings_large": repeated.native_result_openings,
+            "terminal_workspace_leases_small": first.workspace_leases,
+            "terminal_workspace_leases_large": repeated.workspace_leases,
+            "import_native_openings_small": 0,
+            "import_native_openings_large": 0,
             "native_advances_small": first.advances,
             "native_advances_large": repeated.advances,
             "native_validation_calls_small": len(first.validations),
@@ -679,9 +719,7 @@ def test_finalizer_checks_current_tail_after_the_selected_imported_primary(tmp_p
                 tuple(getattr(journal, column.key) for column in Journal.__table__.columns)
                 == before
             )
-        with pytest.raises(
-            ProvenanceValidationError, match="externally supplied prefix anchor mismatch"
-        ):
+        with pytest.raises(ProvenanceValidationError, match="journal prefix identity changed"):
             _owner(case).advance()
         assert _state(case) == (1, False, None)
         with session_scope(case.factory) as session:

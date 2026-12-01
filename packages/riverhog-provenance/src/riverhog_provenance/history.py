@@ -22,8 +22,6 @@ from riverhog_archive_contracts import (
     MemberHistoryRoot,
     MemberHistoryStore,
     RecordPage,
-    RecordSetCommitment,
-    RecordSetRef,
     history_record_page_object_path,
     member_history_object_path,
     provenance_structure_identity,
@@ -377,6 +375,12 @@ class MemberHistoryClosure:
     State comparison and complete history traversal remain here. Without that
     resolver every import retains the authenticated provider read fence.
 
+    A validated-summary resolver may transfer an independently owned frozen
+    summary for an exact anchor. Its caller owns current source/catalog admission
+    and retains the actual result through failed receiving. Every selection still
+    rereads and hashes the current authenticated bytes. These supplied handles
+    are not cached here; a declined anchor uses normal prefix validation.
+
     A documentary-reference resolver may supply an exact original prefix anchor.
     Its caller owns current complete source admission and source immutability
     for the resolver's lifetime, including every journal, original entry,
@@ -398,6 +402,7 @@ class MemberHistoryClosure:
         on_journal_storage_open: Callable[[JournalStore], None] | None = None,
         imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
         reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
+        validated_summary: Callable[[HistoryJournalAnchor], JournalSummary | None] | None = None,
     ) -> None:
         self.store = store
         self.read_journal = read_journal
@@ -405,6 +410,7 @@ class MemberHistoryClosure:
         self.catalog = catalog
         self._imported_primary_state = imported_primary_state
         self._reference_anchor_resolver = reference_anchor
+        self._validated_summary_resolver = validated_summary
         self._summaries: OrderedDict[bytes, JournalSummary] = OrderedDict()
         self._summary_bytes = 0
         self._connection_factory = connection_factory
@@ -590,6 +596,31 @@ class MemberHistoryClosure:
         chunks = _prefix(
             self.read_journal(anchor.journal_id, anchor.prefix_bytes), anchor.prefix_bytes
         )
+        if self._validated_summary_resolver is not None:
+            supplied = self._validated_summary_resolver(anchor)
+            if supplied is not None:
+                self._pending_summary = supplied
+                try:
+                    if supplied.anchor != anchor.to_mapping():
+                        raise ProvenanceValidationError("validated summary has another anchor")
+                    digest = hashlib.sha256()
+                    for chunk in chunks:
+                        digest.update(chunk)
+                    if digest.hexdigest() != anchor.prefix_sha256:
+                        raise ProvenanceValidationError("canonical journal prefix identity changed")
+                    self._require_open()
+                    if self._on_journal_storage_open is not None and supplied._store is not None:
+                        self._on_journal_storage_open(supplied._store)
+                except BaseException:
+                    try:
+                        supplied.close()
+                    except BaseException:
+                        self._closing = True
+                        raise
+                    self._pending_summary = None
+                    raise
+                self._pending_summary = None
+                return supplied
         cached = self._summaries.get(key)
         if cached is not None:
             # Re-read the authenticated provider even on a cache hit. Exact byte
@@ -738,30 +769,24 @@ class MemberHistoryClosure:
             }
         )
 
-    def _history_pages(self, authority: RecordSetRef) -> Iterator[RecordPage]:
-        commitment = RecordSetCommitment(authority.schema_id)
-        for page in self.store.pages(authority):
-            self._require_open()
-            self._object(history_record_page_object_path(authority.records_sha256, page.ordinal))
-            for row in page.records:
-                commitment.update(row["key"], row["value"])
-            yield page
-        if commitment.ref() != authority:
-            raise ProvenanceValidationError("member history selection changed during reading")
-
     def _visit_history(self, binding: MemberHistoryBinding, extent: str) -> None:
         self._require_open()
-        history = self.store.descriptor(binding)
-        self._object(member_history_object_path(binding.history_sha256))
-        # The descriptor already verifies both complete sets. Reuse that exact
-        # selection and register objects while consuming each bounded page;
-        # verify the consumed commitment again before completing this visit.
-        for page in self._history_pages(history.roots):
+
+        def roots(page: RecordPage) -> None:
+            self._require_open()
+            self._object(
+                history_record_page_object_path(page.authority.records_sha256, page.ordinal)
+            )
             for row in page.records:
                 selected = MemberHistoryRoot.from_mapping(row["value"])
                 if extent == RETAINED_HISTORY_EXTENT or selected.inclusion == "bound":
                     self._snapshot(selected.journal)
-        for page in self._history_pages(history.imports):
+
+        def imports(page: RecordPage) -> None:
+            self._require_open()
+            self._object(
+                history_record_page_object_path(page.authority.records_sha256, page.ordinal)
+            )
             for row in page.records:
                 imported = MemberHistoryImport.from_mapping(row["value"])
                 source_binding = self._accept_import(imported)
@@ -778,6 +803,20 @@ class MemberHistoryClosure:
                 ).fetchone()
                 if cycle:
                     raise ProvenanceValidationError("cyclic member-history imports")
+
+        # No journal execution or accepted membership escapes this tentative
+        # visit. Late set/fence/cleanup failures restore the preceding worklist.
+        self._execute("SAVEPOINT history_visit").close()
+        try:
+            self.store.descriptor(binding, on_root_page=roots, on_import_page=imports)
+            self._object(member_history_object_path(binding.history_sha256))
+        except BaseException:
+            if not self._closing:
+                self._execute("ROLLBACK TO history_visit").close()
+            raise
+        finally:
+            if not self._closing:
+                self._execute("RELEASE history_visit").close()
 
     def _accept_import(self, imported: MemberHistoryImport) -> MemberHistoryBinding:
         self._require_open()

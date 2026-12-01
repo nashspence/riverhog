@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -35,14 +36,13 @@ from riverhog_protocol.provenance_transport import (
 from riverhog_provenance import (
     JournalStore,
     ObservationResult,
-    append_assertion_batches,
     assertion,
     create_journal,
     evidence,
     new_id,
     reference,
     software_agent_id,
-    validate_journal,
+    write_assertion_batches,
 )
 from riverhog_provenance_contracts import ExternalReference, require_canonical_uuid_urn
 
@@ -359,20 +359,19 @@ def build_member_journal(
         if fragment_rows:
             yield {"extensions": fragment_rows}
 
-    raw = append_assertion_batches(
-        raw,
-        fragment_batches(),
-        recorded_by_agent_id=producer_agent_id,
-        catalog=catalog,
-        connection_factory=connection_factory,
-        on_storage_open=on_storage_open,
-    )
-    with validate_journal(
-        raw,
-        catalog=catalog,
-        connection_factory=connection_factory,
-        on_storage_open=on_storage_open,
-    ) as summary:
+    with (
+        io.BytesIO() as destination,
+        write_assertion_batches(
+            destination,
+            raw,
+            fragment_batches(),
+            recorded_by_agent_id=producer_agent_id,
+            catalog=catalog,
+            connection_factory=connection_factory,
+            on_storage_open=on_storage_open,
+        ) as summary,
+    ):
+        raw = destination.getvalue()
         binding = CollectionArtifactProvenanceBindingDocument.model_validate(
             {
                 "artifact_id": member.artifact_id,

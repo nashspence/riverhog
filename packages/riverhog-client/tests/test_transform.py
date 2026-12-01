@@ -1308,7 +1308,7 @@ def test_producer_stream_has_no_shared_filesystem_and_is_snapshot_verified(
     ).publish_inputs((stream,), source_event_id="event-1")
 
     assert provenance.active == 0 and provenance.peak == 1
-    assert len(provenance.connections) == 4 and len(handles) == 8
+    assert len(provenance.connections) == 3 and len(handles) == 6
     assert all(db.close_calls == 1 for db in provenance.connections)
     assert receipt.collection_id == 7
     assert api.work_calls >= 2

@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import partial
 from itertools import islice
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from http_api_contracts import BrowseScalar, closed_literal_values
@@ -2142,7 +2143,8 @@ class SqlAlchemyCollectionUploadService:
                 if record.accepted_bytes != record.bytes or digest.hexdigest() != record.sha256:
                     raise Conflict("provenance journal content does not match its exact authority")
                 _begin_upload_journal_capture(session, record)
-        self._advance_provenance_journal_validation(normalized_id, journal_id)
+        # The response reads current state; only scheduling needs a progress comparison.
+        self._advance_provenance_journal_validation_unit(normalized_id, journal_id)
         return self.get_provenance_journal(normalized_id, journal_id)
 
     def _advance_provenance_journal_validation(self, collection_id: int, journal_id: str) -> bool:
@@ -5224,7 +5226,12 @@ class SqlAlchemyCollectionUploadService:
             return True
         # Member cursors retain provisional accepted-prefix facts. Resolve the
         # complete current raw histories before recording closure success.
-        _validate_staged_canonical_journal_set(session, upload)
+        _validate_staged_canonical_journal_set(
+            session,
+            upload,
+            result_root=self._journal_validation_owner.root,
+            result_resources=result_resources,
+        )
         upload.provenance_closure_validated = True
         return True
 
@@ -6174,6 +6181,13 @@ def _advance_catalog_canonical_index(
         ) as corpus,
         corpus[binding.journal.journal_id].borrow() as full_primary,
     ):
+
+        def terminal_summary(anchor: HistoryJournalAnchor) -> JournalSummary | None:
+            # The existing corpus retains current admission and reader custody.
+            # A longer terminal graph cannot substitute for an earlier prefix.
+            summary = corpus[anchor.journal_id]
+            return summary.borrow() if summary.anchor == anchor.to_mapping() else None
+
         expected_primary = binding.journal.model_dump(mode="json")
         with (
             full_primary.borrow()
@@ -6205,7 +6219,9 @@ def _advance_catalog_canonical_index(
                     "canonical discovery member has no exact final history selection"
                 )
             with (
-                _staged_history_closure(session, upload.collection_id) as closure,
+                _staged_history_closure(
+                    session, upload.collection_id, validated_summary=terminal_summary
+                ) as closure,
                 member_relevance(
                     member=member,
                     binding=binding,
@@ -6631,6 +6647,7 @@ def _staged_history_closure(
     catalog: ContractCatalog | None = None,
     imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
     reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
+    validated_summary: Callable[[HistoryJournalAnchor], JournalSummary | None] | None = None,
 ) -> MemberHistoryClosure:
     def read_structure(path: str) -> Iterator[bytes]:
         row = session.get(
@@ -6654,11 +6671,16 @@ def _staged_history_closure(
         catalog=admission_provenance_catalog() if catalog is None else catalog,
         imported_primary_state=imported_primary_state,
         reference_anchor=reference_anchor,
+        validated_summary=validated_summary,
     )
 
 
 def _validate_staged_canonical_journal_set(
-    session: Session, upload: CollectionUploadRecord
+    session: Session,
+    upload: CollectionUploadRecord,
+    *,
+    result_root: Path,
+    result_resources: UploadJournalResultResources,
 ) -> None:
     """Resolve complete current history in one existing terminal transaction.
 
@@ -6666,80 +6688,108 @@ def _validate_staged_canonical_journal_set(
     This disposable corpus belongs only to this synchronous terminal attempt;
     interruption restarts its current-byte checks, never a cached success.
     """
-    from .upload_journal_result import prepare_upload_journal_result
+    from .upload_journal_result import open_upload_journal_result, prepare_upload_journal_result
     from .upload_terminal_primary import selected_upload_terminal_primary_state
     from .upload_terminal_reference import selected_upload_terminal_reference_anchor
 
     collection_id = upload.collection_id
     catalog = admission_provenance_catalog()
-    with (
-        CanonicalCorpusValidator() as corpus,
-        _staged_history_closure(
-            session,
-            collection_id,
-            catalog=catalog,
-            imported_primary_state=partial(
-                selected_upload_terminal_primary_state,
-                session,
-                collection_id,
-                catalog=catalog,
-                corpus=corpus,
-            ),
-            reference_anchor=partial(
-                selected_upload_terminal_reference_anchor,
-                session,
-                collection_id,
-                catalog=catalog,
-                corpus=corpus,
-            ),
-        ) as closure,
-    ):
-        count = 0
-        for record in session.scalars(
-            select(CollectionUploadProvenanceJournalRecord)
-            .where(CollectionUploadProvenanceJournalRecord.collection_id == collection_id)
-            .order_by(CollectionUploadProvenanceJournalRecord.journal_id)
-            .execution_options(yield_per=_FINALIZATION_FILE_BATCH, populate_existing=True)
-        ):
-            if record.state != "sealed":
-                raise Conflict("canonical provenance corpus contains an unsealed journal")
-            admission = prepare_upload_journal_result(
-                session, collection_id, record.journal_id, catalog=catalog
-            )
-            # Admission binds this anchor to the complete current sealed source.
-            # Reuse the closure's bounded snapshot owner for later exact-prefix
-            # selection; every read and the final source/job fence still run.
-            with closure.summary_at(HistoryJournalAnchor.from_mapping(admission.anchor)) as summary:
-                corpus.add(summary)
-            if not admission.verify_current(session):
-                raise Conflict("canonical provenance source or validation job changed")
-            count += 1
-        if count == 0:
-            raise Conflict("canonical provenance corpus is absent")
-        for final in session.scalars(
-            select(CollectionUploadMemberHistoryRecord)
-            .where(CollectionUploadMemberHistoryRecord.collection_id == collection_id)
-            .order_by(CollectionUploadMemberHistoryRecord.artifact_id)
-            .execution_options(yield_per=_FINALIZATION_FILE_BATCH)
-        ):
-            # Publication retains every selected local documentary root. Each
-            # inherited selection keeps its own exact accepted transfer extent.
-            closure.resolve(
-                provenance_volume_source.member_history_binding_row(final),
-                extent=RETAINED_HISTORY_EXTENT,
-            )
-        for journal_id in session.scalars(
-            select(CollectionUploadProvenanceJournalRecord.journal_id)
-            .where(CollectionUploadProvenanceJournalRecord.collection_id == collection_id)
-            .order_by(CollectionUploadProvenanceJournalRecord.journal_id)
-            .execution_options(yield_per=_FINALIZATION_FILE_BATCH)
-        ):
-            if not closure.contains_journal(journal_id):
-                raise Conflict("canonical provenance corpus contains unrelated journals")
-        corpus.validate()
-        _validate_staged_execution_completion(
-            session, upload, closure, catalog=catalog, corpus=corpus
+
+    def terminal_summary(anchor: HistoryJournalAnchor) -> JournalSummary | None:
+        journal = session.get(
+            CollectionUploadProvenanceJournalRecord, (collection_id, anchor.journal_id)
         )
+        if journal is None or journal.state != "sealed":
+            raise Conflict("canonical provenance source is absent or unsealed")
+        if _sealed_journal_history_anchor(journal) != anchor:
+            return None
+        # The existing owner retains the actual opening and returned handle.
+        # Earlier prefixes keep their own effective graph validation.
+        return open_upload_journal_result(
+            session,
+            result_root,
+            collection_id,
+            anchor.journal_id,
+            catalog=catalog,
+            receiver=result_resources.retain(),
+        )
+
+    try:
+        with (
+            CanonicalCorpusValidator() as corpus,
+            _staged_history_closure(
+                session,
+                collection_id,
+                catalog=catalog,
+                imported_primary_state=partial(
+                    selected_upload_terminal_primary_state,
+                    session,
+                    collection_id,
+                    catalog=catalog,
+                    corpus=corpus,
+                ),
+                reference_anchor=partial(
+                    selected_upload_terminal_reference_anchor,
+                    session,
+                    collection_id,
+                    catalog=catalog,
+                    corpus=corpus,
+                ),
+                validated_summary=terminal_summary,
+            ) as closure,
+        ):
+            count = 0
+            for record in session.scalars(
+                select(CollectionUploadProvenanceJournalRecord)
+                .where(CollectionUploadProvenanceJournalRecord.collection_id == collection_id)
+                .order_by(CollectionUploadProvenanceJournalRecord.journal_id)
+                .execution_options(yield_per=_FINALIZATION_FILE_BATCH, populate_existing=True)
+            ):
+                if record.state != "sealed":
+                    raise Conflict("canonical provenance corpus contains an unsealed journal")
+                admission = prepare_upload_journal_result(
+                    session, collection_id, record.journal_id, catalog=catalog
+                )
+                # Admission binds this anchor to the complete current sealed source.
+                # Reuse the closure's bounded snapshot owner for later exact-prefix
+                # selection; every read and the final source/job fence still run.
+                with closure.summary_at(
+                    HistoryJournalAnchor.from_mapping(admission.anchor)
+                ) as summary:
+                    corpus.add(summary)
+                if not admission.verify_current(session):
+                    raise Conflict("canonical provenance source or validation job changed")
+                count += 1
+            if count == 0:
+                raise Conflict("canonical provenance corpus is absent")
+            for final in session.scalars(
+                select(CollectionUploadMemberHistoryRecord)
+                .where(CollectionUploadMemberHistoryRecord.collection_id == collection_id)
+                .order_by(CollectionUploadMemberHistoryRecord.artifact_id)
+                .execution_options(yield_per=_FINALIZATION_FILE_BATCH)
+            ):
+                # Publication retains every selected local documentary root. Each
+                # inherited selection keeps its own exact accepted transfer extent.
+                closure.resolve(
+                    provenance_volume_source.member_history_binding_row(final),
+                    extent=RETAINED_HISTORY_EXTENT,
+                )
+            for journal_id in session.scalars(
+                select(CollectionUploadProvenanceJournalRecord.journal_id)
+                .where(CollectionUploadProvenanceJournalRecord.collection_id == collection_id)
+                .order_by(CollectionUploadProvenanceJournalRecord.journal_id)
+                .execution_options(yield_per=_FINALIZATION_FILE_BATCH)
+            ):
+                if not closure.contains_journal(journal_id):
+                    raise Conflict("canonical provenance corpus contains unrelated journals")
+            corpus.validate()
+            _validate_staged_execution_completion(
+                session, upload, closure, catalog=catalog, corpus=corpus
+            )
+    finally:
+        # Returned readers release their original construction on rejection too.
+        # Unconfirmed Native or namespace closure keeps the original charged.
+        result_resources.receive_retired()
 
 
 def _validate_staged_execution_completion(
