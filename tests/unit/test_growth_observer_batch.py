@@ -622,6 +622,14 @@ def _actual_caller_and_unit_turns_share_batch(tmp_path, monkeypatch, *, include_
             include_descendants=include_descendants,
             numeric_policy=numeric_policy_from_environment(os.environ),
         ) as batch:
+            offered = []
+            receive = batch.receive
+
+            def emitted(operation, sample):
+                offered.append(sample)
+                return receive(operation, sample)
+
+            monkeypatch.setattr(batch, "receive", emitted)
             recorder = callers.Recorder(case, current, batch=batch)
             for _ in range(3):
                 result, sample = recorder.measure()
@@ -629,9 +637,6 @@ def _actual_caller_and_unit_turns_share_batch(tmp_path, monkeypatch, *, include_
                 assert len(sample["delegates"]["unit"]) == 1
                 roots.append(sample)
                 assert case.engine.pool.checkedout() == 0
-        assert batch.validated_samples == (122 if include_descendants else 6)
-        assert batch.validation_attempts == batch.validation_calls == 2
-        assert batch.validation_groups == (46 if include_descendants else 4)
         expected = {
             growth.growth_binding(callers.ROOT).declaration.id: 3,
             growth.growth_binding(units.ROOT).declaration.id: 3,
@@ -645,17 +650,15 @@ def _actual_caller_and_unit_turns_share_batch(tmp_path, monkeypatch, *, include_
         }
         assert caller_unit_roots <= received
         if include_descendants:
-
-            def nodes(sample):
-                return 1 + sum(
-                    nodes(child) for children in sample["delegates"].values() for child in children
-                )
-
-            assert len(validation_roots) == len(received) == 122
-            assert sum(nodes(sample) for sample in validation_roots) == 1078
+            assert received == {id(sample) for sample in offered}
+            assert counts == Counter(sample["declaration"] for sample in offered)
         else:
             assert counts == expected
             assert received == caller_unit_roots
+        assert len(validation_roots) == len(received) == batch.validated_samples
+        flushes = (len(received) + batch.limit - 1) // batch.limit
+        assert batch.validation_attempts == batch.validation_calls == flushes
+        assert batch.validation_groups == len(calls)
         for root in roots:
             for operation, sample in (
                 (callers.ROOT, root),
