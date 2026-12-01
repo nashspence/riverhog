@@ -237,16 +237,30 @@ def test_lost_manifest_links_are_explicit_failures_not_cache_misses(
         assert snapshot(db) == before
 
 
-def test_entry_preparation_is_detached_from_write_transactions(tmp_path, journal, catalog):
+@pytest.mark.parametrize("valid", [False, True])
+def test_entry_preparation_preserves_the_callers_write_transaction(
+    tmp_path, history, catalog, valid
+):
+    frame = parse_journal(history)[0 if valid else 1]
     with closing(connect(tmp_path / "prefix.sqlite3")) as db:
         install(db)
         current = prefix(db, catalog)
-        current.initialize()
+        state = current.initialize()
         db.execute("CREATE TABLE owner_work(value TEXT)")
         db.execute("INSERT INTO owner_work VALUES ('pending')")
-        with pytest.raises(RuntimeError, match="transaction"):
-            current.prepare(parse_journal(journal)[0], catalog)
+        before, changes = snapshot(db), db.total_changes
+        if valid:
+            prepared = current.prepare(frame, catalog)
+            assert prepared.before == state and prepared.frame == frame
+        else:
+            with pytest.raises(ProvenanceValidationError, match="noncontiguous"):
+                current.prepare(frame, catalog)
+        assert db.in_transaction and db.total_changes == changes
+        assert snapshot(db) == before
+        assert db.execute("SELECT value FROM owner_work").fetchall() == [("pending",)]
         db.rollback()
+        assert not db.in_transaction and current.load() == state
+        assert db.execute("SELECT value FROM owner_work").fetchall() == []
 
 
 def test_stale_proposal_rolls_back_only_its_uncommitted_owner_writes(tmp_path, journal, catalog):
