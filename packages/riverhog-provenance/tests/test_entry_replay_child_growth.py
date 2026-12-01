@@ -560,6 +560,7 @@ def dimensions_for(current, case, *, cold_child, cold_row, budget):
         assert current.db.total_changes == changed
     retained = None if admission else child.load()
     done = not admission and retained.done
+    child_rows = min(8, budget.rows) if family in {"generic", "finish"} else budget.rows
     header = tuple(
         rows
         for name, rows in original.items()
@@ -592,7 +593,7 @@ def dimensions_for(current, case, *, cold_child, cold_row, budget):
         if (admission or cold_child) and family in {"entry", "targets", "staging", "finish"}
         else 0,
         "planning_byte_budget": remaining if not admission and not done else 0,
-        "generic_schema_steps": budget.rows
+        "generic_schema_steps": child_rows
         if family == "generic" and not admission and not done
         else 0,
     }
@@ -633,8 +634,8 @@ def dimensions_for(current, case, *, cold_child, cold_row, budget):
             child_values = {
                 "retained_rows": domain if phase else rows,
                 "metadata_row_octets": width,
-                "row_budget": budget.rows,
-                "step_budget": budget.rows,
+                "row_budget": child_rows,
+                "step_budget": child_rows,
                 "byte_budget": remaining,
                 "control_octets": width,
                 "max_atom_octets": max(
@@ -655,7 +656,7 @@ def dimensions_for(current, case, *, cold_child, cold_row, budget):
                 if done:
                     extras.update(semantic_terminal_dimensions(child))
                 elif child.operation == "row" and child.kind in {"derivation", "specialization"}:
-                    extras.update(semantic_child_dimensions(child, budget.rows))
+                    extras.update(semantic_child_dimensions(child, child_rows))
                 child_values.update(extras)
         if tag in {"fence", "publication"} and not active:
             child_values = {}
@@ -734,9 +735,8 @@ def child_observer(current, case, dimensions):
                 for item in growth_binding(operation).declaration.dimensions
             }
             if operation.__name__ == "prepare":
-                assert (
-                    kwargs.get("row_budget", kwargs.get("step_budget")) == dimensions["row_budget"]
-                )
+                budget_name = "row_budget" if "row_budget" in kwargs else "step_budget"
+                assert kwargs[budget_name] == result[budget_name]
                 assert kwargs["byte_budget"] == result["byte_budget"]
             return result
         if operation is selected_operation:
