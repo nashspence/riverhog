@@ -641,15 +641,26 @@ class Recorder(opening.Recorder):
                 ("result", RESULT),
             ):
                 patch.setattr(owner.JournalValidationSession, name, original)
+            invocations = {}
             if operation is ADVANCE and self.recording_error is not None:
-                dimensions, _ = self.native_tests.rejected_recording_dimensions(session, args[0])
+                dimensions, _ = self.native_tests.rejected_recording_dimensions(
+                    session,
+                    args[0],
+                    advance_invocations=invocations,
+                    construction_factory=self.owner._construction_factory,
+                )
             elif operation is ADVANCE and self.native_capacity is not None:
                 dimensions, _ = self.native_tests.rejected_input_dimensions(
                     session, args[0], self.native_capacity
                 )
             else:
                 dimensions, _ = self.native_tests.session_dimensions(
-                    session, args[0] if operation is ADVANCE else self.budget, operation, cold=False
+                    session,
+                    args[0] if operation is ADVANCE else self.budget,
+                    operation,
+                    cold=False,
+                    advance_invocations=invocations,
+                    construction_factory=self.owner._construction_factory,
                 )
         rejected_original, rejected_input = None, None
         if operation is ADVANCE and self.recording_error is not None:
@@ -668,6 +679,7 @@ class Recorder(opening.Recorder):
                 if self.recording_error is not None
                 else (),
                 batch=self.batch,
+                advance_invocations=invocations,
             ) as (
                 frame,
                 complete,
@@ -1123,11 +1135,9 @@ def graph_case(witness, root, *, journal_constructions):
                         if set(recorder.edge_kinds) == {"derivation", "specialization"}:
                             break
                     else:
-                        assert not session.advance(
-                            owner.JournalValidationBudget(rows=1)
-                            if generic
-                            else owner.JournalValidationBudget()
-                        ).complete
+                        # Preserve every checkpoint before selecting the real
+                        # certificate execution; a batch may cross its boundary.
+                        assert not session.advance(owner.JournalValidationBudget(rows=1)).complete
                 else:
                     raise AssertionError(
                         "finite graph did not request its retained edge certificate"
@@ -1153,12 +1163,21 @@ def test_actual_owner_composes_opening_execution_publication_and_custody(
         large=True,
         journal_constructions=journal_constructions,
     )
-    samples.extend(
-        graph_case(
-            sys.modules[__name__],
-            tmp_path / "owner-graph",
-            journal_constructions=journal_constructions,
-        )
+    record_property("growth_samples", samples)
+
+
+@pytest.mark.growth_witness(
+    "riverhog-validation-owner-certificate-execution-work/v1",
+    gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+    operation="riverhog_core.services.upload_journal_validation_owner.UploadJournalValidationOwner.advance",
+)
+def test_actual_owner_uses_retained_edge_certificates(
+    tmp_path, record_property, *, journal_constructions
+):
+    samples = graph_case(
+        sys.modules[__name__],
+        tmp_path / "owner-graph",
+        journal_constructions=journal_constructions,
     )
     record_property("growth_samples", samples)
 

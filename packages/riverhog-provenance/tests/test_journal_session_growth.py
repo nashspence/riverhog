@@ -14,6 +14,7 @@ from tempfile import mkdtemp
 
 import pytest
 from riverhog_growth_contracts import growth_binding
+from riverhog_provenance import ProvenanceValidationError
 from riverhog_provenance import _session_input as input_owner
 from riverhog_provenance import framing as framing_owner
 from riverhog_provenance import journal_session as session_owner
@@ -147,7 +148,9 @@ class CallerChunks(Iterator):
 
 
 @contextmanager
-def session_observer(session, dimensions, operation, *, failed_operations=(), batch=None):
+def session_observer(
+    session, dimensions, operation, *, failed_operations=(), batch=None, advance_invocations=None
+):
     db = session._store.db
     framing = framing_owner.advance_journal_framing
     borrow = JournalSummary.borrow
@@ -264,6 +267,7 @@ def session_observer(session, dimensions, operation, *, failed_operations=(), ba
             failed_operations=failed_operations,
             primitive_hook=primitive,
             batch=batch,
+            advance_invocations=advance_invocations,
         ) as observed:
             yield observed
 
@@ -292,7 +296,16 @@ def selected_row(session, before, budget):
     return None if selected is None or selected.raw is None else json.loads(selected.raw)
 
 
-def session_dimensions(session, budget, operation, *, cold):
+def session_dimensions(
+    session,
+    budget,
+    operation,
+    *,
+    cold,
+    advance_invocations=None,
+    advance_failure=None,
+    construction_factory=None,
+):
     before = session._ledger.load()
     state = before.checkpoint
     original = snapshot(session._store.db)
@@ -338,54 +351,17 @@ def session_dimensions(session, budget, operation, *, cold):
         )
         accepted = session_owner.PrefixState.from_json(before.prefix[2])
         if state.phase not in {"frame", "terminal", "done"}:
-            cached = session._replay._current
-            case = {"before": before, "cached": cached, "candidate": cached.frame}
-            kind = state.phase.removesuffix("-admission")
-            if kind in {
-                "entry",
-                "targets",
-                "staging",
-                "retire",
-                "seed",
-                "generic",
-                "row",
-                "finish",
-            }:
-                from test_entry_replay_child_growth import family_for
-
-                case["family"] = family_for(kind)
-            if state.phase in {"row-admit", "lifecycle"}:
-                selected = (
-                    cached.row
-                    if state.phase == "lifecycle"
-                    else selected_row(session, before, budget)
-                )
-                case["row"] = selected
-            if state.phase == "publish":
-                publication = session._prefix.prepare_publication(cached.prepared)
-                # Anchor finalization happens only at the exact selected prefix.
-                expected = session._prefix.expected_anchor
-                padding = (
-                    0
-                    if not expected
-                    or accepted.matched_anchor
-                    or publication.after.previous != expected["through"]
-                    else (1 if publication.after.byte_count % 64 < 56 else 2)
-                )
-                case["dimensions"] = {
-                    "retained_rows": values["retained_rows"],
-                    "checkpoint_retained_rows": ledger["retained_rows"],
-                    "metadata_row_octets": width,
-                    "retained_frames": state.frame_ordinal,
-                    "frame_octets": state.frame_octets,
-                    "padding_blocks": padding,
-                }
-                inputs["progress"]["padding_blocks"] = (
-                    1 if publication.after.byte_count % 64 < 56 else 2
-                )
-            inputs["entry_advance"], _ = advance_inputs(
-                session._replay, case, ReplayBudget(budget.rows, budget.octets), cold=cold
+            case = {"before": before, "cached": session._replay._current}
+            inputs["entry_advance"], _, after = advance_inputs(
+                session._replay,
+                case,
+                ReplayBudget(budget.rows, budget.octets),
+                cold=cold,
+                invocations=advance_invocations,
+                expected_failure=advance_failure,
+                construction_factory=construction_factory,
             )
+            inputs["progress"] = progress_dimensions(session, after)
             active.add("entry_advance")
         elif state.phase == "frame":
             source_input = session._input
@@ -959,10 +935,18 @@ def _checkpoint_samples(
                     summary=summary,
                     journal_constructions=journal_constructions,
                 ) as setup:
+                    invocations = {}
                     if operation is _checkpoint_progress:
                         dimensions = progress_dimensions(setup, setup._ledger.load())
                     else:
-                        dimensions, _ = session_dimensions(setup, budget, operation, cold=cold)
+                        dimensions, _ = session_dimensions(
+                            setup,
+                            budget,
+                            operation,
+                            cold=cold,
+                            advance_invocations=invocations,
+                            construction_factory=journal_constructions.retain,
+                        )
                 with session_fixture(
                     case,
                     catalog,
@@ -1006,7 +990,13 @@ def _checkpoint_samples(
                         from riverhog_provenance import _entry_replay as replay_owner
 
                         patch.setattr(replay_owner, "uuid4", lambda: SimpleNamespace(hex="f" * 32))
-                        with session_observer(current, dimensions, operation, batch=batch) as (
+                        with session_observer(
+                            current,
+                            dimensions,
+                            operation,
+                            batch=batch,
+                            advance_invocations=invocations,
+                        ) as (
                             observed,
                             complete,
                         ):
@@ -1175,14 +1165,21 @@ def test_actual_session_result_borrow(
     )
 
 
-def rejected_recording_dimensions(session, budget):
+def rejected_recording_dimensions(
+    session, budget, *, advance_invocations=None, construction_factory=None
+):
     dimensions, before = session_dimensions(
-        session, budget, JournalValidationSession.advance, cold=False
+        session,
+        budget,
+        JournalValidationSession.advance,
+        cold=False,
+        advance_invocations=advance_invocations,
+        advance_failure=ProvenanceValidationError,
+        construction_factory=construction_factory,
     )
     assert before.checkpoint.phase == "recording"
     assert session._failure is None and session._replay._current is not None
     dimensions["progress_calls"] = 0
-    dimensions["entry_advance_fence_calls"] = 0
-    dimensions["entry_advance_publication_calls"] = 0
+    assert dimensions["entry_advance_publication_calls"] == 0
     assert dimensions["entry_advance_calls"] == dimensions["entry_advance_recording_calls"] == 1
     return dimensions, before

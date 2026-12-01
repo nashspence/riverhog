@@ -154,7 +154,7 @@ def graph_histories(tmp_path_factory, catalog, admission_histories):
             for units in range(unit_limit):
                 if before.checkpoint.phase == "frame":
                     break
-                changed = current.advance(ReplayBudget(rows=64))
+                changed = current.advance(ReplayBudget(rows=1))
                 assert changed.checkpoint.version == before.checkpoint.version + 1
                 before = changed
                 if units % 4096 == 0:
@@ -213,7 +213,7 @@ def graph_histories(tmp_path_factory, catalog, admission_histories):
                                 "raw": raw,
                             }
                         )
-                changed = current.advance(ReplayBudget(rows=16))
+                changed = current.advance(ReplayBudget(rows=1))
                 assert changed.checkpoint.version == before.checkpoint.version + 1
                 before = changed
                 if units % 4096 == 0:
@@ -256,7 +256,7 @@ def graph_inputs(current, case, budget):
     }
     for tag, operation in growth_binding(EntryReplay._graph_step).delegates:
         if tag in {"fence", "publication"}:
-            active = True
+            active = current._working is None
             inputs = {
                 "retained_rows": sum(
                     len(original[name])
@@ -277,7 +277,9 @@ def graph_inputs(current, case, budget):
             )
         dimensions[tag + "_calls"] = int(active)
         for item in growth_binding(operation).declaration.dimensions:
-            dimensions[tag + "_" + item.name] = inputs[item.name]
+            dimensions[tag + "_" + item.name] = (
+                0 if tag in {"fence", "publication"} and not active else inputs[item.name]
+            )
     return dimensions, original
 
 

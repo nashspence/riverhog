@@ -531,8 +531,6 @@ class OnlineDag:
             raise
 
     def _load(self) -> _Snapshot:
-        if self.db.in_transaction:
-            raise RuntimeError("online graph units require closed source transactions")
         rows = self._rows("SELECT run_id, version, work FROM dag_runs WHERE kind = ?", (self.kind,))
         if not rows or rows[0][0] != self.run_id:
             raise StaleDagWork("online graph run changed")

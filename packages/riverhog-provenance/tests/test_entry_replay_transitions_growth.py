@@ -142,7 +142,7 @@ def transition_cases(root, catalog, build, specifications=ROW_TRANSITIONS):
                                 ),
                             }
                         )
-                current.advance(ReplayBudget(rows=16))
+                current.advance(ReplayBudget(rows=1))
             else:
                 pytest.fail("finite native row transition trajectory did not complete")
             with validate_journal(case["raw"], catalog=catalog) as expected:
@@ -182,6 +182,8 @@ def transition_inputs(current, case, *, cold):
         values["lifecycle_update"] = int(row["type"] in {"usage", "invalidation"} and "at" in row)
     for tag, child in growth_binding(operation).delegates:
         active = tag != "index" or row is not None
+        if tag in {"fence", "publication"}:
+            active = current._working is None
         child_values = (
             row_values
             if tag == "admission"
@@ -199,7 +201,9 @@ def transition_inputs(current, case, *, cold):
         )
         values[tag + "_calls"] = int(active)
         for item in growth_binding(child).declaration.dimensions:
-            values[tag + "_" + item.name] = child_values[item.name]
+            values[tag + "_" + item.name] = (
+                0 if tag in {"fence", "publication"} and not active else child_values[item.name]
+            )
     return operation, values, original
 
 

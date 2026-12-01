@@ -502,7 +502,6 @@ class SemanticFinish:
         )
     )
     def prepare_admission(self) -> FinishAdmission:
-        self._detached()
         return self._admission()
 
     @declare_growth(
@@ -528,6 +527,7 @@ class SemanticFinish:
         return batch.after
 
     def initialize(self) -> FinishState:
+        self._detached()
         batch = self.prepare_admission()
         self.db.execute("BEGIN IMMEDIATE").close()
         try:
@@ -592,7 +592,6 @@ class SemanticFinish:
         return state, prefix, current
 
     def _load(self) -> tuple[FinishState, tuple[str, bytes, str], Any]:
-        self._detached()
         return self._read_checkpoint()
 
     def load(self) -> FinishState:

@@ -1383,7 +1383,6 @@ class GenericSemantics:
         )
     )
     def prepare_admission(self) -> GenericAdmission:
-        self._detached()
         prefix = self._prefix()
         self._subject()
         old = self._admission_row()
@@ -1431,6 +1430,7 @@ class GenericSemantics:
         return batch.after
 
     def initialize(self) -> GenericState:
+        self._detached()
         batch = self.prepare_admission()
         self.db.execute("BEGIN IMMEDIATE").close()
         try:
@@ -1442,7 +1442,6 @@ class GenericSemantics:
         return state
 
     def _load(self) -> tuple[GenericState, tuple[str, bytes, str]]:
-        self._detached()
         row = self._one(
             "SELECT algorithm,substr(prefix_attempt,1,?),substr(prefix_binding,1,?), "
             "substr(prefix,1,?),substr(checkpoint,1,?) FROM journal_generic_semantics "

@@ -563,7 +563,6 @@ class EntryPreparation:
         )
     )
     def prepare_admission(self) -> PreparationAdmission:
-        self._detached()
         return self._admission()
 
     @declare_growth(
@@ -591,6 +590,7 @@ class EntryPreparation:
         return batch.after
 
     def initialize(self) -> PreparationState:
+        self._detached()
         batch = self.prepare_admission()
         self.db.execute("BEGIN IMMEDIATE").close()
         try:
@@ -602,7 +602,6 @@ class EntryPreparation:
         return state
 
     def _load(self) -> tuple[PreparationState, tuple[str, bytes, str]]:
-        self._detached()
         row = self._one(
             "SELECT algorithm,substr(prefix_attempt,1,?),substr(prefix_binding,1,?), "
             "substr(prefix,1,?),substr(checkpoint,1,?) FROM journal_entry_preparation "

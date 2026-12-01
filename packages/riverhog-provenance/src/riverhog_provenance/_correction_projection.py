@@ -366,7 +366,6 @@ class CorrectionWork:
         )
     )
     def prepare_admission(self) -> CorrectionAdmission:
-        self._require_detached()
         return self._admission()
 
     @declare_growth(
@@ -397,6 +396,7 @@ class CorrectionWork:
         return batch.after
 
     def initialize(self) -> CorrectionState:
+        self._require_detached()
         batch = self.prepare_admission()
         self.db.execute("BEGIN IMMEDIATE").close()
         try:
@@ -423,7 +423,6 @@ class CorrectionWork:
         return CorrectionState.from_json(row[1], self.operation)
 
     def _read_header(self) -> CorrectionState:
-        self._require_detached()
         return self._read_checkpoint()
 
     def load(self) -> CorrectionState:

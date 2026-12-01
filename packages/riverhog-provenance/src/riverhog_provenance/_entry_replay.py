@@ -431,7 +431,15 @@ def _publication_declaration() -> Declaration:
                 value = add(value, count(1))
             arguments.append((item.name, value))
         return Expression(
-            "delegate", name=name, metric=metric, terms=(count(1),), arguments=tuple(arguments)
+            "delegate",
+            name=name,
+            metric=metric,
+            terms=(
+                count(1)
+                if name in {"plan", "application"}
+                else Expression("product", terms=(count(1), dimension("parent_commit"))),
+            ),
+            arguments=tuple(arguments),
         )
 
     bounds = (
@@ -456,7 +464,7 @@ def _publication_declaration() -> Declaration:
             "changed_rows",
             COUNT,
             "equal",
-            count(4),
+            add(count(3), Expression("product", terms=(count(1), dimension("parent_commit")))),
             (
                 "Prefix header, accepted frame, current quarantine deletion and "
                 "parent advance commit together."
@@ -599,6 +607,11 @@ def _publication_declaration() -> Declaration:
         ),
         dimensions=(
             Dimension(
+                "parent_commit",
+                SCALAR,
+                "One for standalone publication, zero inside its containing Native batch.",
+            ),
+            Dimension(
                 "retained_rows",
                 COUNT,
                 "All actual retained native workspace rows before publication.",
@@ -661,8 +674,8 @@ def _publication_declaration() -> Declaration:
                 " the cached current frame for its owner."
             ),
             (
-                "The warm current-frame cache and store watermark change only after "
-                "successful commit."
+                "The containing owner receives or rolls back the current-frame cache and "
+                "store watermark with its transaction."
             ),
             (
                 "No prior source is reread or rehashed; named child work is an "
@@ -1860,9 +1873,9 @@ def _row_transition_declaration(mode: str, row_operation: Callable[..., Any]) ->
                 "changed_rows",
                 COUNT,
                 "equal",
-                add(update, count(1)),
-                "A successful phase publishes exactly one parent row and optionally upserts "
-                "lifecycle extrema; the parent equality is independent of rejected helper calls.",
+                add(update, dimension("publication_calls")),
+                "A standalone phase publishes one parent row; a containing batch publishes "
+                "outside this scope. Optional lifecycle extrema remain counted here.",
             ),
             Bound(
                 "returned_metadata_octets",
@@ -2044,10 +2057,16 @@ def _advance_declaration(
     def subtotal(metric: str, unit: tuple[tuple[str, int], ...]) -> Expression:
         terms = tuple(
             Expression(
-                "delegate",
+                "delegate_upper",
                 name=name,
                 metric=metric,
-                terms=(dimension(name + "_calls"),),
+                terms=(
+                    dimension(name + "_calls"),
+                    count(1)
+                    if name
+                    in {"load", "entry", "fence", "publication", "entry_publication", "recording"}
+                    else dimension("row_budget"),
+                ),
                 arguments=tuple(
                     (item.name, dimension(name + "_" + item.name))
                     for item in declaration.dimensions
@@ -2058,6 +2077,24 @@ def _advance_declaration(
         )
         return add(*terms) if terms else Expression("constant", value=0, unit=unit)
 
+    def inclusive(metric: str, unit: tuple[tuple[str, int], ...]) -> Expression:
+        total = subtotal(metric, unit)
+        if metric == "sql_statements":
+            direct = add(
+                count(2),
+                Expression(
+                    "product", terms=(Expression("constant", value=3), dimension("row_budget"))
+                ),
+            )
+            return add(direct, total)
+        if metric == "sqlite_vm_instructions":
+            direct = Expression(
+                "product",
+                terms=(Expression("constant", value=128), add(count(1), dimension("row_budget"))),
+            )
+            return add(direct, total)
+        return total
+
     controls = Expression("product", terms=(count(64), dimension("metadata_row_octets")))
     return Declaration(
         id="riverhog-provenance.sqlite-entry-replay-advance.growth/v1",
@@ -2066,10 +2103,13 @@ def _advance_declaration(
         scope="whole-owned-native-entry-replay-advance",
         starts_at="load the exact native parent and admit this call's actual row/byte budget",
         ends_at=(
-            "return idle progress, commit one native phase, or reject its "
-            "effective recorder/context before parent publication"
+            "return idle progress or one atomic accepted-prefix/continuation checkpoint "
+            "after bounded useful private transitions"
         ),
         dimensions=(
+            Dimension(
+                "row_budget", COUNT, "Admitted aggregate transition/child row grant, one to 64."
+            ),
             Dimension(
                 "metadata_row_octets",
                 OCTETS_PER_COUNT,
@@ -2083,19 +2123,96 @@ def _advance_declaration(
                         name + "_calls", COUNT, "Actual causal invocation count for " + name + "."
                     ),
                     *(
-                        Dimension(name + "_" + value.name, value.unit, value.meaning)
+                        Dimension(
+                            name + "_" + value.name,
+                            value.unit,
+                            "Independent pre-call upper envelope: " + value.meaning,
+                        )
                         for value in declaration.dimensions
                     ),
                 )
             ),
         ),
         bounds=(
+            Bound(
+                "coordination_sql_statements",
+                COUNT,
+                "upper",
+                add(
+                    count(2),
+                    Expression(
+                        "product", terms=(Expression("constant", value=3), dimension("row_budget"))
+                    ),
+                ),
+                "Only BEGIN/COMMIT and per-attempt savepoint control remain "
+                "outside named children.",
+            ),
+            Bound(
+                "coordination_returned_rows",
+                COUNT,
+                "equal",
+                count(0),
+                "Every row acquisition belongs to an independently checked named child.",
+            ),
+            Bound(
+                "coordination_sqlite_vm_instructions",
+                COUNT,
+                "upper",
+                Expression(
+                    "product",
+                    terms=(
+                        Expression("constant", value=128),
+                        add(count(1), dimension("row_budget")),
+                    ),
+                ),
+                "Direct transaction/savepoint VM work is independent of retained history.",
+            ),
+            Bound(
+                "phase_attempts",
+                COUNT,
+                "upper",
+                dimension("row_budget"),
+                "Every loop attempt requires a remaining grant; a final refusal is counted.",
+            ),
+            Bound(
+                "granted_rows",
+                COUNT,
+                "upper",
+                dimension("row_budget"),
+                "Successful and refused child grants share the unchanged aggregate allowance.",
+            ),
+            Bound(
+                "phase_calls",
+                COUNT,
+                "equal",
+                add(
+                    *(
+                        dimension(name + "_calls")
+                        for name in (
+                            "row_admission",
+                            "lifecycle",
+                            "child",
+                            "graph",
+                            "entry_publication",
+                            "recording",
+                        )
+                    )
+                ),
+                "Independent attempted phase calls equal the complete actual branch records.",
+            ),
+            Bound(
+                "frame_restorations",
+                COUNT,
+                "upper",
+                count(1),
+                "One batch stays within its current admitted frame and restores it only once.",
+            ),
             *(
                 Bound(
                     metric,
                     unit,
                     "upper",
-                    subtotal(metric, unit),
+                    inclusive(metric, unit),
                     (
                         "Inclusive actual phase scopes include all SQL, parameters, "
                         "payload and native kernels."
@@ -2144,16 +2261,16 @@ def _advance_declaration(
         ),
         conditions=(
             (
-                "All call selectors and child input dimensions come from the "
-                "exact pre-call parent and caches."
+                "Actual child dimensions remain independently observed and validated; "
+                "their caps come from admitted inputs, never measured primitive cost."
             ),
             (
                 "Ledger load is always invoked once; the frame cache is "
                 "consulted only for an unfinished entry."
             ),
             (
-                "At most one row, lifecycle, semantic child, graph, recording"
-                " or publication branch is selected."
+                "Every attempted transition consumes at least one remaining row; a child "
+                "planning grant consumes its full assigned rows. A refusal stops the batch."
             ),
             (
                 "Remaining child bytes subtract actual cold frame and row "
@@ -2164,7 +2281,8 @@ def _advance_declaration(
         ),
         invariants=(
             "The current entry and exact parent source/worker ownership retain every native check.",
-            "A successful phase commits child changes and parent publication atomically.",
+            "The one parent publication receives all completed child changes "
+            "and exact prefix atomically.",
             (
                 "Cold state restores only its unfinished current "
                 "frame/assertion; warm caches retain identity checks."
@@ -2222,15 +2340,22 @@ class EntryReplay:
         self._current: _CurrentEntry | None = None
         self._spent = 0
         self._budget = ReplayBudget()
+        self._working: ValidationSnapshot | None = None
+        self._unit_rows = 64
+        self._step_charge = 1
 
     def _one(self, sql: str, values: tuple[Any, ...] = ()) -> Any:
         with closing(self.db.execute(sql, values)) as cursor:
             return cursor.fetchone()
 
-    def _start(self, before: ValidationSnapshot, budget: ReplayBudget) -> None:
+    def _check_certificate_binding(self) -> None:
         if self.certificates is not None and self.certificates.binding != self.certificate_binding:
             raise StaleValidationCheckpoint("entry replay certificate manifest changed")
+
+    def _start(self, before: ValidationSnapshot, budget: ReplayBudget) -> None:
+        self._check_certificate_binding()
         self._budget = budget
+        self._unit_rows = budget.rows
         # Reserve actual repeated fixed-shape owner/source/checkpoint metadata.
         prefix_octets = sum(
             len(v.encode()) if isinstance(v, str) else len(v) for v in before.prefix
@@ -2294,6 +2419,12 @@ class EntryReplay:
     def _commit(
         self, before: ValidationSnapshot, mutate: Callable[[], ValidationCheckpoint]
     ) -> ValidationSnapshot:
+        if self._working is not None:
+            if before != self._working:
+                raise StaleValidationCheckpoint("native working continuation changed")
+            result = ValidationSnapshot(mutate(), before.prefix)
+            self._working = result
+            return result
         try:
             self.db.execute("BEGIN IMMEDIATE").close()
             self.ledger._fence(before)
@@ -2479,10 +2610,11 @@ class EntryReplay:
                 if isinstance(child, (GenericSemantics, EntryPreparation)):
                     child.result()
                 return self._move(before, self._next(kind, current, state))
+            self._step_charge = self._unit_rows
             if isinstance(child, GenericSemantics):
-                batch = child.prepare(step_budget=self._budget.rows, byte_budget=self._remaining())
+                batch = child.prepare(step_budget=self._unit_rows, byte_budget=self._remaining())
             else:
-                batch = child.prepare(row_budget=self._budget.rows, byte_budget=self._remaining())
+                batch = child.prepare(row_budget=self._unit_rows, byte_budget=self._remaining())
 
         def apply() -> ValidationCheckpoint:
             changed = child._admit(batch) if admission else child._apply(batch)
@@ -2535,7 +2667,8 @@ class EntryReplay:
             return result
         if state.child_id != graph.run_id or state.child_sha256 != self._graph_digest(graph):
             raise StaleValidationCheckpoint("retired graph differs from its parent checkpoint")
-        batch = graph._prepare_retirement(self._budget.rows, byte_budget=self._remaining())
+        self._step_charge = self._unit_rows
+        batch = graph._prepare_retirement(self._unit_rows, byte_budget=self._remaining())
         if batch is None:
             return self._move(
                 before, "specialization-replace" if kind == "derivation" else "seed-admission"
@@ -2568,6 +2701,19 @@ class EntryReplay:
         after = ValidationCheckpoint(
             version=state.version + 1, frame_ordinal=state.frame_ordinal + 1
         )
+        if self._working is not None:
+            if before != self._working:
+                raise StaleValidationCheckpoint("native frame continuation changed")
+            accepted = self.prefix._apply(publication)
+            self.db.execute("DELETE FROM journal_validation_frame WHERE singleton=1").close()
+            result = ValidationSnapshot(
+                after,
+                (self.prefix.attempt_id, self.prefix.binding, accepted.to_json()),
+            )
+            self._working = result
+            self.store.frame_count = after.frame_ordinal
+            self._current = None
+            return result
         try:
             self.db.execute("BEGIN IMMEDIATE").close()
             self.ledger._fence(before)
@@ -2644,6 +2790,23 @@ class EntryReplay:
         current.row_key, current.row_sha256, current.row, current.atom = None, None, None, None
         return result
 
+    def _advance_step(self, before: ValidationSnapshot, current: _CurrentEntry) -> None:
+        """Execute one selected private transition under the containing transaction."""
+        state = before.checkpoint
+        if state.phase.startswith(("derivation-", "specialization-")):
+            self._graph_step(before)
+        elif state.phase == "row-admit":
+            self._admit_row(before, current)
+        elif state.phase == "lifecycle":
+            self._lifecycle(before, current)
+        elif state.phase == "recording":
+            self.store._check_entry_recording(current.document)
+            self._move(before, "publish")
+        elif state.phase == "publish":
+            self._publish(before, current)
+        else:
+            self._child_step(before, current)
+
     @declare_growth(
         _advance_declaration(_entry, _admit_row, _lifecycle, _child_step, _graph_step, _publish),
         delegates=_advance_delegates(
@@ -2658,16 +2821,84 @@ class EntryReplay:
             return before
         if state.phase == "failed":
             raise RuntimeError("entry replay is quarantined after failure")
-        current = self._entry(state)
-        if state.phase.startswith(("derivation-", "specialization-")):
-            return self._graph_step(before)
-        if state.phase == "row-admit":
-            return self._admit_row(before, current)
-        if state.phase == "lifecycle":
-            return self._lifecycle(before, current)
-        if state.phase == "recording":
-            self.store._check_entry_recording(current.document)
-            return self._move(before, "publish")
-        if state.phase == "publish":
-            return self._publish(before, current)
-        return self._child_step(before, current)
+        if self._working is not None:
+            raise RuntimeError("native entry work is already executing")
+        original_runs = dict(self.store._dag_runs)
+        original_frames = self.store.frame_count
+        remaining = budget.rows
+        try:
+            self.db.execute("BEGIN IMMEDIATE").close()
+            self.ledger._fence(before)
+            self._working = before
+            current = self._entry(state)
+            while remaining and self._working.checkpoint.phase not in {"frame", "terminal", "done"}:
+                selected = self._working
+                state = selected.checkpoint
+                runs, frames = dict(self.store._dag_runs), self.store.frame_count
+                retained_entry = self._current
+                self._unit_rows, self._step_charge = min(64, remaining), 1
+                self.db.execute("SAVEPOINT native_entry_step").close()
+                try:
+                    self._advance_step(selected, current)
+                except JournalValidationCapacity:
+                    self.db.execute("ROLLBACK TO native_entry_step").close()
+                    self.db.execute("RELEASE native_entry_step").close()
+                    self._working = selected
+                    self.store._dag_runs, self.store.frame_count = runs, frames
+                    retained_entry = retained_entry or self._current
+                    self._current = (
+                        None
+                        if retained_entry is None
+                        else replace(
+                            retained_entry,
+                            child_kind=None,
+                            child_id=None,
+                            child=None,
+                            row_key=None,
+                            row_sha256=None,
+                            row=None,
+                            atom=None,
+                        )
+                    )
+                    if selected == before:
+                        raise
+                    break
+                else:
+                    self.db.execute("RELEASE native_entry_step").close()
+                remaining -= self._step_charge
+            after = self._working
+            if after == before:
+                self.db.rollback()
+                return before
+            self._check_certificate_binding()
+            result = self.ledger._publish(
+                before,
+                replace(after.checkpoint, version=before.checkpoint.version + 1),
+                prefix=after.prefix,
+            )
+            self.db.commit()
+            return result
+        except JournalValidationCapacity:
+            self.db.rollback()
+            self.store._dag_runs, self.store.frame_count = original_runs, original_frames
+            # The admitted frame is authoritative even when the first private
+            # transition cannot fit. Only derived transaction-local caches go.
+            if self._current is not None:
+                self._current = replace(
+                    self._current,
+                    child_kind=None,
+                    child_id=None,
+                    child=None,
+                    row_key=None,
+                    row_sha256=None,
+                    row=None,
+                    atom=None,
+                )
+            raise
+        except BaseException:
+            self.db.rollback()
+            self.store._dag_runs, self.store.frame_count = original_runs, original_frames
+            self._current = None
+            raise
+        finally:
+            self._working = None

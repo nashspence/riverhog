@@ -548,7 +548,6 @@ class AssertionStaging:
         )
     )
     def prepare_admission(self) -> StageAdmission:
-        self._detached()
         return self._admission()
 
     @declare_growth(
@@ -582,6 +581,7 @@ class AssertionStaging:
         return batch.after
 
     def initialize(self) -> StageState:
+        self._detached()
         batch = self.prepare_admission()
         self.db.execute("BEGIN IMMEDIATE").close()
         try:
@@ -718,7 +718,6 @@ class AssertionStaging:
         return state, prefix
 
     def _load(self) -> tuple[StageState, tuple[str, bytes, str]]:
-        self._detached()
         return self._read_checkpoint()
 
     def load(self) -> StageState:

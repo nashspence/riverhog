@@ -122,7 +122,7 @@ def publication_fixture(build, specification, catalog):
         for _ in range(100000):
             if current.ledger.load().checkpoint.phase == "publish":
                 break
-            current.advance(ReplayBudget(rows=64))
+            current.advance(ReplayBudget(rows=1))
         else:
             pytest.fail("the finite native publication fixture did not reach publish")
         before = current.ledger.load()
@@ -156,6 +156,7 @@ def publication_fixture(build, specification, catalog):
             (before, after, prefix_after, current.prefix.binding, str(case["epoch"]))
         )
         dimensions = {
+            "parent_commit": 1,
             "retained_rows": sum(len(rows) for rows in original.values()),
             "checkpoint_retained_rows": sum(
                 len(original[name]) for name in ("journal_validation", "journal_prefix", "frames")
