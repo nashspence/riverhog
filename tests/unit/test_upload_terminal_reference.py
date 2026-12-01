@@ -395,3 +395,80 @@ def test_terminal_reference_cold_corruption_interruption_and_retry_receive_origi
             row["journal_id"] for row in aborted.raw_admissions
         )
         assert all(current is not seen[0] for current in retried.corpora)
+
+
+def test_terminal_cached_summary_rechecks_raw_bytes_before_history_success(tmp_path, monkeypatch):
+    with _staged_references(tmp_path, monkeypatch, padding=128) as case:
+        _prepare_terminal(case)
+        original = service_owner._staged_history_closure
+        changed = []
+
+        def closure(session, *args, **options):
+            result = original(session, *args, **options)
+            actual = result.resolve
+
+            def resolve(*args, **options):
+                if not changed:
+                    identity = case.shared_anchor.journal_id
+                    assert any(s.journal_id == identity for s in result._summaries.values())
+                    chunk = session.get(Chunk, (case.collection_id, identity, 0))
+                    raw = bytes(chunk.content)
+                    replacement = raw.replace(b"x" * 128, b"y" + b"x" * 127, 1)
+                    assert replacement != raw
+                    session.execute(
+                        update(Chunk)
+                        .where(
+                            Chunk.collection_id == case.collection_id, Chunk.journal_id == identity
+                        )
+                        .values(content=replacement)
+                    )
+                    session.expire(chunk)
+                    changed.append(identity)
+                return actual(*args, **options)
+
+            result.resolve = resolve
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service_owner, "_staged_history_closure", closure)
+            with _observe_terminal(case, patch) as observed:
+                owner = _owner(case)
+                with pytest.raises(ProvenanceValidationError, match="prefix identity changed"):
+                    owner.advance()
+                assert owner.has_pending and not owner.result_resources.pending
+        _received(observed)
+        assert changed == [case.shared_anchor.journal_id]
+        assert _state(case) == (1, False, None)
+
+
+def test_terminal_summary_keeps_post_read_source_job_fence(tmp_path, monkeypatch):
+    with _staged_references(tmp_path, monkeypatch, padding=128) as case:
+        _prepare_terminal(case)
+        original = service_owner._iter_upload_journal_chunks
+        changed = []
+
+        def read(session, record, **options):
+            try:
+                yield from original(session, record, **options)
+            finally:
+                if not changed and record.journal_id == case.shared_anchor.journal_id:
+                    session.execute(
+                        update(Job)
+                        .where(
+                            Job.collection_id == case.collection_id,
+                            Job.journal_id == record.journal_id,
+                        )
+                        .values(worker_epoch=Job.worker_epoch + 1)
+                    )
+                    changed.append(record.journal_id)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service_owner, "_iter_upload_journal_chunks", read)
+            with _observe_terminal(case, patch) as observed:
+                owner = _owner(case)
+                with pytest.raises(Conflict, match="source or validation job changed"):
+                    owner.advance()
+                assert owner.has_pending and not owner.result_resources.pending
+        _received(observed)
+        assert changed == [case.shared_anchor.journal_id]
+        assert not observed.resolutions and _state(case) == (1, False, None)

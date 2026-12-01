@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import uuid
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import replace
+from itertools import count
 from time import perf_counter, thread_time
 from types import SimpleNamespace
 
@@ -184,6 +186,14 @@ def _source_material(text_octets=0, *, journal_id=None):
         graph=graph,
         who=who,
     )
+
+
+@contextmanager
+def _matching_input_ids(monkeypatch):
+    identities = count(1)
+    with monkeypatch.context() as patch:
+        patch.setattr(uuid, "uuid4", lambda: uuid.UUID(int=next(identities), version=4))
+        yield
 
 
 @contextmanager
@@ -485,7 +495,12 @@ def test_complete_terminal_import_work_depends_on_distinct_source_not_fanout(
     samples = []
     shared_id = material.primary.journal.journal_id
     for fanout in (1, 4):
-        with _staged_imports(tmp_path / str(fanout), monkeypatch, material, fanout=fanout) as case:
+        # Match graph identities so Native batching cannot vary with random
+        # lexical order between the two otherwise equivalent source families.
+        with (
+            _matching_input_ids(monkeypatch),
+            _staged_imports(tmp_path / str(fanout), monkeypatch, material, fanout=fanout) as case,
+        ):
             _prepare_terminal(case)
             with _observe_terminal(case, monkeypatch) as observed:
                 _terminal(case)
@@ -517,7 +532,7 @@ def test_complete_terminal_import_work_depends_on_distinct_source_not_fanout(
             }
             shared_reads = observed.reads[shared_id]
             assert len(shared_reads) == 3 and shared_reads[0]["octets"] == len(material.raw)
-            assert shared_reads[0]["end"] is None
+            assert shared_reads[0]["end"] == len(material.raw)
             assert sorted(row["octets"] for row in shared_reads[1:]) == sorted(
                 (len(material.prefix), len(material.raw))
             )
@@ -553,15 +568,13 @@ def test_complete_terminal_import_work_depends_on_distinct_source_not_fanout(
                 for owner in observed.corpora
             )
             shared = [row for row in observed.validations if row["journal_id"] == shared_id]
-            assert (shared[0]["owner"], shared[0]["anchor"]) == (
-                "terminal",
-                material.full_anchor.to_mapping(),
-            )
-            assert len(shared) == 3 and all(row["owner"] == "history" for row in shared[1:])
-            assert {HistoryJournalAnchor.from_mapping(row["anchor"]) for row in shared[1:]} == {
+            assert len(shared) == 2 and all(row["owner"] == "history" for row in shared)
+            assert shared[0]["anchor"] == material.full_anchor.to_mapping()
+            assert {HistoryJournalAnchor.from_mapping(row["anchor"]) for row in shared} == {
                 material.primary.journal,
                 material.full_anchor,
             }
+            assert len(observed.validations) == len(expected) + 1
             samples.append(observed)
     first, repeated = samples
     assert first.advances == repeated.advances
