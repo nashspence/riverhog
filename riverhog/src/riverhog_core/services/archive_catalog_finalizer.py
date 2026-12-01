@@ -20,10 +20,7 @@ from riverhog_core.services.archive_finalizer_terminal import (
     TerminalDrainStatus,
 )
 from riverhog_core.services.archive_write_admission import _writer
-from riverhog_core.services.collection_upload_authority import (
-    require_archive_write_control,
-    require_open_upload_writes,
-)
+from riverhog_core.services.collection_upload_authority import require_archive_write_control
 from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 
 CatalogFinalizationKind = Literal[
@@ -168,7 +165,8 @@ class ArchiveCatalogFinalizer:
             # Original receiving creates no effect or fresh admission.
             assert self._result is not None
             return
-        require_open_upload_writes(session, upload)
+        if control.gate != "open":
+            raise Conflict("archive write admission is closed")
         if self._before is None:
             self._construction = control.construction_json
             self._epoch = control.epoch
