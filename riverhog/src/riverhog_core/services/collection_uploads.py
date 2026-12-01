@@ -6181,6 +6181,13 @@ def _advance_catalog_canonical_index(
         ) as corpus,
         corpus[binding.journal.journal_id].borrow() as full_primary,
     ):
+
+        def terminal_summary(anchor: HistoryJournalAnchor) -> JournalSummary | None:
+            # The existing corpus retains current admission and reader custody.
+            # A longer terminal graph cannot substitute for an earlier prefix.
+            summary = corpus[anchor.journal_id]
+            return summary.borrow() if summary.anchor == anchor.to_mapping() else None
+
         expected_primary = binding.journal.model_dump(mode="json")
         with (
             full_primary.borrow()
@@ -6212,7 +6219,9 @@ def _advance_catalog_canonical_index(
                     "canonical discovery member has no exact final history selection"
                 )
             with (
-                _staged_history_closure(session, upload.collection_id) as closure,
+                _staged_history_closure(
+                    session, upload.collection_id, validated_summary=terminal_summary
+                ) as closure,
                 member_relevance(
                     member=member,
                     binding=binding,
