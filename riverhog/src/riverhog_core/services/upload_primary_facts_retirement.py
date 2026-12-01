@@ -272,26 +272,28 @@ class UploadPrimaryFactsRetirement:
     def _select(self, excluding: tuple[str, ...]) -> jobs.PrimaryFactsJob | None:
         if len(excluding) > 3:
             raise ValueError("primary retirement selection exceeds its candidate admission")
-        for distance in range(len(_PHASES)):
-            index = (self._phase + distance) % len(_PHASES)
-            phase = _PHASES[index]
-            query = select(Job).where(Job.state == phase, Job.workspace_id > "")
-            if excluding:
-                query = query.where(Job.workspace_id.not_in(excluding))
-            query = query.order_by(Job.workspace_id).limit(1)
-            with read_snapshot(self.factory) as session:
+        selected = None
+        with read_snapshot(self.factory) as session:
+            for distance in range(len(_PHASES)):
+                index = (self._phase + distance) % len(_PHASES)
+                phase = _PHASES[index]
+                query = select(Job).where(Job.state == phase, Job.workspace_id > "")
+                if excluding:
+                    query = query.where(Job.workspace_id.not_in(excluding))
+                query = query.order_by(Job.workspace_id).limit(1)
                 row = None
                 after = self._after[phase]
                 if after is not None:
                     row = session.scalar(query.where(Job.workspace_id > after))
                 if row is None:
                     row = session.scalar(query)
-                selected = None if row is None else jobs.PrimaryFactsJob.read(row)
-            if selected is not None:
-                self._after[phase] = selected.workspace_id
-                self._phase = (index + 1) % len(_PHASES)
-                return selected
-        return None
+                if row is not None:
+                    selected = jobs.PrimaryFactsJob.read(row)
+                    break
+        if selected is not None:
+            self._after[phase] = selected.workspace_id
+            self._phase = (index + 1) % len(_PHASES)
+        return selected
 
     @declare_growth(_coordination_declaration())
     def advance(

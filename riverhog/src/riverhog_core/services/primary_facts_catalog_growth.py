@@ -25,7 +25,7 @@ def catalog_declaration(subject: str, mode: str, *, selecting: bool = False) -> 
     def times(value: int, term: Expression) -> Expression:
         return Expression("product", terms=(Expression("constant", value=value), term))
 
-    statements = 15 if selecting else 3
+    statements = 11 if selecting else 3
     return Declaration(
         id="riverhog.primary-facts-catalog-" + mode + ".growth/v1",
         authority="riverhog",
@@ -47,7 +47,7 @@ def catalog_declaration(subject: str, mode: str, *, selecting: bool = False) -> 
                 "upper",
                 constant(statements),
                 "Point operations use one mutation/read; final absence receiving adds one read. "
-                "Selection has five indexed phases, each one snapshot, one seek and one wrap.",
+                "Selection has one snapshot for five indexed phases, each one seek and one wrap.",
             ),
             Bound(
                 "returned_rows",
