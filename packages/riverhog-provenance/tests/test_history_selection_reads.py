@@ -10,14 +10,16 @@ from riverhog_archive_contracts import (
     RETAINED_HISTORY_EXTENT,
     HistoryJournalAnchor,
     MemberHistoryBuilder,
+    MemberHistoryHeads,
     MemberHistoryPrimary,
     MemberHistoryRoot,
     MemberHistoryStore,
     RecordPage,
+    history_record_page_object_path,
     member_history_object_path,
     provenance_structure_identity,
 )
-from riverhog_provenance import MemberHistoryClosure, ProvenanceValidationError
+from riverhog_provenance import MemberHistoryClosure
 
 
 def selection(count):
@@ -52,7 +54,7 @@ def selection(count):
 
 @pytest.mark.parametrize("count", [1, 129, 385])
 @pytest.mark.parametrize("extent", [BOUND_HISTORY_EXTENT, RETAINED_HISTORY_EXTENT])
-def test_history_visit_reads_descriptor_once_and_pages_twice_without_losing_selection(
+def test_history_visit_reads_each_current_selection_object_once_without_losing_selection(
     count, extent
 ):
     binding, descriptor, roots, objects = selection(count)
@@ -84,16 +86,27 @@ def test_history_visit_reads_descriptor_once_and_pages_twice_without_losing_sele
         )
         descriptor_path = member_history_object_path(binding.history_sha256)
         assert reads.pop(descriptor_path) == closed.pop(descriptor_path) == 1
-        assert reads == closed == Counter({path: 2 for path in objects if path != descriptor_path})
-        assert sum(reads.values()) == 2 * ((count + 127) // 128 + 2)
+        assert reads == closed == Counter({path: 1 for path in objects if path != descriptor_path})
+        assert sum(reads.values()) == (count + 127) // 128 + 2
         assert descriptor.roots.record_count == count
 
 
-@pytest.mark.parametrize("failure", ["descriptor", "commitment", "terminal", "fence"])
-def test_history_visit_rejects_changed_reads_and_preserves_pending_retry(failure):
+@pytest.mark.parametrize(
+    "failure", ["descriptor", "commitment", "terminal", "fence", "import-terminal", "heads-cleanup"]
+)
+def test_history_visit_rejects_changed_reads_and_preserves_pending_retry(failure, monkeypatch):
     binding, descriptor, roots, objects = selection(129)
     reads, closed = Counter(), Counter()
     failing = True
+    retained_heads = []
+    remove_directory = MemberHistoryHeads._remove_directory
+
+    def remove_heads(heads):
+        if failing and failure == "heads-cleanup":
+            raise PermissionError("history heads cleanup remains pending")
+        remove_directory(heads)
+
+    monkeypatch.setattr(MemberHistoryHeads, "_remove_directory", remove_heads)
 
     def read(path):
         reads[path] += 1
@@ -109,8 +122,14 @@ def test_history_visit_rejects_changed_reads_and_preserves_pending_retry(failure
                 # Both shape and authority remain plausible; the consumed set
                 # must still match its exact committed records and terminal.
                 page = RecordPage.from_json_bytes(raw)
-                if page.authority == descriptor.roots and reads[path] == 2:
-                    if failure == "commitment" and page.records:
+                if (
+                    failure == "import-terminal"
+                    and page.authority == descriptor.imports
+                    and page.terminal
+                ):
+                    raise PermissionError("current import selection read revoked")
+                if page.authority == descriptor.roots and reads[path] == 1:
+                    if failure == "commitment" and page.records and page.ordinal == 1:
                         row = page.records[0]
                         value = {
                             **row["value"],
@@ -123,7 +142,7 @@ def test_history_visit_rejects_changed_reads_and_preserves_pending_retry(failure
                         ).to_json_bytes()
                     if failure == "terminal" and page.terminal:
                         raise FileNotFoundError("selected terminal disappeared")
-                    if failure == "fence":
+                    if failure == "fence" and page.terminal:
                         yield raw
                         raise PermissionError("current structure read revoked")
             yield raw
@@ -131,20 +150,37 @@ def test_history_visit_rejects_changed_reads_and_preserves_pending_retry(failure
             closed[path] += 1
 
     with MemberHistoryClosure(
-        MemberHistoryStore(read), lambda *_: (), member_role="member"
+        MemberHistoryStore(read, on_storage_open=retained_heads.append),
+        lambda *_: (),
+        member_role="member",
     ) as closure:
         closure._history(binding, RETAINED_HISTORY_EXTENT)
+        tables = ("histories", "imports", "snapshots", "journals", "objects")
+        before = {
+            table: tuple(closure._rows(f"SELECT * FROM {table} ORDER BY rowid")) for table in tables
+        }
         error = {
             "descriptor": ValueError,
-            "commitment": ProvenanceValidationError,
+            "commitment": ValueError,
             "terminal": FileNotFoundError,
             "fence": PermissionError,
+            "import-terminal": PermissionError,
+            "heads-cleanup": PermissionError,
         }[failure]
         with pytest.raises(error):
             closure._visit_history(binding, RETAINED_HISTORY_EXTENT)
         assert closure._pending_history() is not None
+        assert {
+            table: tuple(closure._rows(f"SELECT * FROM {table} ORDER BY rowid")) for table in tables
+        } == before
         assert reads == closed
+        if failure == "heads-cleanup":
+            assert not retained_heads[0].cleanup_complete
+            assert reads[history_record_page_object_path(descriptor.imports.records_sha256, 0)] == 0
         failing = False
+        for heads in retained_heads:
+            heads.close()
+            assert heads.cleanup_complete
         closure._visit_history(binding, RETAINED_HISTORY_EXTENT)
         assert {anchor.journal_id: anchor for anchor in closure.journal_anchors()} == {
             root.journal.journal_id: root.journal for root in roots
