@@ -23,7 +23,9 @@ from riverhog_archive_contracts import (
     MemberHistoryBinding,
     MemberHistoryStore,
     RecoveryDescriptor,
+    member_history_object_path,
     provenance_structure_identity,
+    read_bounded_history_object,
 )
 from riverhog_canonical_json import canonical_json_bytes
 from riverhog_materialization import (
@@ -416,7 +418,17 @@ def _stage_mapping(
                 ):
                     raise RecoveryError("member history differs from exact archive member fixity")
                 closure.resolve(history_binding, extent=RETAINED_HISTORY_EXTENT)
-                history = closure.store.descriptor(history_binding)
+                # resolve() validated both complete sets. Read the exact
+                # descriptor again for current primary advice without repeating
+                # those sets; exported structures are independently read below.
+                history = history_binding.verify_descriptor(
+                    read_bounded_history_object(
+                        reader.read_structure(
+                            member_history_object_path(history_binding.history_sha256)
+                        ),
+                        history_binding.history_bytes,
+                    )
+                )
                 binding = CollectionArtifactProvenanceBindingDocument.model_validate(
                     {
                         "artifact_id": artifact_id,

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import a_riverhog_recovery_tool.recovery as recovery_module
@@ -16,6 +17,7 @@ from a_riverhog_recovery_tool import (
     recover_collection_description,
     recover_collection_tags,
 )
+from riverhog_archive_contracts import MemberHistoryStore, member_history_object_path
 
 from tests.support.qualification.recovery_archive import (
     PASSPHRASE,
@@ -360,3 +362,53 @@ def test_metadata_only_commands_remain_partial_and_exact(
     assert description.archive_root_sha256 == fixture.archive_root_sha256
     assert list(tags.iter_tags()) == ["camera:七", "source:ftp"]
     assert tags.head.archive_root_sha256 == fixture.archive_root_sha256
+
+
+@pytest.mark.parametrize("fault", [None, "bytes", "fence"])
+def test_primary_advice_reuses_verified_sets_with_a_fresh_exact_descriptor(
+    source_archive, tmp_path, monkeypatch, fault
+):
+    archive, fixture = _copy_source(source_archive, tmp_path)
+    selected = member_history_object_path(fixture.history_bindings[0].history_sha256)
+    visits, reads = Counter(), Counter()
+    descriptor = MemberHistoryStore.descriptor
+    read_structure = recovery_module.PreparedCanonicalProvenanceArchiveReader.read_structure
+
+    def visit(store, binding):
+        visits[binding.history_sha256] += 1
+        return descriptor(store, binding)
+
+    def read(reader, path):
+        reads[path] += 1
+        changed = path == selected and reads[path] == 2
+        try:
+            for raw in read_structure(reader, path):
+                yield raw + b" " if changed and fault == "bytes" else raw
+        finally:
+            if changed and fault == "fence":
+                raise PermissionError("current history descriptor read revoked")
+
+    monkeypatch.setattr(MemberHistoryStore, "descriptor", visit)
+    monkeypatch.setattr(
+        recovery_module.PreparedCanonicalProvenanceArchiveReader, "read_structure", read
+    )
+    output = tmp_path / "recovered"
+    if fault is not None:
+        with pytest.raises(RecoveryError):
+            recover_archive(archive, output, passphrases=_KEYS)
+        assert reads[selected] == 2
+        assert not output.exists()
+    else:
+        summary = recover_archive(archive, output, passphrases=_KEYS)
+        assert summary.artifacts == len(fixture.members)
+        assert visits == Counter(
+            {binding.history_sha256: 1 for binding in fixture.history_bindings}
+        )
+        for binding in fixture.history_bindings:
+            # Resolve, exact primary descriptor, and independent structure copy.
+            assert reads[member_history_object_path(binding.history_sha256)] == 3
+        for row in _records(output / "recovery-members.jsonseq"):
+            assert (
+                output.joinpath(*row["components"]).read_bytes()
+                == fixture.members[row["artifact_id"]]
+            )
