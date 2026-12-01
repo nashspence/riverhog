@@ -375,6 +375,12 @@ class MemberHistoryClosure:
     State comparison and complete history traversal remain here. Without that
     resolver every import retains the authenticated provider read fence.
 
+    A validated-summary resolver may transfer an independently owned frozen
+    summary for an exact anchor. Its caller owns current source/catalog admission
+    and retains the actual result through failed receiving. Every selection still
+    rereads and hashes the current authenticated bytes. These supplied handles
+    are not cached here; a declined anchor uses normal prefix validation.
+
     A documentary-reference resolver may supply an exact original prefix anchor.
     Its caller owns current complete source admission and source immutability
     for the resolver's lifetime, including every journal, original entry,
@@ -396,6 +402,7 @@ class MemberHistoryClosure:
         on_journal_storage_open: Callable[[JournalStore], None] | None = None,
         imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
         reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
+        validated_summary: Callable[[HistoryJournalAnchor], JournalSummary | None] | None = None,
     ) -> None:
         self.store = store
         self.read_journal = read_journal
@@ -403,6 +410,7 @@ class MemberHistoryClosure:
         self.catalog = catalog
         self._imported_primary_state = imported_primary_state
         self._reference_anchor_resolver = reference_anchor
+        self._validated_summary_resolver = validated_summary
         self._summaries: OrderedDict[bytes, JournalSummary] = OrderedDict()
         self._summary_bytes = 0
         self._connection_factory = connection_factory
@@ -588,6 +596,31 @@ class MemberHistoryClosure:
         chunks = _prefix(
             self.read_journal(anchor.journal_id, anchor.prefix_bytes), anchor.prefix_bytes
         )
+        if self._validated_summary_resolver is not None:
+            supplied = self._validated_summary_resolver(anchor)
+            if supplied is not None:
+                self._pending_summary = supplied
+                try:
+                    if supplied.anchor != anchor.to_mapping():
+                        raise ProvenanceValidationError("validated summary has another anchor")
+                    digest = hashlib.sha256()
+                    for chunk in chunks:
+                        digest.update(chunk)
+                    if digest.hexdigest() != anchor.prefix_sha256:
+                        raise ProvenanceValidationError("canonical journal prefix identity changed")
+                    self._require_open()
+                    if self._on_journal_storage_open is not None and supplied._store is not None:
+                        self._on_journal_storage_open(supplied._store)
+                except BaseException:
+                    try:
+                        supplied.close()
+                    except BaseException:
+                        self._closing = True
+                        raise
+                    self._pending_summary = None
+                    raise
+                self._pending_summary = None
+                return supplied
         cached = self._summaries.get(key)
         if cached is not None:
             # Re-read the authenticated provider even on a cache hit. Exact byte

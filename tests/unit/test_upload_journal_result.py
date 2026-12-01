@@ -190,6 +190,41 @@ def test_retired_sealed_reader_keeps_its_original_grant_until_last_borrow_receiv
             assert not resources.pending
 
 
+def test_received_sealed_handles_return_their_existing_grants_before_the_next_opening(
+    tmp_path, *, journal_constructions
+):
+    from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
+
+    with sealed(tmp_path, journal_constructions=journal_constructions) as (_, factory, root, _, _):
+        resources = UploadJournalResultResources(journal_constructions.retain)
+        originals = []
+        try:
+            with factory() as session, session.begin():
+                for _ in range(8):
+                    original = resources.retain()
+                    originals.append(original)
+                    assert all(previous.construction.received for previous in originals[:-1])
+                    with result_owner.open_upload_journal_result(
+                        session,
+                        root,
+                        1,
+                        JOURNAL,
+                        catalog=source_owner.admission_provenance_catalog(),
+                        receiver=original,
+                    ) as summary:
+                        assert summary.journal_id == JOURNAL
+                        assert not original.construction.received
+                    assert summary.storage_received
+                    assert resources.capacity_available
+                resources.receive_retired()
+                assert not resources.pending
+        finally:
+            resources.close()
+        assert all(
+            original.construction.received and original.lease.received for original in originals
+        )
+
+
 def test_busy_sealed_result_leaves_the_same_completed_job_pending_for_retry(
     tmp_path, *, journal_constructions, upload_result_openings
 ):

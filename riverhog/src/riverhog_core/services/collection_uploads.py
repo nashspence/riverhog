@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import partial
 from itertools import islice
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from http_api_contracts import BrowseScalar, closed_literal_values
@@ -5225,7 +5226,12 @@ class SqlAlchemyCollectionUploadService:
             return True
         # Member cursors retain provisional accepted-prefix facts. Resolve the
         # complete current raw histories before recording closure success.
-        _validate_staged_canonical_journal_set(session, upload)
+        _validate_staged_canonical_journal_set(
+            session,
+            upload,
+            result_root=self._journal_validation_owner.root,
+            result_resources=result_resources,
+        )
         upload.provenance_closure_validated = True
         return True
 
@@ -6632,6 +6638,7 @@ def _staged_history_closure(
     catalog: ContractCatalog | None = None,
     imported_primary_state: Callable[[MemberHistoryDocument], Mapping[str, Any]] | None = None,
     reference_anchor: Callable[[Mapping[str, Any]], HistoryJournalAnchor] | None = None,
+    validated_summary: Callable[[HistoryJournalAnchor], JournalSummary | None] | None = None,
 ) -> MemberHistoryClosure:
     def read_structure(path: str) -> Iterator[bytes]:
         row = session.get(
@@ -6655,11 +6662,16 @@ def _staged_history_closure(
         catalog=admission_provenance_catalog() if catalog is None else catalog,
         imported_primary_state=imported_primary_state,
         reference_anchor=reference_anchor,
+        validated_summary=validated_summary,
     )
 
 
 def _validate_staged_canonical_journal_set(
-    session: Session, upload: CollectionUploadRecord
+    session: Session,
+    upload: CollectionUploadRecord,
+    *,
+    result_root: Path,
+    result_resources: UploadJournalResultResources,
 ) -> None:
     """Resolve complete current history in one existing terminal transaction.
 
@@ -6667,12 +6679,32 @@ def _validate_staged_canonical_journal_set(
     This disposable corpus belongs only to this synchronous terminal attempt;
     interruption restarts its current-byte checks, never a cached success.
     """
-    from .upload_journal_result import prepare_upload_journal_result
+    from .upload_journal_result import open_upload_journal_result, prepare_upload_journal_result
     from .upload_terminal_primary import selected_upload_terminal_primary_state
     from .upload_terminal_reference import selected_upload_terminal_reference_anchor
 
     collection_id = upload.collection_id
     catalog = admission_provenance_catalog()
+
+    def terminal_summary(anchor: HistoryJournalAnchor) -> JournalSummary | None:
+        journal = session.get(
+            CollectionUploadProvenanceJournalRecord, (collection_id, anchor.journal_id)
+        )
+        if journal is None or journal.state != "sealed":
+            raise Conflict("canonical provenance source is absent or unsealed")
+        if _sealed_journal_history_anchor(journal) != anchor:
+            return None
+        # The existing owner retains the actual opening and returned handle.
+        # Earlier prefixes keep their own effective graph validation.
+        return open_upload_journal_result(
+            session,
+            result_root,
+            collection_id,
+            anchor.journal_id,
+            catalog=catalog,
+            receiver=result_resources.retain(),
+        )
+
     with (
         CanonicalCorpusValidator() as corpus,
         _staged_history_closure(
@@ -6693,6 +6725,7 @@ def _validate_staged_canonical_journal_set(
                 catalog=catalog,
                 corpus=corpus,
             ),
+            validated_summary=terminal_summary,
         ) as closure,
     ):
         count = 0

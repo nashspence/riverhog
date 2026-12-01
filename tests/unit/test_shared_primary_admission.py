@@ -876,10 +876,7 @@ def test_real_member_turns_share_primary_admission_with_independent_record_exten
         assert all(not owner.has_pending and not owner.result_resources.pending for owner in owners)
         shared = [row for row in work.calls if row["journal_id"] == case.material.anchor.journal_id]
         terminal = [row for row in shared if row["phase"] == "terminal"]
-        assert [(row["owner"], row["input_octets"]) for row in terminal] == [
-            ("history", len(case.material.raw)),
-        ]
-        assert all(row["native_advances"] > 0 for row in terminal)
+        assert terminal == []
         terminal_summaries = [
             row
             for row in work.summary_requests
@@ -890,8 +887,7 @@ def test_real_member_turns_share_primary_admission_with_independent_record_exten
             case.material.anchor.to_mapping(),
         ]
         assert all(row["returned_anchor"] == row["anchor"] for row in terminal_summaries)
-        assert terminal_summaries[0]["native_advances"] > 0
-        assert terminal_summaries[1]["native_advances"] == 0
+        assert all(row["native_advances"] == 0 for row in terminal_summaries)
         assert [row["catalog_source_octets"] for row in terminal_summaries] == [
             len(case.material.raw),
             len(case.material.prefix),
