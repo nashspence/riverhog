@@ -69,7 +69,19 @@ class MemberHistoryStore:
                 return
         raise ValueError("member history set lacks its terminal")
 
-    def descriptor(self, binding: MemberHistoryBinding) -> MemberHistoryDocument:
+    def descriptor(
+        self,
+        binding: MemberHistoryBinding,
+        *,
+        on_root_page: Callable[[RecordPage], None] | None = None,
+        on_import_page: Callable[[RecordPage], None] | None = None,
+    ) -> MemberHistoryDocument:
+        """Verify both complete sets, optionally consuming their current pages.
+
+        Page callbacks run during verification. Their effects must remain private
+        and be discarded if any page, final commitment or cleanup fails. Returning
+        the descriptor still requires both complete sets and confirmed heads close.
+        """
         history = binding.verify_descriptor(
             read_bounded_history_object(
                 self.read_object(member_history_object_path(binding.history_sha256)),
@@ -78,12 +90,20 @@ class MemberHistoryStore:
         )
         verify_member_history_sets(
             history,
-            root_pages=self.pages(history.roots),
-            import_pages=self.pages(history.imports),
+            root_pages=self._consume_pages(history.roots, on_root_page),
+            import_pages=self._consume_pages(history.imports, on_import_page),
             connection_factory=self._connection_factory,
             on_storage_open=self._on_storage_open,
         )
         return history
+
+    def _consume_pages(
+        self, authority: RecordSetRef, consume: Callable[[RecordPage], None] | None
+    ) -> Iterator[RecordPage]:
+        for page in self.pages(authority):
+            yield page
+            if consume is not None:
+                consume(page)
 
     def roots(self, binding: MemberHistoryBinding, *, extent: str) -> Iterator[MemberHistoryRoot]:
         if extent not in (BOUND_HISTORY_EXTENT, RETAINED_HISTORY_EXTENT):

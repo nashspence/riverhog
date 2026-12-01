@@ -374,9 +374,9 @@ def test_primary_advice_reuses_verified_sets_with_a_fresh_exact_descriptor(
     descriptor = MemberHistoryStore.descriptor
     read_structure = recovery_module.PreparedCanonicalProvenanceArchiveReader.read_structure
 
-    def visit(store, binding):
+    def visit(store, binding, **pages):
         visits[binding.history_sha256] += 1
-        return descriptor(store, binding)
+        return descriptor(store, binding, **pages)
 
     def read(reader, path):
         reads[path] += 1

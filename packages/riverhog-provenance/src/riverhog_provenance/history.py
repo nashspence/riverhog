@@ -22,8 +22,6 @@ from riverhog_archive_contracts import (
     MemberHistoryRoot,
     MemberHistoryStore,
     RecordPage,
-    RecordSetCommitment,
-    RecordSetRef,
     history_record_page_object_path,
     member_history_object_path,
     provenance_structure_identity,
@@ -738,30 +736,24 @@ class MemberHistoryClosure:
             }
         )
 
-    def _history_pages(self, authority: RecordSetRef) -> Iterator[RecordPage]:
-        commitment = RecordSetCommitment(authority.schema_id)
-        for page in self.store.pages(authority):
-            self._require_open()
-            self._object(history_record_page_object_path(authority.records_sha256, page.ordinal))
-            for row in page.records:
-                commitment.update(row["key"], row["value"])
-            yield page
-        if commitment.ref() != authority:
-            raise ProvenanceValidationError("member history selection changed during reading")
-
     def _visit_history(self, binding: MemberHistoryBinding, extent: str) -> None:
         self._require_open()
-        history = self.store.descriptor(binding)
-        self._object(member_history_object_path(binding.history_sha256))
-        # The descriptor already verifies both complete sets. Reuse that exact
-        # selection and register objects while consuming each bounded page;
-        # verify the consumed commitment again before completing this visit.
-        for page in self._history_pages(history.roots):
+
+        def roots(page: RecordPage) -> None:
+            self._require_open()
+            self._object(
+                history_record_page_object_path(page.authority.records_sha256, page.ordinal)
+            )
             for row in page.records:
                 selected = MemberHistoryRoot.from_mapping(row["value"])
                 if extent == RETAINED_HISTORY_EXTENT or selected.inclusion == "bound":
                     self._snapshot(selected.journal)
-        for page in self._history_pages(history.imports):
+
+        def imports(page: RecordPage) -> None:
+            self._require_open()
+            self._object(
+                history_record_page_object_path(page.authority.records_sha256, page.ordinal)
+            )
             for row in page.records:
                 imported = MemberHistoryImport.from_mapping(row["value"])
                 source_binding = self._accept_import(imported)
@@ -778,6 +770,20 @@ class MemberHistoryClosure:
                 ).fetchone()
                 if cycle:
                     raise ProvenanceValidationError("cyclic member-history imports")
+
+        # No journal execution or accepted membership escapes this tentative
+        # visit. Late set/fence/cleanup failures restore the preceding worklist.
+        self._execute("SAVEPOINT history_visit").close()
+        try:
+            self.store.descriptor(binding, on_root_page=roots, on_import_page=imports)
+            self._object(member_history_object_path(binding.history_sha256))
+        except BaseException:
+            if not self._closing:
+                self._execute("ROLLBACK TO history_visit").close()
+            raise
+        finally:
+            if not self._closing:
+                self._execute("RELEASE history_visit").close()
 
     def _accept_import(self, imported: MemberHistoryImport) -> MemberHistoryBinding:
         self._require_open()
