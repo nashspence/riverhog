@@ -457,7 +457,7 @@ def prepare_history_record(
     if owner._cache is None or owner._cache.ordinal != ordinal:
         owner._cache = owner.reader.history_page(owner.authority, ordinal)
     source = owner._cache
-    if source.terminal:
+    if source.terminal and not source.records:
         if item != 0 or checkpoint.ref() != owner.authority:
             raise StaleArchiveTask("history set terminal does not cover its exact authority")
         page = PreparedHistoryRecord(
@@ -484,6 +484,9 @@ def prepare_history_record(
             raise ValueError("history record set schema is invalid")
         following = checkpoint.append(record["key"], record["value"])
         last = item + 1 == len(source.records)
+        terminal = last and source.terminal
+        if terminal and following.ref() != owner.authority:
+            raise StaleArchiveTask("history set terminal does not cover its exact authority")
         page = PreparedHistoryRecord(
             key,
             row,
@@ -495,7 +498,7 @@ def prepare_history_record(
             following.to_json_bytes().decode(),
             following.count,
             bound_roots + int(bound_journal is not None),
-            False,
+            terminal,
         )
     owner._prepared = page
     return page

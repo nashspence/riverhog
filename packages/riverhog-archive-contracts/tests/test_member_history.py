@@ -112,7 +112,7 @@ def test_builder_and_store_preserve_large_selection_across_pages_without_order_d
             assert len(tuple(store.roots(binding, extent="bound-and-required-history"))) == 193
             pages = tuple(store.pages(history.roots))
             assert pages[-1].terminal
-            assert len(pages) == 5
+            assert len(pages) == 4
             objects.pop(
                 history_record_page_object_path(history.roots.records_sha256, pages[-1].ordinal)
             )
