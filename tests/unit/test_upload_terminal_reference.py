@@ -301,7 +301,22 @@ def test_terminal_reference_fanout_does_not_multiply_current_source_bytes(
             assert len(observed.references) == roots
             assert all(point["sql_statements"] == 3 for point in observed.references)
             assert all(point["native_metadata_queries"] == 2 for point in observed.references)
-            assert len(observed.raw_admissions) == case.source_count
+            full_selections = 2 * case.source_count
+            assert (
+                observed.native_openings
+                == observed.native_result_openings
+                == observed.workspace_leases
+                == full_selections
+            )
+            assert len(observed.raw_admissions) == case.source_count + full_selections
+            assert set(Counter(observed.opening_journals).values()) == {2}
+            assert set(Counter(row["journal_id"] for row in observed.raw_admissions).values()) == {
+                3
+            }
+            assert len(observed.raw_current_checks) == case.source_count
+            assert all(row["sql_statements"] == 2 for row in observed.raw_admissions)
+            assert all(row["sql_statements"] == 1 for row in observed.raw_current_checks)
+            assert not observed.validations and observed.advances == 0
             samples.append(
                 {
                     "roots": roots,
@@ -390,14 +405,28 @@ def test_terminal_reference_cold_corruption_interruption_and_retry_receive_origi
             assert not owner.has_pending and not owner.result_resources.pending
         _received(retried)
         assert _state(case) == (1, True, None)
-        assert len(retried.raw_admissions) == case.source_count
-        assert Counter(row["journal_id"] for row in retried.raw_admissions) == Counter(
-            row["journal_id"] for row in aborted.raw_admissions
+        assert len(retried.raw_admissions) == 3 * case.source_count
+        retried_admissions = Counter(row["journal_id"] for row in retried.raw_admissions)
+        aborted_admissions = Counter(row["journal_id"] for row in aborted.raw_admissions)
+        assert set(retried_admissions.values()) == {3}
+        # Interruption can precede some history selections, after complete corpus admission.
+        assert set(aborted_admissions) == set(retried_admissions)
+        assert set(aborted_admissions.values()) <= {2, 3}
+        assert aborted_admissions <= retried_admissions
+        assert len(aborted.raw_admissions) == case.source_count + aborted.native_openings
+        assert (
+            len(aborted.raw_current_checks) == len(retried.raw_current_checks) == case.source_count
+        )
+        assert (
+            retried.native_openings
+            == retried.native_result_openings
+            == retried.workspace_leases
+            == 2 * case.source_count
         )
         assert all(current is not seen[0] for current in retried.corpora)
 
 
-def test_terminal_cached_summary_rechecks_raw_bytes_before_history_success(tmp_path, monkeypatch):
+def test_terminal_frozen_summary_rechecks_raw_bytes_before_history_success(tmp_path, monkeypatch):
     with _staged_references(tmp_path, monkeypatch, padding=128) as case:
         _prepare_terminal(case)
         original = service_owner._staged_history_closure
@@ -410,7 +439,10 @@ def test_terminal_cached_summary_rechecks_raw_bytes_before_history_success(tmp_p
             def resolve(*args, **options):
                 if not changed:
                     identity = case.shared_anchor.journal_id
-                    assert any(s.journal_id == identity for s in result._summaries.values())
+                    assert observed.opening_journals.count(identity) == 1
+                    assert any(row["journal_id"] == identity for row in observed.corpus_sources)
+                    assert len(observed.reads[identity]) == 1
+                    assert observed.reads[identity][0]["octets"] == len(case.shared)
                     chunk = session.get(Chunk, (case.collection_id, identity, 0))
                     raw = bytes(chunk.content)
                     replacement = raw.replace(b"x" * 128, b"y" + b"x" * 127, 1)
