@@ -225,47 +225,50 @@ def _begin(
         row = session.get(Scan, (source.collection_id, source.journal_id), with_for_update=True)
         if row is None or row.attempt_id != source.attempt_id:
             return None
-        if row.directory_id != source.directory_id or row.union_algorithm != EPOCH_UNION_ALGORITHM:
-            raise RuntimeError("epoch union checkpoint binding differs from its source")
-        header = _decode(row.union_cursor_json)
-        fact_count = TopologyCaptureCheckpoint.from_json(row.topology_cursor_json).facts
-        work = _Work(
-            source,
-            row.version,
-            row.union_next_frame,
-            row.union_state,
-            row.union_cursor_json,
-            header,
-            fact_count,
-        )
+        return _restore(session, source, row)
+
+
+def _restore(
+    session: Session, source: source_owner._UploadJournalValidationWork, row: Scan
+) -> _Work | None:
+    if row.directory_id != source.directory_id or row.union_algorithm != EPOCH_UNION_ALGORITHM:
+        raise RuntimeError("epoch union checkpoint binding differs from its source")
+    header = _decode(row.union_cursor_json)
+    fact_count = TopologyCaptureCheckpoint.from_json(row.topology_cursor_json).facts
+    work = _Work(
+        source,
+        row.version,
+        row.union_next_frame,
+        row.union_state,
+        row.union_cursor_json,
+        header,
+        fact_count,
+    )
+    if not 0 <= work.frame <= source.cursor.frame_count or not 0 <= header.consumed <= fact_count:
+        raise RuntimeError("epoch union checkpoint extent differs from its source")
+    if work.state == "complete" and (
+        work.frame != source.cursor.frame_count
+        or header.phase != "frame"
+        or header.consumed != fact_count
+    ):
+        raise RuntimeError("completed epoch union checkpoint differs from its source")
+    if header.last_source is not None:
+        frame, array, item, digest = header.last_source
+        fact = session.get(Fact, _key(source, frame, array, item))
         if (
-            not 0 <= work.frame <= source.cursor.frame_count
-            or not 0 <= header.consumed <= fact_count
+            frame > work.frame
+            or fact is None
+            or fact.directory_id != source.directory_id
+            or fact.json_sha256 != digest
         ):
-            raise RuntimeError("epoch union checkpoint extent differs from its source")
-        if work.state == "complete" and (
-            work.frame != source.cursor.frame_count
-            or header.phase != "frame"
-            or header.consumed != fact_count
-        ):
-            raise RuntimeError("completed epoch union checkpoint differs from its source")
-        if header.last_source is not None:
-            frame, array, item, digest = header.last_source
-            fact = session.get(Fact, _key(source, frame, array, item))
-            if (
-                frame > work.frame
-                or fact is None
-                or fact.directory_id != source.directory_id
-                or fact.json_sha256 != digest
-            ):
-                raise RuntimeError("epoch union checkpoint lost its last source fact")
-        if header.last_arc is not None and session.get(Arc, _key(source, *header.last_arc)) is None:
-            raise RuntimeError("epoch union checkpoint lost its last published arc")
-        if row.state == "deferred" or row.topology_state == "deferred":
-            return replace(work, state="deferred")
-        if row.state != "complete" or row.topology_state != "complete":
-            return None
-        return work
+            raise RuntimeError("epoch union checkpoint lost its last source fact")
+    if header.last_arc is not None and session.get(Arc, _key(source, *header.last_arc)) is None:
+        raise RuntimeError("epoch union checkpoint lost its last published arc")
+    if row.state == "deferred" or row.topology_state == "deferred":
+        return replace(work, state="deferred")
+    if row.state != "complete" or row.topology_state != "complete":
+        return None
+    return work
 
 
 @dataclass(frozen=True, slots=True)

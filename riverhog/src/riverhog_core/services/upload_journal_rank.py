@@ -225,69 +225,72 @@ def _begin(
         row = session.get(Scan, (source.collection_id, source.journal_id))
         if row is None or row.version != parent.version or row.attempt_id != source.attempt_id:
             return None
-        if row.rank_algorithm != EPOCH_RANK_ALGORITHM:
-            raise RuntimeError("epoch rank algorithm differs from its retained attempt")
-        header = _decode(row.rank_cursor_json)
-        work = _Work(parent, row.rank_state, row.rank_cursor_json, header)
-        if parent.state == "deferred":
-            return replace(work, state="deferred")
-        if not _current(session, work):
-            return None
-        terminal = (
-            header.epoch == parent.header.epoch + 1
-            and header.kind == GRAPH_KINDS[0]
-            and header.phase == "graph"
-        )
-        if header.epoch > parent.header.epoch + 1 or (work.state == "complete") != terminal:
-            raise RuntimeError("epoch rank extent differs from its captured unions")
-        if header.phase != "graph":
-            graph = session.get(Graph, union._key(source, header.epoch, header.kind))
-            if (
-                graph is None
-                or graph.state != "complete"
-                or (graph.vertex_count, graph.arc_count) != (header.vertices, header.arcs)
-            ):
-                raise RuntimeError("epoch rank lost its declared union counters")
-        if header.last_vertex is not None:
-            epoch, kind, vertex, degree, position, ready = header.last_vertex
-            retained_vertex = session.get(Ranked, union._key(source, epoch, kind, vertex))
-            if retained_vertex is None or (
-                retained_vertex.remaining_degree,
-                retained_vertex.rank,
-                retained_vertex.ready,
-            ) != (degree, position, ready):
-                raise RuntimeError("epoch rank lost its last published vertex")
+        return _restore(session, parent, row)
+
+
+def _restore(session: Session, parent: union._Work, row: Scan) -> _Work | None:
+    source = parent.source
+    if row.rank_algorithm != EPOCH_RANK_ALGORITHM:
+        raise RuntimeError("epoch rank algorithm differs from its retained attempt")
+    header = _decode(row.rank_cursor_json)
+    work = _Work(parent, row.rank_state, row.rank_cursor_json, header)
+    if parent.state == "deferred":
+        return replace(work, state="deferred")
+    if not _current(session, work):
+        return None
+    terminal = (
+        header.epoch == parent.header.epoch + 1
+        and header.kind == GRAPH_KINDS[0]
+        and header.phase == "graph"
+    )
+    if header.epoch > parent.header.epoch + 1 or (work.state == "complete") != terminal:
+        raise RuntimeError("epoch rank extent differs from its captured unions")
+    if header.phase != "graph":
+        graph = session.get(Graph, union._key(source, header.epoch, header.kind))
         if (
-            header.last_arc is not None
-            and session.get(Arc, union._key(source, *header.last_arc)) is None
+            graph is None
+            or graph.state != "complete"
+            or (graph.vertex_count, graph.arc_count) != (header.vertices, header.arcs)
         ):
-            raise RuntimeError("epoch rank lost its last processed arc")
-        if header.last_graph is not None:
-            epoch, kind = header.last_graph[:2]
-            retained_graph = session.get(Result, union._key(source, epoch, kind))
-            if (
-                retained_graph is None
-                or (
-                    retained_graph.state,
-                    retained_graph.vertex_count,
-                    retained_graph.arc_count,
-                    retained_graph.settled_vertices,
-                    retained_graph.visited_arcs,
-                )
-                != header.last_graph[2:]
-            ):
-                raise RuntimeError("epoch rank lost its last graph result")
-        if header.active is not None:
-            retained = session.get(
-                Ranked, union._key(source, header.epoch, header.kind, header.active)
+            raise RuntimeError("epoch rank lost its declared union counters")
+    if header.last_vertex is not None:
+        epoch, kind, vertex, degree, position, ready = header.last_vertex
+        retained_vertex = session.get(Ranked, union._key(source, epoch, kind, vertex))
+        if retained_vertex is None or (
+            retained_vertex.remaining_degree,
+            retained_vertex.rank,
+            retained_vertex.ready,
+        ) != (degree, position, ready):
+            raise RuntimeError("epoch rank lost its last published vertex")
+    if (
+        header.last_arc is not None
+        and session.get(Arc, union._key(source, *header.last_arc)) is None
+    ):
+        raise RuntimeError("epoch rank lost its last processed arc")
+    if header.last_graph is not None:
+        epoch, kind = header.last_graph[:2]
+        retained_graph = session.get(Result, union._key(source, epoch, kind))
+        if (
+            retained_graph is None
+            or (
+                retained_graph.state,
+                retained_graph.vertex_count,
+                retained_graph.arc_count,
+                retained_graph.settled_vertices,
+                retained_graph.visited_arcs,
             )
-            if (
-                retained is None
-                or retained.remaining_degree != 0
-                or retained.ready
-                or retained.rank != header.settled - 1
-            ):
-                raise RuntimeError("epoch rank lost its active adjacency vertex")
+            != header.last_graph[2:]
+        ):
+            raise RuntimeError("epoch rank lost its last graph result")
+    if header.active is not None:
+        retained = session.get(Ranked, union._key(source, header.epoch, header.kind, header.active))
+        if (
+            retained is None
+            or retained.remaining_degree != 0
+            or retained.ready
+            or retained.rank != header.settled - 1
+        ):
+            raise RuntimeError("epoch rank lost its active adjacency vertex")
     return work
 
 
