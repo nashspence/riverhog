@@ -1,0 +1,44 @@
+{
+  "campaign_scope": "Native reference is not a blanket dependency for independent campaign performance or cost-benefit work. Aggregate 3 seconds per file plus 30 seconds of genuinely nongrowing work is a campaign target whose exact workload/configuration and production qualification belong to issue1006; this reference supplies no new campaign-budget pass.",
+  "delta_base": "4a6a863e556f93e505728e21d8e6e2b9dc01190b",
+  "full_patch_and_bundle_base": "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af",
+  "inspected_main": "806017f830e9be3b30b24e6a9534bf233049cd1c",
+  "latest_inspected_maintainer_direction": "https://github.com/nashspence/riverhog/issues/991#issuecomment-7294823695",
+  "limits": {
+    "destination_includes": "Six outputs, shared completion, next generation, verification, original receiving, cleanup and independent recovery; no reset.",
+    "publication_process_seconds": 360,
+    "shared_destination_seconds": 240,
+    "source_publication_seconds": 240
+  },
+  "new_commits": [
+    {
+      "id": "9a2b7e10557a2df78b2f8f8e1ec65eeb50b9e2f6",
+      "purpose": "Retain accepted rank boundaries and complete bounded Native work"
+    },
+    {
+      "id": "e4eb0cb92b138daaa8dd47837e8ff52e9f6df6e6",
+      "purpose": "Make rank and Native completion owner types explicit"
+    },
+    {
+      "id": "27f097d63efadd84125e2dd55c9271778561f214",
+      "purpose": "Reuse prepared replay metadata and notify catalog writer availability"
+    },
+    {
+      "id": "f14388c4d19f1acd547c5e849efdccff6855e456",
+      "purpose": "Keep selected custody yields behind fresh stage exhaustion"
+    }
+  ],
+  "prior_reference": "abd1364390e2ca321ad9805118a745d81190b277",
+  "qualification": "Reference for independent evaluation, not qualified to land. General linear growth is disproved for the present Native fallback. Final publication06 failed the original shared destination deadline at 240.027527 seconds and was terminated by the outer 360-second watchdog before process exit, despite recording application cleanup first. Full integration, executed PostgreSQL, full Native package and required PR CI remain with the integration owner. Per the latest maintainer direction, this Native reference is not a blanket dependency for independent campaign performance work.",
+  "receipts": "Every experiment retains its exact source, original exit and available source inventories. Development source-content correspondences are explicit; original receipts are not relabeled.",
+  "repository": "nashspence/riverhog",
+  "source_commit": "f14388c4d19f1acd547c5e849efdccff6855e456",
+  "source_ref": "refs/heads/work/991-preserved-history",
+  "source_tree": "74a064741837b1ebeb284f181f5d3e5094714df7",
+  "toolchain": {
+    "age": "1.3.1",
+    "age_sha256": "2e305637f2a0555305e21c17fb74446acbb39b53135d43d4b744e50c287133a5",
+    "python": "3.12.3",
+    "uv": "0.11.24"
+  }
+}

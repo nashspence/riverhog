@@ -1,0 +1,39 @@
+{
+  "all_late_metrics_identical": true,
+  "cached_false_probe_per_selected_turn": 1,
+  "distinct_workflow_turns": 256,
+  "late_metrics": {
+    "capacity_deferrals": 0,
+    "completion_rows": 0,
+    "history_current_checks": 29,
+    "history_declaration_turns": 0,
+    "member_checks": 1,
+    "native_openings": 2,
+    "prepared_atoms": 4,
+    "producer_rows": 3,
+    "producer_steps": 12,
+    "source_admissions": 20,
+    "source_frame_octets": 11206,
+    "source_frame_reads": 2,
+    "turns": 15
+  },
+  "late_refusal_branch": {
+    "file": "riverhog/src/riverhog_core/services/upload_primary_facts.py",
+    "line": 548,
+    "meaning": "same-owner pending job state outside LIVE_STATES; no prepared index adopted"
+  },
+  "late_refusals": 217,
+  "observer_sha256": "07181670dad0f212323756addde721d0620bbea863c7fbdf98d9853f6cdbcfaf",
+  "original_result": {
+    "development_worktree": true,
+    "elapsed_seconds": 117.15790663499865,
+    "exit_code": 1,
+    "original_process_exit_received": true,
+    "source_unchanged": true,
+    "timed_out": false
+  },
+  "pipeline_false_returns_including_cache_probes": 434,
+  "pipeline_true_returns": 39,
+  "return_trace_sha256": "2a9cb885c3357b81d7c0bf3594289f24dfccade02d4bf5ca9bac2e8c03a02ef6",
+  "scope": "Observer-only original on unchanged product+test source; unchanged 256-turn test bound. Exact job phase was not logged; return branch proves non-live phase after matching owner check."
+}

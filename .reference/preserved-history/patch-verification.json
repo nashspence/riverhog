@@ -1,0 +1,110 @@
+{
+  "checks": [
+    {
+      "actual_tree": "74a064741837b1ebeb284f181f5d3e5094714df7",
+      "base": "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af",
+      "bytes": 1597501,
+      "commands": [
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/workspace/scratch/c629a31b842a/riverhog",
+            "read-tree",
+            "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af"
+          ],
+          "exit_code": 0,
+          "original_process_exit_received": true,
+          "stderr": "",
+          "stdout": ""
+        },
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/workspace/scratch/c629a31b842a/riverhog",
+            "apply",
+            "--cached",
+            "--binary",
+            "--whitespace=nowarn",
+            "/workspace/scratch/c629a31b842a/reference-stage/.reference/preserved-history/source.patch"
+          ],
+          "exit_code": 0,
+          "original_process_exit_received": true,
+          "stderr": "",
+          "stdout": ""
+        },
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/workspace/scratch/c629a31b842a/riverhog",
+            "write-tree"
+          ],
+          "exit_code": 0,
+          "original_process_exit_received": true,
+          "stderr": "",
+          "stdout": "74a064741837b1ebeb284f181f5d3e5094714df7\n"
+        }
+      ],
+      "expected_tree": "74a064741837b1ebeb284f181f5d3e5094714df7",
+      "independent_index": true,
+      "patch": "source.patch",
+      "sha256": "75f3ab21330f0a730d34137c0bb65c62003afca0283403d79255d6aec673daa1",
+      "source": "f14388c4d19f1acd547c5e849efdccff6855e456"
+    },
+    {
+      "actual_tree": "74a064741837b1ebeb284f181f5d3e5094714df7",
+      "base": "4a6a863e556f93e505728e21d8e6e2b9dc01190b",
+      "bytes": 262198,
+      "commands": [
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/workspace/scratch/c629a31b842a/riverhog",
+            "read-tree",
+            "4a6a863e556f93e505728e21d8e6e2b9dc01190b"
+          ],
+          "exit_code": 0,
+          "original_process_exit_received": true,
+          "stderr": "",
+          "stdout": ""
+        },
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/workspace/scratch/c629a31b842a/riverhog",
+            "apply",
+            "--cached",
+            "--binary",
+            "--whitespace=nowarn",
+            "/workspace/scratch/c629a31b842a/reference-stage/.reference/preserved-history/delta-from-4a.patch"
+          ],
+          "exit_code": 0,
+          "original_process_exit_received": true,
+          "stderr": "",
+          "stdout": ""
+        },
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/workspace/scratch/c629a31b842a/riverhog",
+            "write-tree"
+          ],
+          "exit_code": 0,
+          "original_process_exit_received": true,
+          "stderr": "",
+          "stdout": "74a064741837b1ebeb284f181f5d3e5094714df7\n"
+        }
+      ],
+      "expected_tree": "74a064741837b1ebeb284f181f5d3e5094714df7",
+      "independent_index": true,
+      "patch": "delta-from-4a.patch",
+      "sha256": "8585bc1e27de72b1968e599eea25d699efe37a8c5adc3b8a523e68c359278f22",
+      "source": "f14388c4d19f1acd547c5e849efdccff6855e456"
+    }
+  ]
+}

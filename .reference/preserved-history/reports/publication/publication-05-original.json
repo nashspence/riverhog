@@ -1,0 +1,8 @@
+{
+  "elapsed_seconds": 351.2746499040004,
+  "exit_code": 1,
+  "original_child_exit_received": true,
+  "process_deadline_seconds": 360,
+  "runtime_removed_after_original_child_received": false,
+  "timed_out": false
+}

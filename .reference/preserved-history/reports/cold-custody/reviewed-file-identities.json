@@ -1,0 +1,22 @@
+{
+  "riverhog/src/riverhog_core/services/archive_finalization_pipeline.py": {
+    "bytes": 4655,
+    "sha256": "de1d916f3b8bfd4a780a5b6890c372b02f8332bc16b2922cb16eda69730d0741"
+  },
+  "riverhog/src/riverhog_core/services/collection_uploads.py": {
+    "bytes": 454040,
+    "sha256": "f2f1de3c469efe3af566600236758b6bcafad94259f603956a968ddf09a70921"
+  },
+  "tests/unit/test_archive_finalizer_registration.py": {
+    "bytes": 9211,
+    "sha256": "d01caf5ca3c870727aca7dd9ed2ad42db899364bf284e30cd3004de4c708433b"
+  },
+  "tests/unit/test_collection_finalization_plan.py": {
+    "bytes": 10200,
+    "sha256": "8c4aafe6ab4e1095ebcaf184c48f700011e13f72ecd44dc7887cd3ebbad4e3aa"
+  },
+  "tests/unit/test_finalization_custody_yield.py": {
+    "bytes": 11402,
+    "sha256": "0683b5180780488ab7b638e82c85ffc89e07f3c1f575851e8efdcce18f94475f"
+  }
+}

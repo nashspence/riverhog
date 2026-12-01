@@ -1,0 +1,21 @@
+{
+  "frozen_observer_sha256": "a0d6c51da013bef1d5aba3aa2a193d090309ede743831ca2ad27812fd4f2d569",
+  "head": "f14388c4d19f1acd547c5e849efdccff6855e456",
+  "helper_source_sha256": "f34865bb79ec707666363812002b8306f3ab2bfd3f77af293e000bfb339cf8c6",
+  "method": "Exact sha/identity/source_identity helpers extracted verbatim from the frozen observer; no observer main or product runtime executed.",
+  "observed_at_utc": "2026-11-30T23:42:55.093269+00:00",
+  "observed_monotonic": 11430.756798262,
+  "original_process_receipt": {
+    "elapsed_seconds": 360.1165668020003,
+    "exit_code": -15,
+    "original_child_exit_received": true,
+    "process_deadline_seconds": 360,
+    "runtime_removed_after_original_child_received": false,
+    "timed_out": true
+  },
+  "scope": "Parent post-receipt observation after watchdog exit was received; this is not a child result or normal child exit.",
+  "source_unchanged": true,
+  "status": "",
+  "tracked_files": 2613,
+  "tree": "74a064741837b1ebeb284f181f5d3e5094714df7"
+}

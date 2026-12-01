@@ -1,0 +1,40 @@
+{
+  "diagnostic_scope": "Diagnostic-01 failed to import the repository scripts package before running tests; diagnostic-02 traced the unchanged failing 256-turn control. Its observed refusal branch and flat metrics are preserved in diagnostic-02/summary.json.",
+  "driver_scope": "Direct test drivers admit one existing primary-retirement unit after False, join the actual worker, and receive its original. The 256-turn limit remains unchanged. No custody priming or fabricated receipts.",
+  "file_identities": "freeze-files.json",
+  "measured_witness": "controls-02/cold-custody-turns.json",
+  "no_active_tests_profiles_or_edits": true,
+  "original_processes_received": true,
+  "positive_receipts": {
+    "controls-02": {
+      "development_worktree": true,
+      "elapsed_seconds": 103.11398423799983,
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "source_unchanged": true,
+      "timed_out": false
+    },
+    "lint-02": {
+      "development_worktree": true,
+      "elapsed_seconds": 1.24272939399998,
+      "exit_code": 0,
+      "original_process_exit_received": true,
+      "source_unchanged": true,
+      "timed_out": false
+    }
+  },
+  "preserved_negative_receipts": [
+    "controls-01/result.json",
+    "diagnostic-01/result.json",
+    "diagnostic-02/result.json",
+    "/workspace/scratch/c629a31b842a/evidence/baseline-registration-custody/result.json"
+  ],
+  "product_scope": [
+    "ArchiveFinalizationStagePlan continues fixed idle stages but stops after any selected dynamic child turn",
+    "Admission wrapping preserves the selected-stage disposition"
+  ],
+  "qualification_limit": "These are unchanged development-worktree receipts; root clean-source gate and full workload witness are still required. Earlier full-workload failures remain preserved.",
+  "recommended_clean_gate": "final-selection.json",
+  "source_base": "27f097d63efadd84125e2dd55c9271778561f214",
+  "status": "ready for parent clean-source freeze and qualification"
+}

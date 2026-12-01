@@ -1,0 +1,412 @@
+{
+  "artifacts": [
+    ".reference/README.md",
+    ".reference/proffer.json",
+    ".reference/preserved-history/source.patch",
+    ".reference/preserved-history/delta-from-4a.patch",
+    ".reference/preserved-history/source.bundle",
+    ".reference/preserved-history/source.json",
+    ".reference/preserved-history/evidence.tar.xz",
+    ".reference/preserved-history/SHA256SUMS.json",
+    ".reference/preserved-history/verify.py",
+    ".reference/preserved-history/bundle-verification.json",
+    ".reference/preserved-history/bundle-command.json",
+    ".reference/preserved-history/patch-verification.json",
+    ".reference/preserved-history/reports/README.md",
+    ".reference/preserved-history/reports/proof/analysis.md",
+    ".reference/preserved-history/reports/proof/native-promotion-review.md",
+    ".reference/preserved-history/reports/proof/completion-review.md",
+    ".reference/preserved-history/reports/proof/source-scoped-index.json",
+    ".reference/preserved-history/reports/proof/native-family-results.json",
+    ".reference/preserved-history/reports/proof/native-family-original.json",
+    ".reference/preserved-history/reports/proof/core-native-results.json",
+    ".reference/preserved-history/reports/proof/core-native-original.json",
+    ".reference/preserved-history/reports/publication/publication-05-handoff.md",
+    ".reference/preserved-history/reports/publication/publication-04-original.json",
+    ".reference/preserved-history/reports/publication/publication-05-original.json",
+    ".reference/preserved-history/reports/publication/composed-27f-handoff.md",
+    ".reference/preserved-history/reports/publication/composed-27f-results.json",
+    ".reference/preserved-history/reports/cold-custody/review-initial.md",
+    ".reference/preserved-history/reports/cold-custody/review.md",
+    ".reference/preserved-history/reports/cold-custody/development-handoff.json",
+    ".reference/preserved-history/reports/cold-custody/reviewed-file-identities.json",
+    ".reference/preserved-history/reports/cold-custody/failed-diagnostic-summary.json",
+    ".reference/preserved-history/reports/cold-custody/development-turns.json",
+    ".reference/preserved-history/reports/cold-custody/baseline-4a-original.json",
+    ".reference/preserved-history/reports/cold-custody/previous-27f-original.json",
+    ".reference/preserved-history/reports/cold-custody/controls-01-original.json",
+    ".reference/preserved-history/reports/cold-custody/diagnostic-01-original.json",
+    ".reference/preserved-history/reports/cold-custody/diagnostic-02-original.json",
+    ".reference/preserved-history/reports/cold-custody/controls-02-original.json",
+    ".reference/preserved-history/reports/cold-custody/lint-01-original.json",
+    ".reference/preserved-history/reports/cold-custody/lint-02-original.json",
+    ".reference/preserved-history/reports/cold-custody/final-lint-04-original.json",
+    ".reference/preserved-history/reports/cold-custody/final-cold-wake-custody-original.json",
+    ".reference/preserved-history/reports/cold-custody/clean-regression-summary.json",
+    ".reference/preserved-history/reports/integration-steering-7294823695.json",
+    ".reference/preserved-history/reports/final-validation-ledger.json",
+    ".reference/preserved-history/reports/publication/publication-06-original.json",
+    ".reference/preserved-history/reports/publication/publication-06-handoff.md",
+    ".reference/preserved-history/reports/publication/publication-06-receiving.json",
+    ".reference/preserved-history/reports/publication/publication-06-parent-source.json",
+    ".reference/preserved-history/reports/publication/publication-06-active-native.json",
+    ".reference/preserved-history/reports/publication/publication-06-outcome.json"
+  ],
+  "checks": [
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/tooling/lint_recipe.py",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "Separate clean-source original for the custody-fix candidate. Original receipt: evidence/final-lint-04/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "f14388c4d19f1acd547c5e849efdccff6855e456",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/c629a31b842a/evidence/final-cold-wake-custody/pytest.xml tests/unit/test_catalog_write_availability.py tests/unit/test_archive_maintenance_wake.py tests/unit/test_archive_finalizer_registration.py tests/unit/test_archive_finalizer_fresh_submission.py tests/unit/test_upload_journal_completed_prefix_custody.py tests/unit/test_finalization_custody_yield.py tests/unit/test_archive_finalization_pipeline.py::test_real_pipeline_skips_closed_false_stages_and_caches_one_original_turn tests/unit/test_archive_finalization_pipeline.py::test_empty_dynamic_stage_skips_construction_and_continues_the_fixed_plan tests/unit/test_archive_finalization_pipeline.py::test_read_only_stage_selection_failure_does_not_create_an_unknown_constructor tests/unit/test_archive_finalization_admission.py::test_original_claim_handoff_resolves_rollback_and_lost_commit_ack_before_children",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "60 passed; original passed. The complete previous wake/custody selection plus cold, pipeline and admission controls; actual case totals come from this original. Original receipt: evidence/final-cold-wake-custody/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "f14388c4d19f1acd547c5e849efdccff6855e456",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/tooling/lint_recipe.py",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "REUSE, Ruff format, Ruff check and mypy. Original receipt: evidence/final-lint-03/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/c629a31b842a/evidence/final-rank-01/pytest.xml 'tests/unit/test_upload_journal_rank_extension.py::test_fresh_ancestor_block_spans_arbitrary_pages_without_old_rank_work[129-1]' 'tests/unit/test_upload_journal_rank_extension.py::test_fresh_ancestor_block_spans_arbitrary_pages_without_old_rank_work[65-3]' 'tests/unit/test_upload_journal_rank_extension.py::test_fresh_ancestor_block_spans_arbitrary_pages_without_old_rank_work[65-64]' 'tests/unit/test_upload_journal_rank_extension.py::test_old_reachability_propagates_across_fresh_pages_before_they_become_ready[1]' tests/unit/test_upload_journal_rank_extension.py::test_middle_old_old_and_cycles_select_the_correct_owner 'tests/unit/test_upload_journal_rank_extension.py::test_repeated_completed_prepends_never_rewrite_previous_positions[17]' tests/unit/test_upload_journal_rank_extension.py::test_deferred_epoch_stays_deferred_without_more_private_rank_rows tests/unit/test_upload_journal_rank_extension.py::test_missing_old_rank_is_not_treated_as_a_fresh_vertex tests/unit/test_upload_journal_rank_extension.py::test_rank_offsets_and_signs_survive_and_fence_completed_headers tests/unit/test_upload_journal_rank_extension_checkpoint.py tests/unit/test_upload_journal_rank_handoff.py tests/unit/test_upload_journal_certificates.py::test_missing_changed_or_replaced_rank_state_fails_closed tests/unit/test_upload_journal_certificates.py::test_currentness_observes_changes_after_repeated_reads tests/unit/test_journal_epoch_rank.py::test_stale_rank_worker_cannot_publish_any_rank_output tests/unit/test_journal_epoch_rank.py::test_cyclic_private_result_never_outranks_an_earlier_native_error 'tests/unit/test_state_v1_fixtures.py::test_postgresql_state_nullability_and_generation_match_runtime_models[riverhog]' tests/unit/test_state_v1_fixtures.py::test_riverhog_postgresql_fixture_is_the_exact_current_migration_authority",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "47 passed; original passed. Final focused rank selection; schema fixture checks are not executed PostgreSQL qualification. Original receipt: evidence/final-rank-01/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/c629a31b842a/evidence/final-rank-growth-01/pytest.xml tests/unit/test_upload_journal_certificate_edge_growth.py tests/unit/test_journal_epoch_rank.py::test_actual_indexed_seed_ready_and_adjacency_pages tests/unit/test_journal_epoch_rank.py::test_rank_headers_use_the_actual_scalar_domain_and_neutral_changes_visit_only_targets",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "4 passed; original passed. Actual certificate point/edge, indexed rank page and scalar-domain witnesses under the original numeric policy. Original receipt: evidence/final-rank-growth-01/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/c629a31b842a/evidence/final-wake-custody/pytest.xml tests/unit/test_catalog_write_availability.py tests/unit/test_archive_maintenance_wake.py tests/unit/test_archive_finalizer_registration.py tests/unit/test_archive_finalizer_fresh_submission.py tests/unit/test_upload_journal_completed_prefix_custody.py",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "49 passed, 1 failed; original failed. 49 passed and one failed at 27f. The canonical cold registration setup reached catalog projection without original custody; this original remains failed. Original receipt: evidence/final-wake-custody/result.json.",
+      "result": "failed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/baseline/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/c629a31b842a/evidence/baseline-registration-custody/pytest.xml tests/unit/test_archive_finalizer_registration.py::test_retired_parent_can_receive_only_its_original_workflow_reply",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "0 passed, 1 failed; original failed. The same canonical setup fails at 4a6a863e before its intended lost-reply assertion, establishing a preexisting product boundary. Original receipt: evidence/baseline-registration-custody/result.json.",
+      "result": "failed",
+      "source": {
+        "id": "4a6a863e556f93e505728e21d8e6e2b9dc01190b",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/c629a31b842a/evidence/final-query-controls/pytest.xml tests/unit/test_discovery_query_lifetime.py packages/http-api-contracts/tests/test_browse_tokens.py",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "20 passed; original passed. Separate from the principal-free finite query bank. Original receipt: evidence/final-query-controls/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/tooling/run_query.py --base /workspace/scratch/c629a31b842a/evidence/inputs/query --output /workspace/scratch/c629a31b842a/evidence/final-query-bank",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "39 cases, 138 rows, 147 pages, 30 direct replays; seven permitted four-key tie chunks. Original receipt: evidence/final-query-command/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": ".venv/bin/python /workspace/scratch/c629a31b842a/evidence/semantics/replay_deferred_native.py --source-root /workspace/scratch/c629a31b842a/riverhog --evidence-root /workspace/scratch/c629a31b842a/evidence/semantics --output-dir /workspace/scratch/c629a31b842a/evidence/semantics/deferred-native-final",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "Five cases: valid old-old/mixed, exact cycle failures, cycle after deferral, and fresh cross-window continuation; all original constructions received. Original receipt: evidence/semantics/deferred-native-final-command/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/semantics/replay_native_promotion_family.py --source-root /workspace/scratch/c629a31b842a/riverhog --output /workspace/scratch/c629a31b842a/evidence/semantics/native-promotion-family-03",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "k=2,3,4,6 at row budget64 and k=3 at budget1; all accepted, exact k^3 old-main-edge visits. Counts, not wall-time qualification. Original receipt: evidence/semantics/native-promotion-command-03/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": ".venv/bin/python /workspace/scratch/c629a31b842a/evidence/semantics/replay_native_promotion_core.py --source-root /workspace/scratch/c629a31b842a/riverhog --output-dir /workspace/scratch/c629a31b842a/evidence/semantics/native-promotion-core --expected-commit 27f097d63efadd84125e2dd55c9271778561f214",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "Two sealed prefixes; 13 seeded prior arcs once, 9 accepted online edges, 4+4 old-main-edge visits; all original constructions received. Original receipt: evidence/semantics/native-promotion-core-command/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python -c 'import os, sys, pytest\nfrom scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy\nbind_numeric_environment(os.environ, qualification_numeric_policy())\nclass Receipts:\n    def pytest_runtest_logreport(self, report):\n        if report.failed:\n            print('\"'\"'\\nORIGINAL-FAILED-REPORT '\"'\"' + report.nodeid + '\"'\"' '\"'\"' + report.when, flush=True)\n            print(str(report.longrepr), flush=True)\nraise SystemExit(pytest.main(sys.argv[1:], plugins=[Receipts()]))\n' -q --tb=short -p scripts.ci_timing -o junit_family=legacy --junitxml=/workspace/scratch/c629a31b842a/evidence/final-native-completion/pytest.xml packages/riverhog-provenance/tests/test_entry_replay_completion.py",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "30 passed; original passed. 30 focused cases at exact earlier committed e4eb0cb; not a full package qualification or a relabeled final-source run. Original receipt: evidence/final-native-completion/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "e4eb0cb92b138daaa8dd47837e8ff52e9f6df6e6",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": ".venv/bin/python -c 'import os, pytest; from scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy; bind_numeric_environment(os.environ, qualification_numeric_policy()); raise SystemExit(pytest.main([\"-q\", \"--tb=short\", \"-o\", \"junit_family=legacy\", \"--junitxml=/workspace/scratch/c629a31b842a/evidence/rank/cold-custody/controls-01/pytest.xml\", \"tests/unit/test_finalization_custody_yield.py\", \"tests/unit/test_archive_finalizer_registration.py::test_retired_parent_can_receive_only_its_original_workflow_reply\"]))'",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "2 passed, 3 failed; original failed. Three cold cases exhaust the unchanged 256-turn control; both retained False-feedback cases pass. Original receipt: evidence/rank/cold-custody/controls-01/result.json.",
+      "result": "failed",
+      "source": {
+        "details": "Original development worktree based on 27f097d63efadd84125e2dd55c9271778561f214; saved evidence/rank/cold-custody/controls-01/source-before.patch SHA-256 65b5f33fe4b8bbcc5d974cb6f80289cf016028348f1736d7b0b4a8abecec59cd. The original full before/after inventories and patch retain the actual dirty source identities; separately saved new test versions remain in the evidence. This receipt is not relabeled as the final commit.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": ".venv/bin/python /workspace/scratch/c629a31b842a/evidence/rank/cold-custody/observe_cold.py /workspace/scratch/c629a31b842a/evidence/rank/cold-custody/diagnostic-01",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "failed. Repository scripts import failed before any test ran; not a product result. Original receipt: evidence/rank/cold-custody/diagnostic-01/result.json.",
+      "result": "failed",
+      "source": {
+        "details": "Original development worktree based on 27f097d63efadd84125e2dd55c9271778561f214; saved evidence/rank/cold-custody/diagnostic-01/source-before.patch SHA-256 65b5f33fe4b8bbcc5d974cb6f80289cf016028348f1736d7b0b4a8abecec59cd. The original full before/after inventories and patch retain the actual dirty source identities; separately saved new test versions remain in the evidence. This receipt is not relabeled as the final commit.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": ".venv/bin/python /workspace/scratch/c629a31b842a/evidence/rank/cold-custody/observe_cold.py /workspace/scratch/c629a31b842a/evidence/rank/cold-custody/diagnostic-02",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "0 passed, 1 failed; original failed. 217 refusals of the same-owner pending non-live job; unchanged 256-turn bound and flat late metrics. Exact job phase was not logged. Original receipt: evidence/rank/cold-custody/diagnostic-02/result.json.",
+      "result": "failed",
+      "source": {
+        "details": "Original development worktree based on 27f097d63efadd84125e2dd55c9271778561f214; saved evidence/rank/cold-custody/diagnostic-02/source-before.patch SHA-256 65b5f33fe4b8bbcc5d974cb6f80289cf016028348f1736d7b0b4a8abecec59cd. The original full before/after inventories and patch retain the actual dirty source identities; separately saved new test versions remain in the evidence. This receipt is not relabeled as the final commit.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": ".venv/bin/python -c 'import os, pytest; from scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy; bind_numeric_environment(os.environ, qualification_numeric_policy()); raise SystemExit(pytest.main([\"-q\", \"--tb=short\", \"-o\", \"junit_family=legacy\", \"--junitxml=/workspace/scratch/c629a31b842a/evidence/rank/cold-custody/controls-02/pytest.xml\", \"tests/unit/test_finalization_custody_yield.py\", \"tests/unit/test_archive_finalizer_registration.py::test_retired_parent_can_receive_only_its_original_workflow_reply\"]))'",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "5 passed; original passed. Five cases pass after driving one existing bounded primary-retirement unit after received False. Both cold paths yield 19 times, require fresh claim-fenced exhaustion, and publish exact original custody bytes. Original receipt: evidence/rank/cold-custody/controls-02/result.json.",
+      "result": "passed",
+      "source": {
+        "details": "Original development worktree based on 27f097d63efadd84125e2dd55c9271778561f214; saved evidence/rank/cold-custody/controls-02/source-before.patch SHA-256 0356448c878f7a622dc0632d75ecc54a334005f5bd3f8c779d3e001c90a0826f. The original full before/after inventories and patch retain the actual dirty source identities; separately saved new test versions remain in the evidence. This receipt is not relabeled as the final commit.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "bash -c '.venv/bin/ruff format --check riverhog/src/riverhog_core/services/archive_finalization_pipeline.py riverhog/src/riverhog_core/services/collection_uploads.py tests/unit/test_collection_finalization_plan.py tests/unit/test_archive_finalizer_registration.py tests/unit/test_finalization_custody_yield.py && .venv/bin/ruff check riverhog/src/riverhog_core/services/archive_finalization_pipeline.py riverhog/src/riverhog_core/services/collection_uploads.py tests/unit/test_collection_finalization_plan.py tests/unit/test_archive_finalizer_registration.py tests/unit/test_finalization_custody_yield.py && .venv/bin/mypy --follow-imports=silent riverhog/src/riverhog_core/services/archive_finalization_pipeline.py riverhog/src/riverhog_core/services/collection_uploads.py && git diff --check'",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "passed. Changed-path Ruff and mypy plus diff checks; not the four-command maintained lint gate. Original receipt: evidence/rank/cold-custody/lint-01/result.json.",
+      "result": "passed",
+      "source": {
+        "details": "Original development worktree based on 27f097d63efadd84125e2dd55c9271778561f214; saved evidence/rank/cold-custody/lint-01/source-before.patch SHA-256 65b5f33fe4b8bbcc5d974cb6f80289cf016028348f1736d7b0b4a8abecec59cd. The original full before/after inventories and patch retain the actual dirty source identities; separately saved new test versions remain in the evidence. This receipt is not relabeled as the final commit.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "bash -c '.venv/bin/ruff format --check riverhog/src/riverhog_core/services/archive_finalization_pipeline.py riverhog/src/riverhog_core/services/collection_uploads.py tests/unit/test_collection_finalization_plan.py tests/unit/test_archive_finalizer_registration.py tests/unit/test_finalization_custody_yield.py && .venv/bin/ruff check riverhog/src/riverhog_core/services/archive_finalization_pipeline.py riverhog/src/riverhog_core/services/collection_uploads.py tests/unit/test_collection_finalization_plan.py tests/unit/test_archive_finalizer_registration.py tests/unit/test_finalization_custody_yield.py && .venv/bin/mypy --follow-imports=silent riverhog/src/riverhog_core/services/archive_finalization_pipeline.py riverhog/src/riverhog_core/services/collection_uploads.py && git diff --check'",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "passed. Changed-path Ruff and mypy plus diff checks after direct-driver correction; not final clean-source qualification. Original receipt: evidence/rank/cold-custody/lint-02/result.json.",
+      "result": "passed",
+      "source": {
+        "details": "Original development worktree based on 27f097d63efadd84125e2dd55c9271778561f214; saved evidence/rank/cold-custody/lint-02/source-before.patch SHA-256 0356448c878f7a622dc0632d75ecc54a334005f5bd3f8c779d3e001c90a0826f. The original full before/after inventories and patch retain the actual dirty source identities; separately saved new test versions remain in the evidence. This receipt is not relabeled as the final commit.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": ".venv/bin/python -c 'import os, pytest; from scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy; bind_numeric_environment(os.environ, qualification_numeric_policy()); raise SystemExit(pytest.main([\"-q\", \"--tb=short\", \"-o\", \"junit_family=legacy\", \"--junitxml=/workspace/scratch/c629a31b842a/evidence/rank/prepared-view/new-controls-03/pytest.xml\", \"tests/unit/test_upload_journal_prepared_view.py\"]))'",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "7 passed. New prepared-view controls. Original receipt: evidence/rank/prepared-view/new-controls-03/result.json.",
+      "result": "passed",
+      "source": {
+        "details": "Original e4eb0cb development worktree plus its saved source-before.patch. Both full source inventories match the tested 27f tree 103827ec295f1edbb3bae8287890e4f60141e62a; see evidence/rank/prepared-view/final-27f097d6-source-match.json. The original command, dirty status, and receipt are retained unchanged.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": ".venv/bin/python -c 'import os, pytest; from scripts.validation_numeric import bind_numeric_environment, qualification_numeric_policy; bind_numeric_environment(os.environ, qualification_numeric_policy()); raise SystemExit(pytest.main([\"-q\", \"--tb=short\", \"-o\", \"junit_family=legacy\", \"--junitxml=/workspace/scratch/c629a31b842a/evidence/rank/prepared-view/existing-controls-04/pytest.xml\", \"tests/unit/test_upload_journal_prepared_continuation.py\", \"tests/unit/test_upload_journal_service_unit_growth.py::test_service_unit_declaration_has_one_owner_in_either_import_order\"]))'",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "32 passed. Preparation repair/retry and import-order controls. Original receipt: evidence/rank/prepared-view/existing-controls-04/result.json.",
+      "result": "passed",
+      "source": {
+        "details": "Original e4eb0cb development worktree plus its saved source-before.patch. Both full source inventories match the tested 27f tree 103827ec295f1edbb3bae8287890e4f60141e62a; see evidence/rank/prepared-view/final-27f097d6-source-match.json. The original command, dirty status, and receipt are retained unchanged.",
+        "kind": "worktree"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/composed-final-observers/2-2-2.py /workspace/scratch/c629a31b842a/riverhog 2 2 2 /workspace/scratch/c629a31b842a/evidence/composed-final-2-2-2",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "P/D/M=2/2/2; actual retained transfer and destination Native. Original receiving, exact input States and fresh source/scope rejection are checked. This arm does not execute archive publication, shared completion or next generation. Original receipt: evidence/composed-final-command-2-2-2/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/composed-final-observers/3-2-2.py /workspace/scratch/c629a31b842a/riverhog 3 2 2 /workspace/scratch/c629a31b842a/evidence/composed-final-3-2-2",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "P/D/M=3/2/2; actual retained transfer and destination Native. Original receiving, exact input States and fresh source/scope rejection are checked. This arm does not execute archive publication, shared completion or next generation. Original receipt: evidence/composed-final-command-3-2-2/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/composed-final-observers/2-4-2.py /workspace/scratch/c629a31b842a/riverhog 2 4 2 /workspace/scratch/c629a31b842a/evidence/composed-final-2-4-2",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "P/D/M=2/4/2; actual retained transfer and destination Native. Original receiving, exact input States and fresh source/scope rejection are checked. This arm does not execute archive publication, shared completion or next generation. Original receipt: evidence/composed-final-command-2-4-2/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/composed-final-observers/2-2-4.py /workspace/scratch/c629a31b842a/riverhog 2 2 4 /workspace/scratch/c629a31b842a/evidence/composed-final-2-2-4",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "P/D/M=2/2/4; actual retained transfer and destination Native. Original receiving, exact input States and fresh source/scope rejection are checked. This arm does not execute archive publication, shared completion or next generation. Original receipt: evidence/composed-final-command-2-2-4/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/publication-04/frozen-observer.py --child --repo /workspace/scratch/c629a31b842a/riverhog --output /workspace/scratch/c629a31b842a/evidence/publication-04 --inputs /workspace/scratch/c629a31b842a/evidence/inputs/publication --workspace /workspace/scratch/c629a31b842a/evidence/publication-04/runtime",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*. Actual maintained FastAPI lifespan/reapers, TestClient HTTP, fsync-backed encrypted fixture, age 1.3.1, KDF factor 1, raw fixture packing and one MiB disposable download allowance.",
+      "notes": "Original 360 process /240 source /one shared 240 destination seconds, including next generation, verification, receiving, cleanup and recovery. Shared completion/next generation/independent recovery were not reached. Original receipt: evidence/publication-04/process-receipt.json; exit -15, watchdog timeout True. Child-recorded cleanup: None; a saved cleanup point does not replace the outer process exit.",
+      "result": "failed",
+      "source": {
+        "id": "e4eb0cb92b138daaa8dd47837e8ff52e9f6df6e6",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/publication-05/frozen-observer.py --child --repo /workspace/scratch/c629a31b842a/riverhog --output /workspace/scratch/c629a31b842a/evidence/publication-05 --inputs /workspace/scratch/c629a31b842a/evidence/inputs/publication --workspace /workspace/scratch/c629a31b842a/evidence/publication-05/runtime",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*. Actual maintained FastAPI lifespan/reapers, TestClient HTTP, fsync-backed encrypted fixture, age 1.3.1, KDF factor 1, raw fixture packing and one MiB disposable download allowance.",
+      "notes": "Original 360 process /240 source /one shared 240 destination seconds, including next generation, verification, receiving, cleanup and recovery. Shared completion/next generation/independent recovery were not reached. Original receipt: evidence/publication-05/process-receipt.json; exit 1, watchdog timeout False. Child-recorded cleanup: True; a saved cleanup point does not replace the outer process exit.",
+      "result": "failed",
+      "source": {
+        "id": "27f097d63efadd84125e2dd55c9271778561f214",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/publication-06/frozen-observer.py --child --repo /workspace/scratch/c629a31b842a/riverhog --output /workspace/scratch/c629a31b842a/evidence/publication-06 --inputs /workspace/scratch/c629a31b842a/evidence/inputs/publication --workspace /workspace/scratch/c629a31b842a/evidence/publication-06/runtime",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*. Actual maintained FastAPI lifespan/reapers, TestClient HTTP, fsync-backed encrypted fixture, age 1.3.1, KDF factor 1, raw fixture packing and one MiB disposable download allowance.",
+      "notes": "Original 360 process /240 source /one shared 240 destination seconds, including next generation, verification, receiving, cleanup and recovery. The received full-workload original failed; see its exact failure and phase in the compact outcome and complete original result. Original receipt: evidence/publication-06/process-receipt.json; exit -15, watchdog timeout True. Child-recorded cleanup: True; a saved cleanup point does not replace the outer process exit.",
+      "result": "failed",
+      "source": {
+        "id": "f14388c4d19f1acd547c5e849efdccff6855e456",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/tooling/lint_recipe.py",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "Original typing failure and separate corrected checkpoint remain source-scoped. Receipt: evidence/final-lint-01/result.json.",
+      "result": "failed",
+      "source": {
+        "id": "9a2b7e10557a2df78b2f8f8e1ec65eeb50b9e2f6",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python /workspace/scratch/c629a31b842a/evidence/tooling/lint_recipe.py",
+      "environment": "Python 3.12.3; uv 0.11.24 locked dependencies; SQLite; unchanged source-owned qualification_numeric_policy for measured witnesses. Each original retains its command, limits and exact source inventories. Local HTTP controls use NO_PROXY=* / no_proxy=*.",
+      "notes": "Original typing failure and separate corrected checkpoint remain source-scoped. Receipt: evidence/final-lint-02/result.json.",
+      "result": "passed",
+      "source": {
+        "id": "e4eb0cb92b138daaa8dd47837e8ff52e9f6df6e6",
+        "kind": "commit"
+      }
+    },
+    {
+      "command": "Full integration suites, executed PostgreSQL qualification, complete Native package qualification and required PR CI",
+      "reason": "These gates belong to the integration owner. Focused SQLite/source-schema controls and finite complete-operation observations do not substitute for them.",
+      "result": "not-run"
+    }
+  ],
+  "companions": [
+    {
+      "sha256": "dabdb232222eaf1619bab4817929c42175b2782593ea0e1f49bb3380080cf3d9",
+      "url": "https://github.com/nashspence/riverhog/blob/abd1364390e2ca321ad9805118a745d81190b277/.reference/continuation/evidence.tar.xz"
+    }
+  ],
+  "first_step": "For evaluation of this reference, read the README outcome and algorithmic proof scope, verify every reference/evidence byte, reconstruct the exact source bundle, and inspect the latest complete-operation receipt together with the retained failures. Independent campaign performance work may proceed under the new maintainer direction. Keep this candidate's whole-path growth and unexecuted integration gates unqualified.",
+  "issue": "https://github.com/nashspence/riverhog/issues/991",
+  "kind": "handoff",
+  "limitations": [
+    "Recovery starts at the published abd1364390e2ca321ad9805118a745d81190b277 reference and 4a6a863e product checkpoint, followed by this turn's 9a2b7e10/e4eb0cb9/27f097d6/f14388c4 commits. The later unpublished 2,608-product-file checkpoint described as lost in the maintainer steering was not recovered or verified, and has no attributed receipt here.",
+    "Maintainer steering in issue 991 comment 7294823695 explicitly permits independent campaign cost-benefit work and redesign without making this Native reference a blanket dependency. The current growth-unqualified candidate is not ready to land; this reference does not block all separate performance work.",
+    "The campaign completion target is aggregate 3 seconds per file plus 30 seconds of genuinely nongrowing work, with acceptable growth. The per-file pool includes indirect preparation, publication, validation and required receiving; neither number is an allowance per operation. Payload/history dimensions remain explicit. Issue 1006 owns exact workload, configuration and budget qualification. No pass against that target is claimed by these unchanged 360/240/shared 240 witnesses.",
+    "Mechanisms and tests may change together under the new direction. Archive-format or major visible-experience changes require separate explicit approval. The first campaign deliverable, a chronological main 806 cost/benefit account, belongs to integration; this reference does not claim to fulfill that deliverable.",
+    "Whole-path strict linear growth is not qualified. The current Native fallback has a proved accepted-stream family requiring Omega(m^(3/2)) old-edge visits. This is an algorithm-specific limit, not a universal impossibility theorem for preserved history.",
+    "Complete publication-06 on f14388c4d19f1acd547c5e849efdccff6855e456 failed its original complete-operation witness. Its exact phase, deadline observations, original receiving and cleanup remain recorded; earlier component positives do not substitute.",
+    "Earlier complete publication 05 at 27f failed the original shared 240 destination deadline during its fourth output. It completed original receiving and cleanup within the 360 process allowance; that does not establish publication, shared completion, next generation or independent recovery.",
+    "The publication 05 failed fixture has no retained continuations or online fallback work; its fresh journal completion latency is separate from the graph-family counterexample.",
+    "The general formula is proved at the actual Native owner boundary. The actual Core/Native embedding was executed at k=2; broader finite parameter executions are Native component witnesses.",
+    "Unit row/byte/codec/VM witnesses do not establish total physical I/O, service latency, cold-restart, correction, rejection/undo or archive costs. Planned seed work is not a committed-work counter.",
+    "P/D/M arms do not execute archive publication, shared completion, next generation or recovery. Observed Native parallelism1 does not establish productive spare capacity.",
+    "The finite query bank preserves exact anchors and existing four-key ties; it introduces neither another ordering key nor a universal linear query bound.",
+    "Failed earlier publication, typing, development setup and broad growth originals remain failed or incomplete. Earlier scoped tests are not promoted by a nearby commit. Exact source-content correspondence for prepared-view controls is explicit and preserves raw receipt identities.",
+    "The clean 4a baseline and earlier 27f canonical cold-registration failure remain failed. The first custody-barrier controls and traced 256-turn diagnostic also remain failed; the later direct driver explicitly receives one bounded existing retirement turn after False. Development positives remain 27f-plus-saved-patch receipts, separate from the final clean source.",
+    "The semantic, rank, query and P/D/M component receipts executed at 27f are still scoped to 27f; they are not silently promoted to the later custody-fix commit.",
+    "Executed PostgreSQL, complete Native package, full integration and PR CI remain with the integration owner. Schema fixture comparison alone is not executed provider qualification.",
+    "The fixture security/provider/transport settings do not qualify production performance. No history preservation exception, carrier or authority shortcut is introduced.",
+    "Proffer validation verifies record shape; it grants no truth validation, integration acceptance or release authority."
+  ],
+  "producer": [
+    "ChatGPT external reference agent with independent rank, Native, maintenance and semantic review arms"
+  ],
+  "purpose": "Supply a source-scoped external reference, not a blanket dependency for independent campaign performance work: continue the coordinated candidate with repaired Core rank continuation, bounded Native completion, fresh prepared-view checks and received local writer hints; preserve the selected cold-custody yield until fresh fenced exhaustion; supply an actual algorithmic growth counterexample and the latest source-scoped publication verdict.",
+  "requester": "nashspence, authorizing recovery, research, experiments, fixes and an updated integration response",
+  "source": {
+    "base": {
+      "commit": "4a6a863e556f93e505728e21d8e6e2b9dc01190b",
+      "ref": "4a6a863e556f93e505728e21d8e6e2b9dc01190b"
+    },
+    "later_inspected": {
+      "commit": "806017f830e9be3b30b24e6a9534bf233049cd1c",
+      "ref": "main"
+    },
+    "repository": "nashspence/riverhog",
+    "work_state": "edited"
+  },
+  "supersedes": {
+    "commit": "abd1364390e2ca321ad9805118a745d81190b277",
+    "url": "https://github.com/nashspence/riverhog/blob/abd1364390e2ca321ad9805118a745d81190b277/.reference/proffer.json"
+  }
+}

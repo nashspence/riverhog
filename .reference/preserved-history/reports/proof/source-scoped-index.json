@@ -1,0 +1,68 @@
+{
+  "files": {
+    "analysis.md": {
+      "bytes": 18618,
+      "sha256": "19457e364094ca50b771c9223481d7631158264f744f3b682555561bb319d669"
+    },
+    "completion-review.md": {
+      "bytes": 8929,
+      "sha256": "9df822d75a4fa1b9a34b1c58bff67cc66f1f5772768ada832ded7da8d47ed46c"
+    },
+    "deferred-native-final-command/result.json": {
+      "bytes": 292,
+      "sha256": "0fbdbcf96286138dff0743f96375762ee01c3293849fd4d51942d46e6d86eb68"
+    },
+    "deferred-native-final/frozen-observer.py": {
+      "bytes": 13723,
+      "sha256": "cbe58e50eb2e1d72434240d92bd382b963d478eed070f9bf81ce9343b8ca8ed8"
+    },
+    "deferred-native-final/results.json": {
+      "bytes": 36920,
+      "sha256": "1b905e6b635522ee79353cfb171c8f899264ae4204b5584928c9dc472580a9b0"
+    },
+    "native-promotion-command-03/result.json": {
+      "bytes": 293,
+      "sha256": "219a25ddb0d1f64604155b7c5339f4882228d426c01b2ee97d7ee241331b8533"
+    },
+    "native-promotion-core-command/result.json": {
+      "bytes": 292,
+      "sha256": "bbbac58b5a0913e4ce878818030bebfbdaf50f2fb7b0135f7d6a80456ed7e145"
+    },
+    "native-promotion-core/frozen-observer.py": {
+      "bytes": 19310,
+      "sha256": "f9cd16d7266923ee50c8cc4eb22bd6be058649657e447e9e4ac8122166a40d9f"
+    },
+    "native-promotion-core/results.json": {
+      "bytes": 35005,
+      "sha256": "55c203b858d543d5d39062c2cedc4c3a00c4c90cab33bed6c20b8f0332f68f7a"
+    },
+    "native-promotion-family-03/results.json": {
+      "bytes": 3322,
+      "sha256": "06335d17b623a509ff9620772374956ccf582bb32e30618cfc28fb921e5c7eda"
+    },
+    "native-promotion-review.md": {
+      "bytes": 13978,
+      "sha256": "768077d7d62c2f38269c1983a9c451cc436108ecaff71ca9b97ac9416a016509"
+    },
+    "replay_deferred_native.py": {
+      "bytes": 13723,
+      "sha256": "cbe58e50eb2e1d72434240d92bd382b963d478eed070f9bf81ce9343b8ca8ed8"
+    },
+    "replay_native_promotion_core.py": {
+      "bytes": 19310,
+      "sha256": "f9cd16d7266923ee50c8cc4eb22bd6be058649657e447e9e4ac8122166a40d9f"
+    },
+    "replay_native_promotion_family.py": {
+      "bytes": 7580,
+      "sha256": "db893970fc019832190613feb0abf8dd35136122eb47816344c6a3b4a0b37558"
+    }
+  },
+  "final_commit": "27f097d63efadd84125e2dd55c9271778561f214",
+  "final_tree": "103827ec295f1edbb3bae8287890e4f60141e62a",
+  "received_originals": {
+    "deferred-native-final-command/result.json": "Five actual complete finite-prefix semantic cases",
+    "native-promotion-command-03/result.json": "Direct Native k=2,3,4,6; k=3 budget one; component formula proof",
+    "native-promotion-core-command/result.json": "Actual Core/Native k=2 two-prefix embedding"
+  },
+  "scope": "Final semantic receipts and independent source reviews. No complete archive/publication qualification, no universal semantic impossibility claim."
+}

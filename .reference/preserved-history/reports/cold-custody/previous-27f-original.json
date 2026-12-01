@@ -1,0 +1,10 @@
+{
+  "commit": "27f097d63efadd84125e2dd55c9271778561f214",
+  "elapsed_seconds_diagnostic": 141.81732547999854,
+  "exit_code": 1,
+  "original_process_exit_received": true,
+  "passed": false,
+  "source_unchanged": true,
+  "timed_out": false,
+  "tree": "103827ec295f1edbb3bae8287890e4f60141e62a"
+}

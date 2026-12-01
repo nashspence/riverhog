@@ -1,0 +1,128 @@
+{
+  "journal_validation": [
+    {
+      "algorithm": "riverhog-journal-validation-checkpoint/v1",
+      "attempt_id": "a078f1b1501a45e2a9060f3ea2d20eae",
+      "checkpoint": {
+        "child_id": null,
+        "child_sha256": null,
+        "frame_octets": "14794",
+        "frame_ordinal": "0",
+        "frame_sha256": "67ec2c9b14ed3aa3d03cd675a91e72e924ea4a0c349b417e89ac0d0762297f66",
+        "phase": "row-admit",
+        "row_after": "urn:uuid:7393604c-2714-42c7-9777-34de397b5c2e",
+        "row_key": null,
+        "row_sha256": null,
+        "version": "68"
+      }
+    }
+  ],
+  "journal_validation_input": [
+    {
+      "checkpoint": {
+        "algorithm": "riverhog-retained-validation-input/v1",
+        "byte_offset": "14794",
+        "complete": false,
+        "frame_count": "1",
+        "frame_start": null,
+        "pending": [
+          "0",
+          "0",
+          "14792"
+        ]
+      }
+    }
+  ],
+  "journal_prefix": [
+    {
+      "attempt_id": "a078f1b1501a45e2a9060f3ea2d20eae",
+      "checkpoint": {
+        "algorithm": "riverhog-journal-prefix/v1",
+        "byte_count": "0",
+        "frame_count": "0",
+        "journal_id": null,
+        "matched_anchor": false,
+        "previous": null,
+        "sha256_state": "{\"buffer_hex\":\"\",\"format\":\"private-sha256-checkpoint/v1\",\"h\":[1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225],\"total_bytes\":0}"
+      }
+    }
+  ],
+  "journal_entry_preparation": [
+    {
+      "algorithm": "riverhog-entry-preparation/v1",
+      "attempt_id": "e44d4db1a01a4e1e9c082c33f2aca3f1",
+      "checkpoint": {
+        "phase": "done",
+        "retired": "0",
+        "version": "3"
+      }
+    }
+  ],
+  "journal_assertion_staging": [
+    {
+      "algorithm": "riverhog-assertion-staging/v9",
+      "attempt_id": "8c87d43a0d4d401581d0ca94b0a30b75",
+      "checkpoint": {
+        "observer_cursor": "0",
+        "phase": "done",
+        "position": "19",
+        "version": "7"
+      }
+    }
+  ],
+  "journal_generic_semantics": [
+    {
+      "algorithm": "riverhog-generic-semantics/v13",
+      "attempt_id": "36064cc25d904f048aaeed6e428e95a1",
+      "checkpoint": {
+        "edge_run": null,
+        "error_sha256": null,
+        "failure": null,
+        "phase": "done",
+        "serial": "3",
+        "top": null,
+        "version": "34"
+      }
+    }
+  ],
+  "dag_runs": [
+    {
+      "kind": "derivation",
+      "version": "0",
+      "work": {
+        "a": "0",
+        "active": null,
+        "after": null,
+        "b": "0",
+        "fuel": "0",
+        "level": "0",
+        "operation_id": null,
+        "outcome": null,
+        "parent": null,
+        "phase": "idle",
+        "promoting": null,
+        "source": null,
+        "target": null
+      }
+    },
+    {
+      "kind": "specialization",
+      "version": "0",
+      "work": {
+        "a": "0",
+        "active": null,
+        "after": null,
+        "b": "0",
+        "fuel": "0",
+        "level": "0",
+        "operation_id": null,
+        "outcome": null,
+        "parent": null,
+        "phase": "idle",
+        "promoting": null,
+        "source": null,
+        "target": null
+      }
+    }
+  ]
+}

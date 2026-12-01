@@ -1,0 +1,189 @@
+{
+  "passed_cases": 60,
+  "cold_custody_witnesses": [
+    {
+      "case": "test_cold_selected_custody_yields_before_catalog_and_publishes_its_exact_receipt[False]",
+      "observations": {
+        "claim_fenced_exhaustions": 5,
+        "exact_published_receipts": 1,
+        "false_yields": 19,
+        "gated": false,
+        "retiring": [
+          {
+            "construction_matches": true,
+            "current_owner_id": "b723478a31aa4ef8864291901b462f8c",
+            "epoch_matches": true,
+            "index_closing": null,
+            "index_exists": false,
+            "index_history_failed": null,
+            "job_owner_id": "b723478a31aa4ef8864291901b462f8c",
+            "metrics": {
+              "capacity_deferrals": 0,
+              "completion_rows": 0,
+              "history_current_checks": 29,
+              "history_declaration_turns": 0,
+              "member_checks": 1,
+              "native_openings": 2,
+              "prepared_atoms": 4,
+              "producer_rows": 3,
+              "producer_steps": 12,
+              "source_admissions": 20,
+              "source_frame_octets": 11206,
+              "source_frame_reads": 2,
+              "turns": 15
+            },
+            "state": "corpus",
+            "workspace_id": "ae84efb62ee542beb91da3647549bba2"
+          },
+          {
+            "construction_matches": true,
+            "current_owner_id": "b723478a31aa4ef8864291901b462f8c",
+            "epoch_matches": true,
+            "index_closing": null,
+            "index_exists": false,
+            "index_history_failed": null,
+            "job_owner_id": "b723478a31aa4ef8864291901b462f8c",
+            "metrics": {
+              "capacity_deferrals": 0,
+              "completion_rows": 0,
+              "history_current_checks": 29,
+              "history_declaration_turns": 0,
+              "member_checks": 1,
+              "native_openings": 2,
+              "prepared_atoms": 4,
+              "producer_rows": 3,
+              "producer_steps": 12,
+              "source_admissions": 20,
+              "source_frame_octets": 11206,
+              "source_frame_reads": 2,
+              "turns": 15
+            },
+            "state": "memo",
+            "workspace_id": "ae84efb62ee542beb91da3647549bba2"
+          },
+          {
+            "construction_matches": true,
+            "current_owner_id": "b723478a31aa4ef8864291901b462f8c",
+            "epoch_matches": true,
+            "index_closing": null,
+            "index_exists": false,
+            "index_history_failed": null,
+            "job_owner_id": "b723478a31aa4ef8864291901b462f8c",
+            "metrics": {
+              "capacity_deferrals": 0,
+              "completion_rows": 0,
+              "history_current_checks": 29,
+              "history_declaration_turns": 0,
+              "member_checks": 1,
+              "native_openings": 2,
+              "prepared_atoms": 4,
+              "producer_rows": 3,
+              "producer_steps": 12,
+              "source_admissions": 20,
+              "source_frame_octets": 11206,
+              "source_frame_reads": 2,
+              "turns": 15
+            },
+            "state": "directory",
+            "workspace_id": "ae84efb62ee542beb91da3647549bba2"
+          }
+        ]
+      }
+    },
+    {
+      "case": "test_cold_selected_custody_yields_before_catalog_and_publishes_its_exact_receipt[True]",
+      "observations": {
+        "claim_fenced_exhaustions": 5,
+        "exact_published_receipts": 1,
+        "false_yields": 19,
+        "gated": true,
+        "retiring": [
+          {
+            "construction_matches": true,
+            "current_owner_id": "10de7d6df8394864810f11cd02294991",
+            "epoch_matches": true,
+            "index_closing": null,
+            "index_exists": false,
+            "index_history_failed": null,
+            "job_owner_id": "10de7d6df8394864810f11cd02294991",
+            "metrics": {
+              "capacity_deferrals": 0,
+              "completion_rows": 0,
+              "history_current_checks": 29,
+              "history_declaration_turns": 0,
+              "member_checks": 1,
+              "native_openings": 2,
+              "prepared_atoms": 4,
+              "producer_rows": 3,
+              "producer_steps": 12,
+              "source_admissions": 20,
+              "source_frame_octets": 11206,
+              "source_frame_reads": 2,
+              "turns": 15
+            },
+            "state": "corpus",
+            "workspace_id": "c2d9ce52ab184d2cbe26c7fb7c4bcd28"
+          },
+          {
+            "construction_matches": true,
+            "current_owner_id": "10de7d6df8394864810f11cd02294991",
+            "epoch_matches": true,
+            "index_closing": null,
+            "index_exists": false,
+            "index_history_failed": null,
+            "job_owner_id": "10de7d6df8394864810f11cd02294991",
+            "metrics": {
+              "capacity_deferrals": 0,
+              "completion_rows": 0,
+              "history_current_checks": 29,
+              "history_declaration_turns": 0,
+              "member_checks": 1,
+              "native_openings": 2,
+              "prepared_atoms": 4,
+              "producer_rows": 3,
+              "producer_steps": 12,
+              "source_admissions": 20,
+              "source_frame_octets": 11206,
+              "source_frame_reads": 2,
+              "turns": 15
+            },
+            "state": "memo",
+            "workspace_id": "c2d9ce52ab184d2cbe26c7fb7c4bcd28"
+          },
+          {
+            "construction_matches": true,
+            "current_owner_id": "10de7d6df8394864810f11cd02294991",
+            "epoch_matches": true,
+            "index_closing": null,
+            "index_exists": false,
+            "index_history_failed": null,
+            "job_owner_id": "10de7d6df8394864810f11cd02294991",
+            "metrics": {
+              "capacity_deferrals": 0,
+              "completion_rows": 0,
+              "history_current_checks": 29,
+              "history_declaration_turns": 0,
+              "member_checks": 1,
+              "native_openings": 2,
+              "prepared_atoms": 4,
+              "producer_rows": 3,
+              "producer_steps": 12,
+              "source_admissions": 20,
+              "source_frame_octets": 11206,
+              "source_frame_reads": 2,
+              "turns": 15
+            },
+            "state": "directory",
+            "workspace_id": "c2d9ce52ab184d2cbe26c7fb7c4bcd28"
+          }
+        ]
+      }
+    }
+  ],
+  "copied_original_controller": {
+    "original": "/workspace/scratch/c629a31b842a/riverhog/build/ci-timing/pytest/unit/1859680ca4ca4067a6dd9180611138e2/17ceae8fa0cd4d40802eca2ceefdc367/controller.json",
+    "preserved": "/workspace/scratch/c629a31b842a/evidence/final-cold-wake-custody/ci-timing/controller.json",
+    "bytes": 24768,
+    "sha256": "03ccd627d339a2270e8f02317dd17395960a1f69926d73e9c4186f0eac041f7e"
+  }
+}

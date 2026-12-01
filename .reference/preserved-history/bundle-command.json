@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "/workspace/scratch/c629a31b842a/riverhog/.venv/bin/python",
+    "/workspace/scratch/c629a31b842a/evidence/tooling/verify_source_bundle.py",
+    "--repo",
+    "/workspace/scratch/c629a31b842a/riverhog",
+    "--bundle",
+    "/workspace/scratch/c629a31b842a/reference-stage/.reference/preserved-history/source.bundle",
+    "--base",
+    "a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af",
+    "--source",
+    "f14388c4d19f1acd547c5e849efdccff6855e456",
+    "--source-ref",
+    "refs/heads/work/991-preserved-history",
+    "--output",
+    "/workspace/scratch/c629a31b842a/reference-stage/.reference/preserved-history/bundle-verification.json"
+  ],
+  "exit_code": 0,
+  "original_process_exit_received": true,
+  "stderr": "",
+  "stdout": "{\n  \"bundle_sha256\": \"d41d4a94e5d32bcaa88aa85d38dfe7fa21b9ca8851bbca476b2f2afd6f0bfb51\",\n  \"base\": \"a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af\",\n  \"base_tree\": \"ce4e245c1d278247a65b33a0b60c76fb696bf298\",\n  \"base_objects_seeded\": 2806,\n  \"base_only_seed_no_alternates\": true,\n  \"initial_refs\": \"a0e51875a86f6a99d74ab5cacbc8b8c919e0d1af refs/heads/base\\n\",\n  \"exact_source\": \"f14388c4d19f1acd547c5e849efdccff6855e456\",\n  \"exact_source_tree\": \"74a064741837b1ebeb284f181f5d3e5094714df7\",\n  \"tested_checkpoints_available\": [\n    \"45bc378a07aa0f495177fb59312d900e331fdc38\",\n    \"5070194f265edcf1a942e86b40064a89e854def3\",\n    \"1be819ecd51b2a888cb45ac97f20520120b5f013\",\n    \"43afa025d3fccb047e5d2103b0fc5573f8d59176\",\n    \"1898855dc394530d8fdd742b4d6a0bbe2b8fd084\",\n    \"8784951edacab477e26c819bf9fad7c7eb2748f9\",\n    \"b21a107d9aceb4fa47cb7cbdeb06175c8e481088\",\n    \"9253af48162e31975e3a3692dd4c4444a7f93ead\",\n    \"4a6a863e556f93e505728e21d8e6e2b9dc01190b\",\n    \"9a2b7e10557a2df78b2f8f8e1ec65eeb50b9e2f6\",\n    \"e4eb0cb92b138daaa8dd47837e8ff52e9f6df6e6\",\n    \"27f097d63efadd84125e2dd55c9271778561f214\",\n    \"f14388c4d19f1acd547c5e849efdccff6855e456\"\n  ],\n  \"fetch_and_full_fsck_passed\": true,\n  \"temporary_repository_removed_after_originals_received\": true\n}\n"
+}
