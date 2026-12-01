@@ -3900,6 +3900,7 @@ class SqlAlchemyCollectionUploadService:
         return ArchiveFinalizationPipeline(
             self._session_factory,
             collection_id=claim.collection_id,
+            work_limit=8,
             stages=gated(
                 (
                     fixed(partial(OriginalNativeArchiveSeal, self, claim.collection_id)),

@@ -369,3 +369,137 @@ def test_dynamic_member_selection_and_actual_custody_constructor_survive_reply_l
         assert case.calls == {"observe": 1, "execute": 1}
         assert owner.advance() is True
         assert reads == [case.member_id] and len(constructed) == 1
+
+
+def test_useful_pulse_receives_two_real_catalog_units_without_reprobing_prior_stages(
+    tmp_path, monkeypatch
+):
+    with _catalog_case(tmp_path, monkeypatch, "artifact-tree") as (case, claim, _catalog):
+        selected, children = [], []
+
+        def closed():
+            selected.append("closed")
+            return OriginalImmutableArchiveReport(case.factory, case.collection_id)
+
+        def tree():
+            child = case.service._catalog_finalization_owner(claim, kind="artifact-tree")
+            children.append(child)
+            return child
+
+        owner = ArchiveFinalizationPipeline(
+            case.factory,
+            collection_id=case.collection_id,
+            stages=tuple(
+                ArchiveFinalizationStagePlan.fixed(create) for create in (closed, tree, _forbidden)
+            ),
+            work_limit=2,
+        )
+        assert owner.advance() is True and not owner.has_pending
+        assert selected == ["closed"] and len(children) == owner._completed_units == 2
+        assert children[0]._after == children[1]._before
+        assert all(child._completed and not child.has_pending for child in children)
+        cursor = _cursor(case, children[-1])
+        assert owner.advance() is True and _cursor(case, children[-1]) == cursor
+        assert len(children) == 2 and selected == ["closed"]
+
+
+@pytest.mark.parametrize("committed", (False, True))
+def test_useful_pulse_keeps_prior_progress_and_the_second_original_through_reply_loss(
+    tmp_path, monkeypatch, committed
+):
+    with _catalog_case(tmp_path, monkeypatch, "artifact-tree") as (case, claim, _catalog):
+        children = []
+
+        def tree():
+            child = case.service._catalog_finalization_owner(claim, kind="artifact-tree")
+            children.append(child)
+            if len(children) == 2:
+                actual = child.advance
+                first = True
+
+                def interrupted():
+                    nonlocal first
+                    if first:
+                        first = False
+                        with _lose_commit_reply(monkeypatch, committed=committed):
+                            return actual()
+                    return actual()
+
+                child.advance = interrupted
+            return child
+
+        owner = ArchiveFinalizationPipeline(
+            case.factory,
+            collection_id=case.collection_id,
+            stages=tuple(
+                ArchiveFinalizationStagePlan.fixed(create) for create in (tree, _forbidden)
+            ),
+            work_limit=2,
+        )
+        with pytest.raises(OSError, match="catalog commit acknowledgement"):
+            owner.advance()
+        assert len(children) == 2 and owner._original is children[1]
+        assert owner.has_pending and owner._completed_units == 1
+        assert children[0]._completed and children[1].has_pending
+        assert owner.advance() is True and not owner.has_pending
+        assert len(children) == owner._completed_units == 2
+        assert children[1]._before == children[0]._after
+        assert _cursor(case, children[1]) == children[1]._after
+        assert owner.advance() is True and len(children) == 2
+
+
+def test_final_stage_returns_its_first_progress_before_another_constructor(tmp_path, monkeypatch):
+    with _catalog_case(tmp_path, monkeypatch, "artifact-tree") as (case, claim, catalog):
+        children = []
+
+        def final():
+            assert not children
+            children.append(catalog)
+            return catalog
+
+        owner = ArchiveFinalizationPipeline(
+            case.factory,
+            collection_id=case.collection_id,
+            stages=(ArchiveFinalizationStagePlan.fixed(final),),
+            work_limit=8,
+        )
+        assert owner.advance() is True and owner._completed_units == 1
+        assert owner.advance() is True and children == [catalog]
+
+
+def test_terminal_between_received_units_prevents_the_next_catalog_effect(tmp_path, monkeypatch):
+    with _catalog_case(tmp_path, monkeypatch, "artifact-tree") as (case, claim, _catalog):
+        children, operations = [], []
+
+        def tree():
+            child = case.service._catalog_finalization_owner(claim, kind="artifact-tree")
+            children.append(child)
+            if len(children) == 1:
+                actual = child.advance
+
+                def close_after_receiving():
+                    result = actual()
+                    assert result and not child.has_pending
+                    operations.append(_terminal(case))
+                    return result
+
+                child.advance = close_after_receiving
+            return child
+
+        owner = ArchiveFinalizationPipeline(
+            case.factory,
+            collection_id=case.collection_id,
+            stages=tuple(
+                ArchiveFinalizationStagePlan.fixed(create) for create in (tree, _forbidden)
+            ),
+            work_limit=2,
+        )
+        with pytest.raises(Conflict):
+            owner.advance()
+        assert len(children) == 2 and owner._completed_units == 1 and owner.has_pending
+        assert _cursor(case, children[0]) == children[0]._after
+        assert children[1]._before is None and not children[1].has_pending
+        assert owner.drain_terminal(operations[0]) == "closed"
+        with pytest.raises(Conflict, match="stopped for its terminal"):
+            owner.advance()
+        assert _cursor(case, children[0]) == children[0]._after and len(children) == 2
