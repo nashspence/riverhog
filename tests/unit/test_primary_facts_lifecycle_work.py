@@ -352,6 +352,30 @@ def test_discovery_seeks_bounded_candidates_independently_of_unrelated_rows(
                 seen.add(result.workspace_id)
                 samples.append(observed)
             assert selected.workspace_id in seen and len(seen) == unrelated + 1
+    with lifecycle_case(tmp_path / "empty-wrap") as case, scheduled(case) as (cleanup, _, _):
+        for wrap in (False, True):
+            if wrap:
+                cleanup._after = dict.fromkeys(cleanup._after, "f" * 32)
+            result, observed = measured_catalog(
+                case,
+                monkeypatch,
+                UploadPrimaryFactsRetirement._select,
+                lambda: cleanup._select(()),
+                controls=(dict(cleanup._after), cleanup._phase),
+            )
+            assert result is None
+            samples.append(observed)
+        selected = registered(case)
+        for excluding in ((), (selected.workspace_id,), ()):
+            result, observed = measured_catalog(
+                case,
+                monkeypatch,
+                UploadPrimaryFactsRetirement._select,
+                lambda excluding=excluding: cleanup._select(excluding),
+                controls=(dict(cleanup._after), cleanup._phase, excluding),
+            )
+            assert result == (None if excluding else selected)
+            samples.append(observed)
     record_property("growth_samples", samples)
 
 
