@@ -217,3 +217,38 @@ def test_currentness_rebinds_changed_in_memory_selection(tmp_path, selection):
             source.source, source._manifest = work, manifest
         assert source.verify_current()
         assert engine.pool.checkedout() == 0
+
+
+@pytest.mark.parametrize("changed", ["manifest", "source"])
+def test_constructor_yields_if_selection_changes_before_manifest_admission(
+    tmp_path, monkeypatch, changed
+):
+    with retained(tmp_path, raw_edges([edge(0)])) as (engine, factory):
+        work, original = ready(factory)
+        catalog = source_owner.admission_provenance_catalog()
+        begin = owner.rank._begin
+
+        def raced(factory, source):
+            selected = begin(factory, source)
+            assert selected is not None
+            with factory() as session, session.begin():
+                if changed == "manifest":
+                    scan = session.get(owner.Scan, (work.collection_id, work.journal_id))
+                    scan.version += 1
+                else:
+                    session.execute(update(owner.Journal).values(state="failed")).close()
+            return selected
+
+        monkeypatch.setattr(owner.rank, "_begin", raced)
+        with pytest.raises(source_owner._StaleUploadJournalValidation):
+            owner.UploadJournalGraphCertificates(factory, work, catalog=catalog)
+        assert engine.pool.checkedout() == 0
+        assert not original.verify_current()
+        with pytest.raises(InvalidJournalGraphCertificate):
+            proof(original, raw_edges([edge(0)]))
+
+        if changed == "manifest":
+            monkeypatch.setattr(owner.rank, "_begin", begin)
+            current = owner.UploadJournalGraphCertificates(factory, work, catalog=catalog)
+            assert current.verify_current() and proof(current, raw_edges([edge(0)])) is not None
+            assert engine.pool.checkedout() == 0

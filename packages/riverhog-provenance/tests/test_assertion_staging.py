@@ -15,6 +15,7 @@ from riverhog_growth_contracts import growth_binding, project_bindings, validate
 from riverhog_provenance import (
     BoundedSourceObserver,
     BytesSource,
+    _entry_replay,
     append_correction,
     assertion,
     assertion_reference,
@@ -622,14 +623,25 @@ def test_native_correction_uses_staging_without_early_prefix_publication(
 ):
     observed = []
     original_prepare, original_apply = AssertionStaging.prepare, AssertionStaging._apply
+    original_advance = _entry_replay.EntryReplay.advance
+    active = set()
+
+    def advance(replay, *args, **kwargs):
+        assert replay.db not in active and not replay.db.in_transaction
+        active.add(replay.db)
+        try:
+            return original_advance(replay, *args, **kwargs)
+        finally:
+            active.remove(replay.db)
+            assert not replay.db.in_transaction and replay._working is None
 
     def prepare(self, **options):
-        assert not self.db.in_transaction
+        assert self.db in active and self.db.in_transaction
         before = self.load()
         changes = self.db.total_changes
         batch = original_prepare(self, row_budget=1, byte_budget=options["byte_budget"])
         assert batch.after.position - before.position <= 1
-        assert self.db.total_changes == changes and not self.db.in_transaction
+        assert self.db.total_changes == changes and self.db.in_transaction
         return batch
 
     def apply(self, batch):
@@ -643,6 +655,7 @@ def test_native_correction_uses_staging_without_early_prefix_publication(
 
     monkeypatch.setattr(AssertionStaging, "prepare", prepare)
     monkeypatch.setattr(AssertionStaging, "_apply", apply)
+    monkeypatch.setattr(_entry_replay.EntryReplay, "advance", advance)
     with validate_journal(journal, catalog=catalog) as old:
         agent = copy.deepcopy(old.graph["agents"][0])
         retired = agent["assertion_id"]
@@ -665,6 +678,7 @@ def test_native_correction_uses_staging_without_early_prefix_publication(
             item.encoded for item in parse_journal(raw)
         ]
     assert {"0", "1"} <= set(observed)
+    assert not active
 
 
 CRASH_PROGRAM = r"""
