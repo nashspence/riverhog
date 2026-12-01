@@ -180,6 +180,32 @@ def test_readiness_retains_one_snapshot_during_preparation_replacement(tmp_path,
         assert engine.pool.checkedout() == 0
 
 
+def test_preparation_replaced_after_snapshot_cannot_advance_live_native(tmp_path, monkeypatch):
+    with admitted(tmp_path) as (engine, factory, _work):
+        with validation_service(factory, tmp_path / "native") as service:
+            before = warm(service, factory)
+            original = topology._restore
+            changed = []
+
+            def replaced(*args, **kwargs):
+                result = original(*args, **kwargs)
+                if not changed:
+                    with factory() as session, session.begin():
+                        session.get(replay.Scan, (1, JOURNAL)).version += 1
+                    changed.append(True)
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(topology, "_restore", replaced)
+                with pytest.raises(LostJournalValidationWorkspace):
+                    service._advance_provenance_journal_validation_unit(1, JOURNAL)
+            after = selected(factory)
+            assert changed == [True]
+            assert after.state == "lost" and after.progress_json == before.progress_json
+            assert terminal(factory)["anchor"] is None and engine.pool.checkedout() == 0
+            assert not service._journal_validation_owner.active_keys()
+
+
 def test_prepared_readiness_has_one_restoration_snapshot_and_a_fresh_binding_fence(tmp_path):
     with admitted(tmp_path) as (engine, factory, work):
         commands, checkouts = [], []
