@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from functools import partial
+from threading import Event
 from typing import Literal, Protocol, cast
 
 from riverhog_protocol.errors import NotFound
@@ -114,6 +115,8 @@ class ArchiveFinalizerWork:
         if register_claim is not None and resume_original:
             raise ValueError("claim registration requires a fresh finalizer turn")
 
+        registration_finished = Event()
+
         def construct() -> ArchiveFinalizerProgress:
             original = create()
             return ArchiveFinalizerProgress(
@@ -153,7 +156,11 @@ class ArchiveFinalizerWork:
                 if parent is None or control.gate != "open":
                     if not resume_original:
                         return "closed"
-                    return self._registry.resume(key, target_incarnation=target)
+                    return self._registry.resume(
+                        key,
+                        target_incarnation=target,
+                        registration_finished=registration_finished,
+                    )
                 result = self._registry.submit(
                     key,
                     target_incarnation=target,
@@ -161,6 +168,7 @@ class ArchiveFinalizerWork:
                     create=construct,
                     advance=lambda owner: cast(ArchiveFinalizerProgress, owner).advance(),
                     resume_original=resume_original,
+                    registration_finished=registration_finished,
                 )
                 if result == "submitted" and register_claim is not None:
                     register_claim(session)
@@ -169,6 +177,8 @@ class ArchiveFinalizerWork:
             if catalog_write_contention(exc):
                 return "busy"
             raise
+        finally:
+            registration_finished.set()
 
     def submit_metadata(
         self,

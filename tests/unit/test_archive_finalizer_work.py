@@ -518,3 +518,145 @@ def _actual_claim_feedback(tmp_path, monkeypatch, kind, mode, committed, *, data
         assert context.owner is retained and retained._result is None and not retained.has_pending
         assert calls == [True, True] and _queue_snapshot(original.case) == before
         assert _count(original.case) == 0
+
+
+@pytest.mark.parametrize("receipt", ("complete", "rollback", "commit-reply"))
+def test_semantic_constructor_starts_after_registration_receiving(tmp_path, monkeypatch, receipt):
+    _registration_constructor_receipt(tmp_path, monkeypatch, receipt)
+
+
+def _registration_constructor_receipt(tmp_path, monkeypatch, receipt, *, database_url=None):
+    with (
+        _original(tmp_path, monkeypatch, "description", database_url=database_url) as original,
+        _service(original) as service,
+    ):
+        waiting, exited = threading.Event(), threading.Event()
+        actual_scope = work_module.session_scope
+        actual_factory = work_module._METADATA["initial-description"]
+        constructors = []
+
+        class RegistrationWait(threading.Event):
+            def wait(self, timeout=None):
+                waiting.set()
+                return super().wait(timeout)
+
+        @contextmanager
+        def receive_registration(factory):
+            try:
+                with actual_scope(factory) as session:
+                    yield session
+                    assert waiting.wait(10)
+                    assert not constructors
+                    if receipt == "rollback":
+                        raise OSError("registration transaction reply lost")
+            finally:
+                exited.set()
+            if receipt == "commit-reply":
+                raise OSError("registration transaction reply lost")
+
+        def construct(*args, **kwargs):
+            assert exited.is_set()
+            constructors.append(threading.get_ident())
+            return actual_factory(*args, **kwargs)
+
+        monkeypatch.setattr(work_module, "Event", RegistrationWait)
+        monkeypatch.setattr(work_module, "session_scope", receive_registration)
+        monkeypatch.setitem(work_module._METADATA, "initial-description", construct)
+        if receipt == "complete":
+            assert _submit(service, original) == "submitted"
+        else:
+            with pytest.raises(OSError, match="registration transaction reply lost"):
+                _submit(service, original)
+        turn = _completed(service)
+        assert turn.selection == "initial-description" and turn.progressed
+        assert len(constructors) == 1 and constructors[0] != threading.get_ident()
+        retained = service._archive_finalizers._contexts[original.case.collection_id].owner
+        assert not retained.has_pending and _count(original.case) == 0
+
+
+@pytest.mark.parametrize("receipt", ("complete", "rollback", "commit-reply"))
+@pytest.mark.parametrize("closed", (False, True), ids=("open", "closed"))
+def test_original_continuation_starts_after_registration_scope_exit(
+    tmp_path, monkeypatch, receipt, closed
+):
+    _registration_continuation_receipt(tmp_path, monkeypatch, receipt, closed)
+
+
+def _registration_continuation_receipt(
+    tmp_path, monkeypatch, receipt, closed, *, database_url=None
+):
+    from tests.unit.test_archive_write_admission import _case, _selected
+
+    with _case(tmp_path, database_url=database_url) as case:
+        boundary, continued, exited = threading.Event(), threading.Event(), threading.Event()
+        actual_scope = work_module.session_scope
+
+        class Original:
+            has_pending = True
+            calls = 0
+
+            def advance(self):
+                self.calls += 1
+                if self.calls == 1:
+                    raise OSError("original guard continuation retained")
+                continued.set()
+                boundary.set()
+                with session_scope(case.factory) as session:
+                    service_module._early_custody_guard(session, collection_id=case.collection_id)
+                self.has_pending = False
+                return True
+
+            def drain_terminal(self, operation_id):
+                return "closed"
+
+        original = Original()
+        work = case.service._archive_finalizer_work
+
+        def submit():
+            return work._submit(
+                case.collection_id,
+                "original-guard",
+                lambda: original,
+                lambda owner: owner.advance(),
+                lambda progressed: None,
+            )
+
+        assert submit() == "submitted"
+        with pytest.raises(OSError, match="original guard continuation retained"):
+            _completed(case.service)
+        retained = case.service._archive_finalizers._contexts[case.collection_id].owner
+        if closed:
+            _selected(case)
+
+        class RegistrationWait(threading.Event):
+            def wait(self, timeout=None):
+                boundary.set()
+                return super().wait(timeout)
+
+        @contextmanager
+        def receive_registration(factory):
+            try:
+                with actual_scope(factory) as session:
+                    yield session
+                    assert boundary.wait(5)
+                    assert not continued.is_set()
+                    if receipt == "rollback":
+                        raise OSError("registration transaction reply lost")
+            finally:
+                exited.set()
+            if receipt == "commit-reply":
+                raise OSError("registration transaction reply lost")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(work_module, "Event", RegistrationWait)
+            patch.setattr(work_module, "session_scope", receive_registration)
+            if receipt == "complete":
+                assert submit() == "submitted"
+            else:
+                with pytest.raises(OSError, match="registration transaction reply lost"):
+                    submit()
+            assert exited.is_set()
+            assert _completed(case.service).progressed
+        assert continued.is_set() and original.calls == 2 and not original.has_pending
+        assert case.service._archive_finalizers._contexts[case.collection_id].owner is retained
+        assert not retained.has_pending and _count(case) == 0
