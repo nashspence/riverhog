@@ -54,6 +54,7 @@ RIVERHOG_HTTP_ERROR_AUTHORITY = HttpOperationErrorAuthority.from_codes(
         "complete_collection_upload_session": ("conflict", "not_found"),
         "cancel_collection_upload_session": ("conflict", "not_found"),
         "get_collection_upload_session": ("not_found",),
+        "heartbeat_collection_upload_session": ("conflict", "not_found"),
         "acquire_collection_upload_session_work": ("not_found",),
         "get_collection_upload_session_unit": ("not_found",),
         "put_collection_upload_session_unit": ("conflict", "length_required", "not_found"),

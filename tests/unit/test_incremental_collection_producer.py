@@ -883,3 +883,100 @@ def test_completion_recovery_failure_preserves_failure_and_retries_same_session(
     finally:
         producer.stop()
     assert api.session_calls == 1
+
+
+@pytest.mark.parametrize("completion_state", ("closing", "uploading", "finalizing"))
+def test_completion_requests_heartbeat_stop_without_waiting_or_releasing_sources(
+    primary_store, tmp_path, monkeypatch, completion_state
+):
+    import threading
+
+    from riverhog_client import producer as owner
+    from riverhog_protocol.errors import Conflict
+
+    entered, release, worker_closed = (threading.Event() for _ in range(3))
+    sources_closed = []
+
+    class RetainedSource:
+        def close(self):
+            assert worker_closed.is_set()
+            sources_closed.append(None)
+
+    class HandoffApi(_CustodyApi):
+        observed_handoff = False
+        closing_observed = False
+
+        def heartbeat_collection_upload_session(self, _collection_id):
+            self.heartbeats += 1
+            entered.set()
+            assert release.wait(10)
+            raise Conflict("transfer lease has handed off")
+
+        def close(self):
+            worker_closed.set()
+
+        def complete_collection_upload_session(self, collection_id):
+            result = super().complete_collection_upload_session(collection_id)
+            return dict(result, state=completion_state)
+
+        def get_collection_upload_session(self, collection_id):
+            if self.completed is not None and not self.observed_handoff:
+                if completion_state == "closing" and not self.closing_observed:
+                    self.closing_observed = True
+                    assert not producer._heartbeat_stop.is_set()
+                    assert not producer._closed and not sources_closed
+                    return dict(
+                        super().get_collection_upload_session(collection_id), state="uploading"
+                    )
+                self.observed_handoff = True
+                assert producer._heartbeat_stop.is_set()
+                assert producer._heartbeat_thread.is_alive()
+                assert not producer._closed and not sources_closed
+                release.set()
+                assert worker_closed.wait(5)
+                # A late reply from the original worker cannot demand renewal
+                # after this authenticated handoff observation.
+                producer._require_heartbeat()
+            return super().get_collection_upload_session(collection_id)
+
+    api = HandoffApi()
+    monkeypatch.setattr(owner, "_custody_heartbeat_interval", lambda session: 0.01)
+    producer = _completion_producer(api, primary_store, tmp_path)
+    producer._restored_sources[ArtifactId("f" * 64)] = RetainedSource()
+    try:
+        assert entered.wait(5)
+        result = producer.finish(poll_seconds=0.05, timeout_seconds=30)
+        assert result.collection_id == 42 and api.observed_handoff
+        assert api.heartbeats == 1 and sources_closed == [None]
+        assert producer._heartbeat_thread is None
+    finally:
+        release.set()
+        producer.stop()
+
+
+@pytest.mark.parametrize("state", ("open", "closing", "uploading", "finalizing"))
+def test_resumed_upload_preserves_its_existing_session_boundary(primary_store, state):
+    from riverhog_client._prepared_primary_types import PrimaryStateError
+
+    class HandoffApi(_CustodyApi):
+        state = "open"
+
+        def get_collection_upload_session(self, collection_id):
+            return dict(super().get_collection_upload_session(collection_id), state=self.state)
+
+    api = HandoffApi()
+    original = _producer(api, primary_store)
+    original.stop()
+    api.state = state
+    if state != "open":
+        with pytest.raises(PrimaryStateError, match="accepted session cannot publish"):
+            _producer(api, primary_store)
+        assert api.heartbeats == 0 and api.session_calls == 1
+        return
+    resumed = _producer(api, primary_store)
+    try:
+        assert resumed._heartbeat_thread is not None
+        resumed.heartbeat()
+        assert api.heartbeats == 1 and api.session_calls == 1
+    finally:
+        resumed.stop()
