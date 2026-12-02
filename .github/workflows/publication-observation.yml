@@ -1,0 +1,54 @@
+name: Production publication and recovery observation
+'on':
+  workflow_dispatch:
+    inputs:
+      members:
+        description: Members in one actual collection; this diagnostic supplies no budget verdict.
+        type: choice
+        options: ['1', '4', '16']
+        default: '4'
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: publication-observation-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  observation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/publication-profile-venv
+      PROFILE_OUTPUT: ${{ runner.temp }}/publication-observation
+      PROFILE_MEMBERS: ${{ inputs.members }}
+      RIVERHOG_CI_TIMING_DIR: ${{ runner.temp }}/publication-observation/make-timing
+    steps:
+      - name: Check out the measured source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Install repository toolchain
+        uses: jdx/mise-action@9e7f7633ff6f6d6048a9418a68d48f288f50eb14
+      - name: Configure Docker engine
+        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1
+        with:
+          version: v29.3.1
+      - name: Observe one complete publication and archive-only recovery
+        shell: bash
+        run: |
+          mkdir -p "$PROFILE_OUTPUT"
+          make --silent profile args="--scenario production-publication-and-recovery --workload many-small-files --payload-bytes $((PROFILE_MEMBERS * 65536)) --items $PROFILE_MEMBERS -- python -m scripts.production_publication_profile --members $PROFILE_MEMBERS --output $PROFILE_OUTPUT/raw" > "$PROFILE_OUTPUT/command-profile.json"
+      - name: Retain controlled observations and receiving receipts
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: publication-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/publication-observation/command-profile.json
+            ${{ runner.temp }}/publication-observation/raw/*/result.json
+            ${{ runner.temp }}/publication-observation/raw/*/phase.json
+            ${{ runner.temp }}/publication-observation/make-timing/*.json
+          if-no-files-found: error
+          retention-days: 7
