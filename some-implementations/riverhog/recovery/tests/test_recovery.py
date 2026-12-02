@@ -9,6 +9,7 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
+import a_riverhog_recovery_tool._archive_io as archive_io
 import a_riverhog_recovery_tool.recovery as recovery_module
 import pytest
 from a_riverhog_recovery_tool import (
@@ -370,7 +371,14 @@ def test_primary_advice_reuses_verified_sets_with_a_fresh_exact_descriptor(
 ):
     archive, fixture = _copy_source(source_archive, tmp_path)
     selected = member_history_object_path(fixture.history_bindings[0].history_sha256)
-    visits, reads = Counter(), Counter()
+    visits, reads, decryptions = Counter(), Counter(), Counter()
+    decrypt = archive_io.age_decrypt
+
+    def decrypt_once(source, *args, **kwargs):
+        decryptions[source.relative_to(archive).as_posix()] += 1
+        return decrypt(source, *args, **kwargs)
+
+    monkeypatch.setattr(archive_io, "age_decrypt", decrypt_once)
     descriptor = MemberHistoryStore.descriptor
     read_structure = recovery_module.PreparedCanonicalProvenanceArchiveReader.read_structure
 
@@ -407,6 +415,9 @@ def test_primary_advice_reuses_verified_sets_with_a_fresh_exact_descriptor(
         for binding in fixture.history_bindings:
             # Resolve, exact primary descriptor, and independent structure copy.
             assert reads[member_history_object_path(binding.history_sha256)] == 3
+        assert {path: decryptions[path] for path in fixture.history_objects} == {
+            path: 1 for path in fixture.history_objects
+        }
         for row in _records(output / "recovery-members.jsonseq"):
             assert (
                 output.joinpath(*row["components"]).read_bytes()
