@@ -240,15 +240,18 @@ class MemberHistoryBuilder:
             for key, value in selected:
                 rows.append({"key": key, "value": require_canonical_json(value)})
                 if len(rows) == PAGE_RECORDS_MAX:
-                    yield RecordPage(authority, ordinal, tuple(rows), False)
+                    yield RecordPage(
+                        authority,
+                        ordinal,
+                        tuple(rows),
+                        (ordinal + 1) * PAGE_RECORDS_MAX == authority.record_count,
+                    )
                     ordinal += 1
                     rows = []
-        if rows:
+        if rows or ordinal == 0:
             self._require_open()
-            yield RecordPage(authority, ordinal, tuple(rows), False)
-            ordinal += 1
-        self._require_open()
-        yield RecordPage(authority, ordinal, (), True)
+            yield RecordPage(authority, ordinal, tuple(rows), True)
+            self._require_open()
 
     def objects(self) -> Iterator[bytes]:
         _, history = self.seal()

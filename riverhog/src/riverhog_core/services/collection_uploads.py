@@ -4936,10 +4936,7 @@ class SqlAlchemyCollectionUploadService:
                 roots=root_ref,
                 imports=import_ref,
             )
-            root_pages = (
-                RecordPage(root_ref, 0, root_rows, False),
-                RecordPage(root_ref, 1, (), True),
-            )
+            root_pages = (RecordPage(root_ref, 0, root_rows, True),)
             import_pages = (
                 (RecordPage(import_ref, 0, (), True),)
                 if early.history_imports_ref_json is None

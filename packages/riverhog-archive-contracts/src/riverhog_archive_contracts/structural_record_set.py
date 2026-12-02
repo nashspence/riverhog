@@ -197,7 +197,7 @@ class RecordPage:
             raise ValueError("structural record page ordinal is invalid")
         if (
             type(self.terminal) is not bool
-            or self.terminal == bool(self.records)
+            or (not self.terminal and not self.records)
             or len(self.records) > PAGE_RECORDS_MAX
         ):
             raise ValueError("structural record page shape is invalid")

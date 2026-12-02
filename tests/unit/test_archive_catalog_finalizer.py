@@ -410,3 +410,34 @@ def test_original_catalog_turn_retains_native_receiving_after_committed_body(
             assert original.lease.root.owner.metrics["close_calls"] == 1
         finally:
             owner.result_resources.close()
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_catalog_batch_admits_original_construction_once(tmp_path, monkeypatch, kind):
+    from riverhog_core.services import collection_upload_authority as authority_module
+
+    with _original(tmp_path, monkeypatch, kind, prepare_member=True) as (case, _claim, owner):
+        actual = authority_module.require_archive_write_control
+        admitted = []
+
+        def require_control(session, upload):
+            control = actual(session, upload)
+            admitted.append((session, control))
+            return control
+
+        actual_body = owner._advance
+        admitted_before_body = []
+
+        def advance(session, upload):
+            admitted_before_body.append(tuple(admitted))
+            return actual_body(session, upload)
+
+        owner._advance = advance
+        with monkeypatch.context() as patch:
+            patch.setattr(module, "require_archive_write_control", require_control)
+            patch.setattr(authority_module, "require_archive_write_control", require_control)
+            assert owner.advance() is True
+        assert len(admitted_before_body) == 1
+        assert len(admitted_before_body[0]) == 1
+        assert not owner.has_pending and not owner.result_resources.pending
+        assert case.factory.kw["bind"].pool.checkedout() == 0

@@ -194,6 +194,8 @@ def test_final_history_and_encrypted_structure_resume_without_changing_early_pri
             if row.kind == "record-page"
             and RecordPage.from_json_bytes(row.content).authority == history.roots
         ]
+        assert len(root_pages) == 1 and root_pages[0].terminal and root_pages[0].records
+        assert len(structures) == 3
         roots = [
             MemberHistoryRoot.from_mapping(row["value"])
             for page in root_pages

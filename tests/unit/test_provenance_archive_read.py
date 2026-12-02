@@ -285,7 +285,8 @@ def test_binding_pages_progress_across_the_bounded_archive_extent() -> None:
     ]
 
 
-def test_member_history_requires_exact_root_and_terminal_pages() -> None:
+@pytest.mark.parametrize("terminal_records", [False, True])
+def test_member_history_requires_exact_root_and_terminal_pages(terminal_records) -> None:
     reader, objects, journal_id, _ = archive_reader_fixture()
     primary = HistoryJournalAnchor(
         journal_id=journal_id,
@@ -327,11 +328,12 @@ def test_member_history_requires_exact_root_and_terminal_pages() -> None:
         len(raw),
     )
     objects[member_history_object_path(history.identity)] = raw
-    objects[history_record_page_object_path(roots.records_sha256, 0)] = RecordPage(
-        roots, 0, rows, False
-    ).to_json_bytes()
-    root_terminal = history_record_page_object_path(roots.records_sha256, 1)
-    objects[root_terminal] = RecordPage(roots, 1, (), True).to_json_bytes()
+    root_data = history_record_page_object_path(roots.records_sha256, 0)
+    objects[root_data] = RecordPage(roots, 0, rows, terminal_records).to_json_bytes()
+    root_terminal = root_data
+    if not terminal_records:
+        root_terminal = history_record_page_object_path(roots.records_sha256, 1)
+        objects[root_terminal] = RecordPage(roots, 1, (), True).to_json_bytes()
     objects[history_record_page_object_path(imports.records_sha256, 0)] = RecordPage(
         imports, 0, (), True
     ).to_json_bytes()

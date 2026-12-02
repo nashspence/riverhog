@@ -87,7 +87,7 @@ def test_history_visit_reads_each_current_selection_object_once_without_losing_s
         descriptor_path = member_history_object_path(binding.history_sha256)
         assert reads.pop(descriptor_path) == closed.pop(descriptor_path) == 1
         assert reads == closed == Counter({path: 1 for path in objects if path != descriptor_path})
-        assert sum(reads.values()) == (count + 127) // 128 + 2
+        assert sum(reads.values()) == (count + 127) // 128 + 1
         assert descriptor.roots.record_count == count
 
 

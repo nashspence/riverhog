@@ -79,7 +79,10 @@ def roots(tmp_path, monkeypatch):
     return paths
 
 
-@pytest.mark.parametrize("count", [1, PAGE_RECORDS_MAX + 1, PAGE_RECORDS_MAX * 3 + 1])
+@pytest.mark.parametrize(
+    "count",
+    [1, PAGE_RECORDS_MAX, PAGE_RECORDS_MAX + 1, PAGE_RECORDS_MAX * 2, PAGE_RECORDS_MAX * 3 + 1],
+)
 def test_builder_admits_selection_before_schema_and_preserves_exact_paged_objects(
     roots, monkeypatch, count
 ):
@@ -115,10 +118,10 @@ def test_builder_admits_selection_before_schema_and_preserves_exact_paged_object
             selected.add_root(MemberHistoryRoot(anchor(count + 1), "bound"))
         objects = tuple(selected.objects())
         pages = tuple(selected.pages(descriptor.roots))
-        assert pages[-1].terminal and not pages[-1].records
+        assert pages[-1].terminal and pages[-1].records
         assert sum(len(page.records) for page in pages) == count
         assert all(len(page.records) <= PAGE_RECORDS_MAX for page in pages)
-        assert len(pages) == (count + PAGE_RECORDS_MAX - 1) // PAGE_RECORDS_MAX + 1
+        assert len(pages) == (count + PAGE_RECORDS_MAX - 1) // PAGE_RECORDS_MAX
         # Four complete selection reads: two commitments, emitted roots and imports;
         # the explicit roots read adds one. Verification streams each domain once.
         selects = [sql for sql in statements if sql.startswith("SELECT key, value")]
@@ -386,7 +389,8 @@ def test_builder_abandoned_page_stream_closes_cursor_without_closing_owner(roots
         stream.close()
         assert not selected._cursors and population.active == 1
         assert selected.seal() == (binding, descriptor)
-        assert len(tuple(selected.pages(descriptor.roots))) == 3
+        pages = tuple(selected.pages(descriptor.roots))
+        assert len(pages) == 2 and pages[-1].terminal and pages[-1].records
     assert population.active == 0 and not roots[0].exists()
 
 

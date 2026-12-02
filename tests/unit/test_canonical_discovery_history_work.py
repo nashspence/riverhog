@@ -1096,3 +1096,68 @@ def test_bound_root_input_count_matches_maintained_archive_selector(tmp_path, co
     assert progress.records == expected[RETAINED_HISTORY_EXTENT]
     assert progress.bound_roots == expected[BOUND_HISTORY_EXTENT]
     db.close()
+
+
+def terminal_records(objects, authority):
+    ordinal = 0
+    while True:
+        path = history_record_page_object_path(authority.records_sha256, ordinal)
+        page = RecordPage.from_json_bytes(objects[path])
+        if page.terminal:
+            if ordinal:
+                final = history_record_page_object_path(authority.records_sha256, ordinal - 1)
+                objects[final] = replace(
+                    RecordPage.from_json_bytes(objects[final]), terminal=True
+                ).to_json_bytes()
+                del objects[path]
+            return
+        ordinal += 1
+
+
+@pytest.mark.parametrize("count", [1, 64, 65])
+def test_terminal_data_page_resumes_and_commits_last_record_with_its_terminal(tmp_path, count):
+    path = tmp_path / "work.sqlite"
+    db, key, history, descriptors, objects, _ = setup_work(path, count=count)
+    authority = descriptors[0].roots
+    terminal_records(objects, authority)
+    owner = HistorySetWork(history.admission, history.reader, authority)
+    for _ in range(count - 1):
+        assert not advance(db, key, owner).complete
+    db.close()
+    db = sqlite3.connect(path, isolation_level=None)
+    owner = HistorySetWork(history.admission, history.reader, authority)
+    result = advance(db, key, owner)
+    assert result.complete and result.records == count
+    assert db.execute(
+        "SELECT count(*) FROM discovery_history_set_records WHERE records_sha256=?",
+        (authority.records_sha256,),
+    ).fetchone() == (count,)
+    with pytest.raises(StaleArchiveTask, match="already complete"):
+        prepare_history_record(db, key, owner)
+    db.close()
+
+
+@pytest.mark.parametrize("fault", ["missing-terminal", "truncated", "changed-record", "authority"])
+def test_terminal_data_page_still_requires_exact_complete_history(tmp_path, fault):
+    db, key, history, descriptors, objects, _ = setup_work(tmp_path / "work.sqlite", count=3)
+    authority = descriptors[0].roots
+    terminal_records(objects, authority)
+    path = history_record_page_object_path(authority.records_sha256, 0)
+    page = RecordPage.from_json_bytes(objects[path])
+    if fault == "missing-terminal":
+        page = replace(page, terminal=False)
+    elif fault == "truncated":
+        page = replace(page, records=page.records[:-1])
+    elif fault == "changed-record":
+        rows = list(page.records)
+        rows[0]["value"]["inclusion"] = "retained"
+        page = replace(page, records=tuple(rows))
+    else:
+        page = replace(page, authority=replace(authority, records_sha256="f" * 64))
+    objects[path] = page.to_json_bytes()
+    owner = HistorySetWork(history.admission, history.reader, authority)
+    with pytest.raises((StaleArchiveTask, KeyError, ValueError)):
+        finish(db, key, owner)
+    assert not history_set_progress(db, key, owner).complete
+    assert not archive_history_ready(db, key, history, descriptors[0].artifact_id)
+    db.close()
