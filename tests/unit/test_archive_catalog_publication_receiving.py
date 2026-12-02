@@ -22,39 +22,49 @@ def _publication_case(tmp_path, monkeypatch, phase="terminal", *, database_url=N
     with _case(tmp_path, "segment", artifact_count=1, database_url=database_url) as case:
         _bind_primary(case.service, case.collection_id, format(1, "064x"), case.content)
         _seal(case)
-        deadline = monotonic() + 30
-        last = None
-        while True:
-            with session_scope(case.factory) as session:
-                upload = session.get(Upload, case.collection_id)
-                assert upload is not None
-                last = {
-                    "state": upload.state,
-                    "catalog_phase": upload.catalog_phase,
-                    "authority_ready": upload.final_authority_json is not None,
-                    "description_ready": upload.description_revision is not None,
-                    "tags_ready": upload.tag_head_identity is not None,
-                }
-                ready = (
-                    upload.final_authority_json is not None
-                    and upload.description_revision is not None
-                    and upload.tag_head_identity is not None
-                    and upload.catalog_phase == phase
-                )
-            if ready:
-                claim = case.service._claim_due_finalization()
-                assert claim is not None
-                owner = case.service._catalog_finalization_owner(claim, kind="catalog-projection")
-                yield case, claim, owner
-                return
-            if monotonic() >= deadline:
-                break
-            drive_finalization_turn(case.service)
-            sleep(0.01)
-        pytest.fail(
-            "maintained finalization did not reach the selected catalog phase; "
-            f"expected={phase!r}, last={last!r}"
-        )
+        original_pipeline = case.service._finalization_owner
+
+        def single_unit(*args, **kwargs):
+            owner = original_pipeline(*args, **kwargs)
+            owner._work_limit = 1
+            return owner
+
+        # Select exact intermediate durable phases for fault injection even
+        # when the maintained production plan batches multiple catalog pages.
+        with monkeypatch.context() as preparation:
+            preparation.setattr(case.service, "_finalization_owner", single_unit)
+            deadline = monotonic() + 30
+            last = None
+            while True:
+                with session_scope(case.factory) as session:
+                    upload = session.get(Upload, case.collection_id)
+                    assert upload is not None
+                    last = {
+                        "state": upload.state,
+                        "catalog_phase": upload.catalog_phase,
+                        "authority_ready": upload.final_authority_json is not None,
+                        "description_ready": upload.description_revision is not None,
+                        "tags_ready": upload.tag_head_identity is not None,
+                    }
+                    ready = (
+                        upload.final_authority_json is not None
+                        and upload.description_revision is not None
+                        and upload.tag_head_identity is not None
+                        and upload.catalog_phase == phase
+                    )
+                if ready:
+                    claim = case.service._claim_due_finalization()
+                    assert claim is not None
+                    break
+                if monotonic() >= deadline:
+                    pytest.fail(
+                        "maintained finalization did not reach the selected catalog phase; "
+                        f"expected={phase!r}, last={last!r}"
+                    )
+                drive_finalization_turn(case.service)
+                sleep(0.01)
+        owner = case.service._catalog_finalization_owner(claim, kind="catalog-projection")
+        yield case, claim, owner
 
 
 @pytest.mark.parametrize("phase", ("artifact-set-identity", "artifacts", "terminal"))
