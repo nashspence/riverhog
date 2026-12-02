@@ -413,3 +413,164 @@ def test_replaced_prepared_rank_does_not_lose_an_unopened_workspace(
                 assert finish(owner, work).failure is None
         finally:
             owner.close()
+
+
+def test_retained_turn_batches_native_units_before_one_progress_publication(
+    tmp_path, monkeypatch, *, journal_constructions
+):
+    from riverhog_core.services import upload_journal_validation_owner as implementation
+
+    with retained(tmp_path, source(journal_id=JOURNAL)) as (_, factory):
+        work, _ = ready(factory)
+        owner = UploadJournalValidationOwner(
+            factory, tmp_path / "native", construction_factory=journal_constructions.retain
+        )
+        calls = []
+        publications = []
+        original_advance = implementation.JournalValidationSession.advance
+        original_publish = jobs.publish_progress
+
+        def advance(current, budget):
+            progress = original_advance(current, budget)
+            calls.append(progress)
+            return progress
+
+        def publish(*args, **kwargs):
+            result = original_publish(*args, **kwargs)
+            publications.append((args[3], result))
+            return result
+
+        monkeypatch.setattr(implementation.JournalValidationSession, "advance", advance)
+        monkeypatch.setattr(jobs, "publish_progress", publish)
+        try:
+            first = owner.advance(work, catalog=source_owner.admission_provenance_catalog())
+            assert first.progressed and first.outcome is None
+            assert len(calls) == 8
+            assert len(publications) == 2  # Initial adoption and the complete bounded turn.
+            assert publications[-1][0] == calls[-1]
+            assert publications[-1][1] == selected(factory)
+            assert not calls[-1].complete
+            for _ in range(1000):
+                start = len(calls)
+                step = owner.advance(work, catalog=source_owner.admission_provenance_catalog())
+                assert 1 <= len(calls) - start <= 8
+                if step.outcome is not None:
+                    assert step.outcome.failure is None
+                    assert calls[-1].complete
+                    assert selected(factory).state == "complete"
+                    break
+            else:
+                pytest.fail("finite retained validation did not finish")
+        finally:
+            owner.close()
+
+
+def test_retained_turn_rechecks_source_between_native_units(
+    tmp_path, monkeypatch, *, journal_constructions
+):
+    from riverhog_core.catalog_models import CollectionUploadProvenanceEpochScanRecord as Scan
+    from riverhog_core.services import upload_journal_validation_owner as implementation
+
+    with retained(tmp_path, source(journal_id=JOURNAL)) as (_, factory):
+        work, _ = ready(factory)
+        owner = UploadJournalValidationOwner(
+            factory, tmp_path / "native", construction_factory=journal_constructions.retain
+        )
+        original = implementation.JournalValidationSession.advance
+        calls = 0
+        adopted_progress = None
+
+        def advance(current, budget):
+            nonlocal calls, adopted_progress
+            calls += 1
+            if calls == 1:
+                adopted_progress = selected(factory).progress_json
+            progress = original(current, budget)
+            if calls == 2:
+                with factory() as session, session.begin():
+                    scan = session.get(Scan, (1, JOURNAL))
+                    scan.version += 1
+            return progress
+
+        monkeypatch.setattr(implementation.JournalValidationSession, "advance", advance)
+        try:
+            with pytest.raises(LostJournalValidationWorkspace):
+                owner.advance(work, catalog=source_owner.admission_provenance_catalog())
+            assert calls == 3
+            job = selected(factory)
+            assert job.state == "lost" and job.progress_json == adopted_progress
+            assert not owner.active_keys()
+            with factory() as session:
+                assert session.get(Journal, (1, JOURNAL)).state == "validating"
+        finally:
+            owner.close()
+
+
+def test_retained_turn_yields_when_native_makes_no_progress(
+    tmp_path, monkeypatch, *, journal_constructions
+):
+    from riverhog_core.services import upload_journal_validation_owner as implementation
+
+    with retained(tmp_path, source(journal_id=JOURNAL)) as (_, factory):
+        work, _ = ready(factory)
+        owner = UploadJournalValidationOwner(
+            factory, tmp_path / "native", construction_factory=journal_constructions.retain
+        )
+        calls = 0
+
+        def advance(current, budget):
+            nonlocal calls
+            calls += 1
+            return current.progress()
+
+        monkeypatch.setattr(implementation.JournalValidationSession, "advance", advance)
+        try:
+            step = owner.advance(work, catalog=source_owner.admission_provenance_catalog())
+            assert not step.progressed and step.outcome is None
+            assert calls == 1 and selected(factory).state == "active"
+        finally:
+            owner.close()
+
+
+def test_retained_turn_keeps_accepted_units_when_later_unit_has_no_capacity(
+    tmp_path, monkeypatch, *, journal_constructions
+):
+    from riverhog_core.services import upload_journal_validation_owner as implementation
+
+    with retained(tmp_path, source(journal_id=JOURNAL)) as (_, factory):
+        work, _ = ready(factory)
+        owner = UploadJournalValidationOwner(
+            factory, tmp_path / "native", construction_factory=journal_constructions.retain
+        )
+        original = implementation.JournalValidationSession.advance
+        calls = 0
+        accepted = None
+        adopted = None
+
+        def advance(current, budget):
+            nonlocal calls, accepted, adopted
+            calls += 1
+            if calls == 1:
+                adopted = selected(factory)
+            if calls == 3:
+                return original(current, JournalValidationBudget(octets=1, source_octets=1))
+            progress = original(current, budget)
+            accepted = progress
+            return progress
+
+        monkeypatch.setattr(implementation.JournalValidationSession, "advance", advance)
+        try:
+            step = owner.advance(work, catalog=source_owner.admission_provenance_catalog())
+            assert not step.progressed and step.outcome is None
+            assert calls == 3 and selected(factory) == adopted
+            slot = next(iter(owner._slots.values()))
+            session = slot.session
+            assert session.progress() == accepted
+            assert accepted != jobs.decode_progress(adopted.progress_json)
+            workspace_id = adopted.workspace_id
+            assert finish(owner, work).failure is None
+            assert selected(factory).workspace_id == workspace_id
+            assert selected(factory).worker_epoch == 1
+            assert session.storage_received
+        finally:
+            owner.close()

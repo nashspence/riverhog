@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import shutil
 import signal
@@ -28,6 +29,49 @@ ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_IMAGE = (
     "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777"
 )
+
+
+def _received_child_cpu() -> dict[str, float]:
+    import resource
+
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return {"user_seconds": usage.ru_utime, "system_seconds": usage.ru_stime}
+
+
+def _cpu_delta(before: dict[str, float], after: dict[str, float]) -> dict[str, float]:
+    if before.keys() != after.keys():
+        raise RuntimeError("cpu-counter-scope-changed")
+    result = {name: after[name] - value for name, value in before.items()}
+    if any(not math.isfinite(value) or value < 0 for value in result.values()):
+        raise RuntimeError("cpu-counter-regressed")
+    return result
+
+
+def _live_process_cpu(pid: int) -> dict[str, float]:
+    fields = (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+    ticks = os.sysconf("SC_CLK_TCK")
+    return {
+        "user_seconds": (int(fields[11]) + int(fields[13])) / ticks,
+        "system_seconds": (int(fields[12]) + int(fields[14])) / ticks,
+    }
+
+
+def _database_cpu_counters(text: str) -> dict[str, float]:
+    rows = [line.split() for line in text.splitlines() if line.strip()]
+    if any(len(row) != 2 for row in rows):
+        raise RuntimeError("database-cpu-counters-invalid")
+    values = dict(rows)
+    fields = {
+        "usage_seconds": "usage_usec",
+        "user_seconds": "user_usec",
+        "system_seconds": "system_usec",
+    }
+    if "throttled_usec" in values:
+        fields["throttled_seconds"] = "throttled_usec"
+    result = {name: int(values[field]) / 1_000_000 for name, field in fields.items()}
+    if any(value < 0 for value in result.values()):
+        raise RuntimeError("database-cpu-counters-invalid")
+    return result
 
 
 def _port() -> int:
@@ -199,6 +243,17 @@ def run_profile(
         "payload_bytes": members * member_bytes,
         "phases": {},
         "completion_verified": False,
+        "cpu_accounting": {
+            "received_children": {},
+            "scope": (
+                "RUSAGE_CHILDREN deltas at serial original receiving. CLI and recovery "
+                "include descendants they receive. Server/store include their complete "
+                "lifecycles, including setup. Publication brackets subtract pre-launch "
+                "service CPU snapshots, including received descendants, at clock-tick "
+                "resolution. PostgreSQL cgroup samples bracket publication. CPU totals "
+                "are distinct from elapsed intervals."
+            ),
+        },
         "conditions": {
             "production_client": True,
             "transport": "loopback-HTTP-with-explicit-insecure-opt-in",
@@ -472,6 +527,25 @@ def run_profile(
                     remaining -= len(part)
             with path.open("rb") as original:
                 expected[path.name] = hashlib.file_digest(original, "sha256").hexdigest()
+
+        def database_cpu(name: str) -> dict[str, float]:
+            command(
+                ["docker", "exec", container, "cat", "/sys/fs/cgroup/cpu.stat"],
+                name=name,
+            )
+            return _database_cpu_counters((directory / (name + ".log")).read_text())
+
+        database_before = database_cpu("postgres-cpu-begin")
+        server_cpu_before = _live_process_cpu(server.pid)
+        store_cpu_before = _live_process_cpu(store.pid)
+        report["cpu_accounting"]["pre_publication_service_cpu"] = {
+            "server": server_cpu_before,
+            "store": store_cpu_before,
+        }
+        report["cpu_accounting"]["before_snapshot_resolution_seconds"] = 1 / os.sysconf(
+            "SC_CLK_TCK"
+        )
+        cpu_before = _received_child_cpu()
         report["phases"]["setup_seconds"] = time.perf_counter() - setup
         save()
         phase("publication")
@@ -509,6 +583,10 @@ def run_profile(
         children.append(("client", client))
         if _wait(client, timeout=900, cancelled=cancelled):
             raise RuntimeError("client-publication-failed")
+        cpu_after_client = _received_child_cpu()
+        report["cpu_accounting"]["received_children"]["client"] = _cpu_delta(
+            cpu_before, cpu_after_client
+        )
         receipt_file.flush()
         receipt = json.loads((directory / "client-receipt.json").read_text())
         if receipt.get("state") != "finalized" or not isinstance(
@@ -521,15 +599,41 @@ def run_profile(
         save()
         phase("required-service-receiving")
         _receive(server, cancelled=cancelled)
+        cpu_after_server = _received_child_cpu()
+        report["cpu_accounting"]["received_children"]["server"] = _cpu_delta(
+            cpu_after_client, cpu_after_server
+        )
         _receive(store, cancelled=cancelled)
+        cpu_after_store = _received_child_cpu()
+        report["cpu_accounting"]["received_children"]["store"] = _cpu_delta(
+            cpu_after_server, cpu_after_store
+        )
+        report["cpu_accounting"]["publication_service_bracket"] = {
+            "server": _cpu_delta(
+                server_cpu_before, report["cpu_accounting"]["received_children"]["server"]
+            ),
+            "store": _cpu_delta(
+                store_cpu_before, report["cpu_accounting"]["received_children"]["store"]
+            ),
+        }
         received_at = time.perf_counter()
         report["phases"].update(
             mandatory_receiving_tail_seconds=received_at - result_at,
             publication_with_service_receiving_seconds=received_at - publication,
         )
         save()
+        cpu_tail = time.perf_counter()
+        database_after = database_cpu("postgres-cpu-end")
+        report["cpu_accounting"]["database"] = {
+            "begin": database_before,
+            "end": database_after,
+            "delta": _cpu_delta(database_before, database_after),
+        }
+        report["phases"]["cpu_accounting_tail_seconds"] = time.perf_counter() - cpu_tail
+        save()
         phase("independent-recovery")
         verification = time.perf_counter()
+        cpu_before_recovery = _received_child_cpu()
         shutil.rmtree(workspace / "input")
         shutil.rmtree(workspace / "state")
         command(
@@ -559,6 +663,9 @@ def run_profile(
             ],
             name="independent-recovery",
             timeout=300,
+        )
+        report["cpu_accounting"]["received_children"]["recovery"] = _cpu_delta(
+            cpu_before_recovery, _received_child_cpu()
         )
         _verify_payloads(workspace / "recovered" / "files", expected)
         if not (workspace / "recovered" / "provenance" / "primary").is_dir():

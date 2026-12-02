@@ -50,6 +50,6 @@ jobs:
             ${{ runner.temp }}/publication-observation/command-profile.json
             ${{ runner.temp }}/publication-observation/raw/*/result.json
             ${{ runner.temp }}/publication-observation/raw/*/phase.json
-            ${{ runner.temp }}/publication-observation/make-timing/*.json
+            ${{ runner.temp }}/publication-observation/make-timing/**/*.json
           if-no-files-found: error
           retention-days: 7
