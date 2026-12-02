@@ -19,10 +19,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/publication-profile-venv
-      PROFILE_OUTPUT: ${{ runner.temp }}/publication-observation
       PROFILE_MEMBERS: ${{ inputs.members }}
-      RIVERHOG_CI_TIMING_DIR: ${{ runner.temp }}/publication-observation/make-timing
     steps:
       - name: Check out the measured source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -37,6 +34,10 @@ jobs:
           version: v29.3.1
       - name: Observe one complete publication and archive-only recovery
         shell: bash
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/publication-profile-venv
+          PROFILE_OUTPUT: ${{ runner.temp }}/publication-observation
+          RIVERHOG_CI_TIMING_DIR: ${{ runner.temp }}/publication-observation/make-timing
         run: |
           mkdir -p "$PROFILE_OUTPUT"
           make --silent profile args="--scenario production-publication-and-recovery --workload many-small-files --payload-bytes $((PROFILE_MEMBERS * 65536)) --items $PROFILE_MEMBERS -- python -m scripts.production_publication_profile --members $PROFILE_MEMBERS --output $PROFILE_OUTPUT/raw" > "$PROFILE_OUTPUT/command-profile.json"
