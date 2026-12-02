@@ -150,6 +150,7 @@ color_output = false
 [tool.riverhog.mypy]
 support_paths = [
   "scripts/transfer_profile.py",
+  "scripts/production_publication_profile.py",
   "scripts/operation_qualification.py",
   "scripts/contract_atlas",
   "scripts/documentation.py",

@@ -37,6 +37,7 @@ SCENARIO_OPERATIONS: Mapping[str, frozenset[str]] = {
         {"pack_retrieval_member", "pack_retrieval_range", "raw_retrieval_part"}
     ),
     "a-riverhog-recovery-tool": frozenset(),
+    "production-publication-and-recovery": frozenset(),
     "archive-upload": frozenset(
         {"pack_upload_open", "pack_write_segment", "raw_upload_open", "raw_write_segment"}
     ),
@@ -50,7 +51,10 @@ SCENARIO_OPERATIONS: Mapping[str, frozenset[str]] = {
     ),
     "archive-replication": frozenset({"archive_copy_segment", "archive_copy_object"}),
 }
-NETWORK_SCENARIOS = frozenset(SCENARIO_OPERATIONS) - {"a-riverhog-recovery-tool"}
+NETWORK_SCENARIOS = frozenset(SCENARIO_OPERATIONS) - {
+    "a-riverhog-recovery-tool",
+    "production-publication-and-recovery",
+}
 WORKLOADS = ("large-file", "many-small-files", "resume")
 _FIELD_RE = re.compile(r"([a-z_]+)=([^ ]+)")
 
@@ -248,7 +252,7 @@ def _validate_args(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         parser.error("a command is required after --")
     expected = SCENARIO_OPERATIONS[args.scenario]
     if args.transfer_log is not None and not expected:
-        parser.error("a-riverhog-recovery-tool has no server transfer log")
+        parser.error("the selected profile has no server transfer log")
     return command
 
 
