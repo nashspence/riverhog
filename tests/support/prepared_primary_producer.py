@@ -215,9 +215,10 @@ def witness(
                 registered=len(api.registered), journals=len(api.journals), **counts
             )
             assert len(api.bindings) == len(api.decisions) == 1
-            assert len(provenance.connections) == 3 and provenance.active == 0
-            assert provenance.peak == 1 and len(provenance_handles) == 6
+            assert len(provenance.connections) == 2 and provenance.active == 0
+            assert provenance.peak == 1 and len(provenance_handles) == 4
             assert all(db.close_calls == 1 for db in provenance.connections)
+            original_provenance_connections = len(provenance.connections)
             record = store.load(member)
             assert record is not None
             with store.byte_reader(record, "journal") as stream:
@@ -242,7 +243,7 @@ def witness(
     finally:
         owner._observe_source, owner.upload_collection_units = observe, upload
     assert counts["root_deferred"] >= 1
-    assert len(provenance.connections) == 3 and provenance.active == 0
+    assert len(provenance.connections) == 2 and provenance.active == 0
     assert all(db.close_calls == 1 for db in provenance.connections)
     return dict(
         **counts,
@@ -251,10 +252,10 @@ def witness(
         journal_exact=1,
         usage_exact=1,
         journal_bytes=len(original),
-        provenance_connections=3,
-        provenance_connection_peak=1,
-        provenance_connections_released=1,
-        provenance_handles=6,
-        provenance_close_calls=3,
-        provenance_replay_opens=0,
+        provenance_connections=len(provenance.connections),
+        provenance_connection_peak=provenance.peak,
+        provenance_connections_released=int(provenance.active == 0),
+        provenance_handles=len(provenance_handles),
+        provenance_close_calls=sum(db.close_calls for db in provenance.connections),
+        provenance_replay_opens=len(provenance.connections) - original_provenance_connections,
     )

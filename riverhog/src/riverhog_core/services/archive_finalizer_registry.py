@@ -98,6 +98,20 @@ class ArchiveFinalizerRegistry:
             raise Conflict("retained finalizer has another original construction or target")
         return value
 
+    def has_unreceived_work(self, collection_id: int) -> bool:
+        """Conservatively defer a fresh poll behind its original physical turn.
+
+        This local point hint grants no authority or closure. A false result
+        still requires the normal catalog admission and exact registration.
+        """
+        if not self._lock.acquire(blocking=False):
+            return True
+        try:
+            context = self._contexts.get(collection_id)
+            return context is not None and self._execution.status(context.key) != "untracked"
+        finally:
+            self._lock.release()
+
     def submit(
         self,
         key: PhysicalExecutionKey,

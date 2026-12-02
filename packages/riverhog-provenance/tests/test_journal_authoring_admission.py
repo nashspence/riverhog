@@ -28,7 +28,7 @@ from test_sqlite_connection_admission import no_default_connection
 from tests.support.sqlite_admission import Capacity, Population
 
 KINDS = ("create", "append", "correction", "batches", "spool", "checkpoint")
-CONNECTIONS = dict(zip(KINDS, (1, 2, 2, 2, 2, 3), strict=True))
+CONNECTIONS = dict(zip(KINDS, (1, 2, 2, 1, 1, 3), strict=True))
 PEAK = dict(zip(KINDS, (1, 2, 2, 1, 1, 3), strict=True))
 ENTRY = "urn:uuid:00000000-0000-4000-8000-000000000009"
 ASSERTION = "urn:uuid:00000000-0000-4000-8000-000000000008"
@@ -228,13 +228,13 @@ def test_spool_final_rewind_failure_preserves_retryable_reader_and_original_outp
 
     class Spool(BytesIO):
         def seek(self, offset, whence=0):
-            if len(handles) == 4 and offset == whence == 0:
+            if len(handles) == 2 and offset == whence == 0:
                 raise OSError("final rewind failed")
             return super().seek(offset, whence)
 
     def retain(store):
         handles.append(store)
-        if len(handles) == 4:
+        if len(handles) == 2:
             store._storage.connection.close_failures = 1
             store._storage.connection.close_after = after
 
@@ -283,11 +283,11 @@ def test_streaming_author_returns_one_live_reader_without_holding_its_predecesso
         on_storage_open=handles.append,
     )
     assert destination.tell() == 0 and population.active == population.peak == 1
-    assert len(population.connections) == 2 and len(handles) == 4
-    assert handles[0]._lease.closed and handles[1]._lease.closed and handles[2]._lease.closed
-    assert not handles[3]._lease.closed and summary._store is handles[3]
+    assert len(population.connections) == 1 and len(handles) == 2
+    assert handles[0]._lease.closed
+    assert not handles[1]._lease.closed and summary._store is handles[1]
     assert summary.journal_bytes == len(destination.getvalue())
-    assert not paths[0].exists() and paths[1].is_dir()
+    assert paths[0].is_dir()
     summary.close()
     assert population.active == 0 and all(not path.exists() for path in paths)
 
@@ -316,3 +316,57 @@ def test_public_validation_retains_final_reader_after_caller_loses_summary(
     handles[1].close()
     assert population.active == 0 and population.connections[0].close_calls == 2
     assert not paths[0].exists()
+
+
+@pytest.mark.parametrize("kind", ["batches", "spool"])
+@pytest.mark.parametrize("count", [0, 1, 9])
+def test_batched_authorship_replays_each_written_frame_once(monkeypatch, material, kind, count):
+    from riverhog_provenance._entry_replay import EntryReplay
+
+    frames = []
+    admit = EntryReplay.admit
+
+    def observe(self, frame, budget):
+        frames.append(frame.sha256)
+        return admit(self, frame, budget)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(EntryReplay, "admit", observe)
+        options = {
+            "recorded_by_agent_id": material["who"],
+            "catalog": material["catalog"],
+            "entry_ids": (
+                f"urn:uuid:00000000-0000-4000-8000-{index + 16:012x}" for index in range(count)
+            ),
+        }
+        batches = (
+            {
+                "extensions": [
+                    {
+                        **material["extra"]["extensions"][0],
+                        "assertion_id": f"urn:uuid:00000000-0000-4000-8000-{index + 64:012x}",
+                        "id": f"urn:uuid:00000000-0000-4000-8000-{index + 128:012x}",
+                    }
+                ]
+            }
+            for index in range(count)
+        )
+        if kind == "batches":
+            actual = append_assertion_batches(material["raw"], batches, **options)
+        else:
+            destination = BytesIO()
+            with write_assertion_batches(destination, material["raw"], batches, **options):
+                actual = destination.getvalue()
+    with validate_journal(actual, catalog=material["catalog"]) as summary:
+        assert frames == [frame.sha256 for frame in summary.frames]
+        assert len(frames) == count + 1
+        assert actual.startswith(material["raw"])
+
+
+def test_streaming_author_validates_the_written_spool_before_success(material):
+    class ChangedSpool(BytesIO):
+        def read(self, size=-1):
+            return super().read(size).replace(b'"sequence":"0"', b'"sequence":"9"', 1)
+
+    with pytest.raises(ValueError):
+        author("spool", material, destination=ChangedSpool())

@@ -281,7 +281,8 @@ def test_processing_completion_releases_each_reader_and_preserves_exact_bytes(
     )
     seal(writer)
     assert api.uploads == expected.uploads and api.reservations == expected.reservations
-    assert len(population.connections) == 5 and len(handles) == 10
+    # Two member readers, initial completion authoring, and complete written-spool validation.
+    assert len(population.connections) == 4 and len(handles) == 8
     assert population.peak == 1 and population.active == 0
     assert all(db.close_calls == 1 for db in population.connections)
     assert len(api.import_reads) == 2 and all(not path.exists() for path in paths)
@@ -292,7 +293,7 @@ def test_processing_completion_releases_each_reader_and_preserves_exact_bytes(
             assert b"".join(records.chunks("target-execution")) == PREIMAGE
 
 
-@pytest.mark.parametrize("stage", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("stage", [1, 2, 3, 4])
 def test_processing_refuses_before_publication_and_retains_factory_custody(
     material,
     paths,
@@ -322,7 +323,7 @@ def test_processing_refuses_before_publication_and_retains_factory_custody(
     shutil.rmtree(paths[-1])
 
 
-@pytest.mark.parametrize("stage", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("stage", [1, 2, 3, 4])
 @pytest.mark.parametrize("after", [False, True])
 def test_processing_uncertain_close_blocks_next_reader_or_completion_upload(
     material,
@@ -395,12 +396,12 @@ def test_processing_upload_failure_releases_validation_and_retries_exact_preimag
     api.fail_upload = True
     with pytest.raises(ConnectionError, match="response lost"):
         seal(writer)
-    assert population.active == 0 and len(population.connections) == 5 and not api.uploads
+    assert population.active == 0 and len(population.connections) == 4 and not api.uploads
     api.fail_upload = False
     seal(writer)
     assert len(api.uploads) == 1 and api.reservations[0] == api.reservations[1]
     assert population.active == 0 and population.peak == 1
-    assert len(population.connections) == 10 and len(handles) == 20
+    assert len(population.connections) == 8 and len(handles) == 16
     assert all(not path.exists() for path in paths)
 
 
@@ -433,8 +434,8 @@ def test_processing_completion_spool_admission_preserves_bytes_and_confirms_clos
     )
     seal(writer)
     assert api.uploads == expected.uploads and api.reservations == expected.reservations
-    assert len(population.connections) == 6 and population.peak == 2 and population.active == 0
-    assert len(provenance) == 10 and len(spools) == 1
+    assert len(population.connections) == 5 and population.peak == 2 and population.active == 0
+    assert len(provenance) == 8 and len(spools) == 1
     assert population.attempts[0][0].name == "records.sqlite3"
     assert all(db.close_calls == 1 for db in population.connections)
     assert all(not path.parent.exists() for path, _ in population.attempts)
@@ -495,15 +496,15 @@ def test_processing_completion_spool_uncertain_close_blocks_upload_without_impli
     gc.collect()
     assert not api.uploads and len(api.reservations) == 1
     assert population.active == 1 and population.peak == 2
-    assert len(population.connections) == 6 and population.connections[0].close_calls == 1
+    assert len(population.connections) == 5 and population.connections[0].close_calls == 1
     assert all(db.close_calls == 1 for db in population.connections[1:])
     root = population.attempts[0][0].parent
-    assert root.is_dir() and len(provenance) == 10 and len(spools) == 1
+    assert root.is_dir() and len(provenance) == 8 and len(spools) == 1
     spools[0].close()
     assert population.active == 0 and not root.exists()
     seal(writer)
     assert len(api.uploads) == 1 and api.reservations[0] == api.reservations[1]
-    assert len(population.connections) == 12 and population.active == 0
+    assert len(population.connections) == 10 and population.active == 0
     assert population.connections[0].close_calls == 2
     assert all(db.close_calls == 1 for db in population.connections[1:])
     assert all(not path.parent.exists() for path, _ in population.attempts)
@@ -560,14 +561,14 @@ def test_processing_completion_upload_response_loss_retries_exact_bytes_after_sp
     api.fail_upload = True
     with pytest.raises(ConnectionError, match="response lost"):
         seal(writer)
-    assert population.active == 0 and len(population.connections) == 6
+    assert population.active == 0 and len(population.connections) == 5
     assert all(db.close_calls == 1 for db in population.connections)
     api.fail_upload = False
     seal(writer)
     assert attempts[0] == attempts[1] == api.uploads[0][1]
     assert api.reservations[0] == api.reservations[1]
     assert population.active == 0 and population.peak == 2
-    assert len(population.connections) == 12 and len(spools) == 2
+    assert len(population.connections) == 10 and len(spools) == 2
     assert all(db.close_calls == 1 for db in population.connections)
     assert all(not path.parent.exists() for path, _ in population.attempts)
 

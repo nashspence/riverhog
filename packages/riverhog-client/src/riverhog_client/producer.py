@@ -604,7 +604,7 @@ class IncrementalCollectionProducer:
 
     @_producer_operation
     def heartbeat(self) -> None:
-        if not self._closed:
+        if not self._closed and not self._heartbeat_stop.is_set():
             self.api.heartbeat_collection_upload_session(self.collection_id)
             self._heartbeat_failure = None
 
@@ -750,6 +750,7 @@ class IncrementalCollectionProducer:
         ):
             self._require_heartbeat()
         receipt = self.api.complete_collection_upload_session(self.collection_id)
+        self._observe_lease_handoff(receipt)
         if str(receipt.get("state") or "") != "finalized":
             self._upload_available(reconcile=False)
         while str(receipt.get("state") or "") != "finalized":
@@ -759,6 +760,7 @@ class IncrementalCollectionProducer:
                 )
             time.sleep(max(0.05, poll_seconds))
             receipt = self.api.get_collection_upload_session(self.collection_id)
+            self._observe_lease_handoff(receipt)
         self._closed = True
         self.stop()
         self._finalized = _finalized_receipt(receipt)
@@ -796,6 +798,16 @@ class IncrementalCollectionProducer:
                 time.sleep(max(0.05, poll_seconds))
                 waiting = False
 
+    def _observe_lease_handoff(self, receipt: Mapping[str, object]) -> None:
+        if not self._heartbeat_stop.is_set() and str(receipt.get("state") or "") in {
+            "uploading",
+            "finalizing",
+            "finalized",
+        }:
+            # Stop only renewal. The original worker and source handles remain
+            # owned until stop() receives the worker after the final receipt.
+            self._heartbeat_stop.set()
+
     def _heartbeat_loop(self) -> None:
         api = self.api.spawn()
         try:
@@ -817,7 +829,7 @@ class IncrementalCollectionProducer:
                 close()
 
     def _require_heartbeat(self) -> None:
-        if self._heartbeat_failure is not None:
+        if self._heartbeat_failure is not None and not self._heartbeat_stop.is_set():
             try:
                 self.heartbeat()
             except Exception as exc:

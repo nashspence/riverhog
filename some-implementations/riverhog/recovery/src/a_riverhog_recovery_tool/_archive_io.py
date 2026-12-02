@@ -85,6 +85,8 @@ class EncryptedArchive:
         self.age_command = age_command
         self.scratch = scratch
         self.scratch.mkdir(parents=True, exist_ok=True)
+        self._retained_binding: tuple[Path, str, str] | None = None
+        self._retained_root: Path | None = None
 
     def decrypt_to(self, relative: str, destination: Path) -> Path:
         source = archive_file(self.root, relative)
@@ -113,6 +115,62 @@ class EncryptedArchive:
             if path.stat().st_size > maximum:
                 raise ValueError(f"archive object exceeds its bound: {relative}")
             return path.read_bytes()
+
+    def iter_retained_plaintext(self, relative: str, *, maximum: int) -> Iterator[bytes]:
+        """Reuse authenticated bytes only while the complete ciphertext stays current.
+
+        Retention belongs to this scratch attempt and never replaces the caller's
+        format checks. Each read receives its current source and final fence;
+        only the repeated age invocation is avoided. Memory holds one bounded
+        object, while retained files grow with the distinct encrypted objects read.
+        """
+        if type(maximum) is not int or maximum < 0:
+            raise ValueError("retained archive read bound is invalid")
+        binding = self.root, self.passphrase, self.age_command
+        if self._retained_binding != binding:
+            self._retained_binding = binding
+            self._retained_root = None
+        before = sha256_file(archive_file(self.root, relative))
+        if self._retained_root is None:
+            self._retained_root = Path(tempfile.mkdtemp(prefix=".retained-", dir=self.scratch))
+        if self._retained_root.is_symlink():
+            raise ValueError("retained archive workspace is a symbolic link")
+        retained = self._retained_root / before[1]
+        if retained.exists() or retained.is_symlink():
+            with archive_file(self._retained_root, before[1]).open("rb") as source:
+                expected = source.read(32)
+                raw = source.read(maximum + 1)
+            if (
+                len(expected) != 32
+                or len(raw) > maximum
+                or hashlib.sha256(raw).digest() != expected
+            ):
+                raise ValueError("retained authenticated archive bytes changed or exceed the bound")
+        else:
+            content = bytearray()
+            chunks = self.iter_plaintext(relative)
+            try:
+                for chunk in chunks:
+                    if type(chunk) is not bytes or len(content) + len(chunk) > maximum:
+                        raise ValueError("archive object exceeds its retained read bound")
+                    content.extend(chunk)
+            finally:
+                close = getattr(chunks, "close", None)
+                if close is not None:
+                    close()
+            raw = bytes(content)
+            if sha256_file(archive_file(self.root, relative)) != before:
+                raise ValueError("encrypted archive object changed during authenticated reading")
+            # A disposable checksum is not archive authority. It detects damaged
+            # retained bytes before the format owner repeats its original checks.
+            with retained.open("xb") as output:
+                output.write(hashlib.sha256(raw).digest())
+                output.write(raw)
+        try:
+            yield raw
+        finally:
+            if sha256_file(archive_file(self.root, relative)) != before:
+                raise ValueError("encrypted archive object changed during retained reading")
 
     def iter_plaintext(self, relative: str) -> Iterator[bytes]:
         with tempfile.TemporaryDirectory(dir=self.scratch, prefix=".stream-") as directory:

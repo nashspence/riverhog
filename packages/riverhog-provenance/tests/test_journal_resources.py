@@ -225,8 +225,15 @@ def test_history_cache_eviction_and_owner_exit_preserve_live_borrow(graph, who, 
 
 def test_spool_rewind_failure_releases_the_validated_result(journal, who, catalog, storage):
     class Spool(BytesIO):
+        read_complete = False
+
+        def read(self, size=-1):
+            value = super().read(size)
+            self.read_complete = not value
+            return value
+
         def seek(self, offset, whence=0):
-            if len(storage[0]) > 1 and offset == 0 and whence == 0:
+            if self.read_complete and offset == 0 and whence == 0:
                 raise OSError("final rewind failed")
             return super().seek(offset, whence)
 
