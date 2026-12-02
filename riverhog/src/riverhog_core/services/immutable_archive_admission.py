@@ -248,9 +248,11 @@ class ImmutableArchiveAdmission:
         )
         if effect is None:
             raise NotFound("immutable archive original effect is unavailable")
+        operation = original.operation
+        operation_sha256 = write_operation_sha256(operation)
         arguments = {
-            "operation": original.operation.model_dump(mode="json"),
-            "provider_request_sha256": write_operation_sha256(original.operation),
+            "operation": operation.model_dump(mode="json"),
+            "provider_request_sha256": operation_sha256,
         }
         request_json = _json(
             {
@@ -273,11 +275,11 @@ class ImmutableArchiveAdmission:
         invocation = WriteInvocation(
             call=WriteCallIdentity(
                 call_id=effect.id,
-                exact_request_sha256=write_operation_sha256(original.operation),
+                exact_request_sha256=operation_sha256,
                 target_incarnation=json.loads(control.construction_json)["archive_incarnation_id"],
                 dispatch_owner=effect.executor_id,
             ),
-            operation=original.operation,
+            operation=operation,
         )
         return original, effect, invocation
 

@@ -150,7 +150,13 @@ def catalog_work(case, monkeypatch):
                 row[3]
                 for row in connection.exec_driver_sql("EXPLAIN QUERY PLAN " + sql, parameters)
             )
-        assert "SEARCH" in plan and "SCAN" not in plan and "USE TEMP" not in plan
+        if "UNION ALL" in sql:
+            # Only the two already limited owner-range candidates are merged.
+            assert plan.count("ix_primary_facts_state_owner_workspace") == 2
+            assert "SEARCH primary_facts_jobs USING INDEX sqlite_autoindex" in plan
+            assert "SCAN primary_facts_jobs" not in plan
+        else:
+            assert "SEARCH" in plan and "SCAN" not in plan and "USE TEMP" not in plan
     assert engine.pool.checkedout() == 0
 
 
@@ -355,7 +361,10 @@ def test_discovery_seeks_bounded_candidates_independently_of_unrelated_rows(
     with lifecycle_case(tmp_path / "empty-wrap") as case, scheduled(case) as (cleanup, _, _):
         for wrap in (False, True):
             if wrap:
-                cleanup._after = dict.fromkeys(cleanup._after, "f" * 32)
+                cleanup._after = {
+                    phase: ("f" * 32, "f" * 32) if phase in jobs.LIVE_STATES else "f" * 32
+                    for phase in cleanup._after
+                }
             result, observed = measured_catalog(
                 case,
                 monkeypatch,
@@ -376,6 +385,77 @@ def test_discovery_seeks_bounded_candidates_independently_of_unrelated_rows(
             )
             assert result == (None if excluding else selected)
             samples.append(observed)
+    record_property("growth_samples", samples)
+
+
+@pytest.mark.growth_witness(
+    "riverhog-primary-retirement-owner-range-selection-work/v1",
+    gates=("unit", "unit-unit", "check-in", "linux-qualification"),
+    operation="riverhog_core.services.upload_primary_facts_retirement.UploadPrimaryFactsRetirement._select",
+)
+def test_discovery_skips_own_live_backlog_and_reaches_both_foreign_ranges(
+    tmp_path, monkeypatch, record_property
+):
+    samples = []
+    for population in (1, 128, 2048):
+        with lifecycle_case(tmp_path / str(population)) as case:
+            original = registered(case, owner_id=RESTART)
+            seed = asdict(original)
+            own = [
+                {**seed, "workspace_id": f"{ordinal:032x}", "collection_id": ordinal + 1}
+                for ordinal in range(1, population)
+            ]
+            foreign = [
+                {
+                    **seed,
+                    "workspace_id": f"{population + ordinal:032x}",
+                    "collection_id": population + ordinal + 1,
+                    "owner_id": OWNER if ordinal < 2 else "c" * 32,
+                }
+                for ordinal in range(4)
+            ]
+            with case.factory() as session, session.begin():
+                session.execute(Row.__table__.insert(), [*own, *foreign])
+            with scheduled(case, owner_id=RESTART) as (cleanup, _, _):
+                expected = {row["workspace_id"] for row in foreign}
+                seen = set()
+                for _ in range(5):
+                    result, observed = measured_catalog(
+                        case,
+                        monkeypatch,
+                        UploadPrimaryFactsRetirement._select,
+                        lambda: cleanup._select(()),
+                        controls=(dict(cleanup._after), cleanup._phase, cleanup.owner_id),
+                    )
+                    assert result is not None and result.workspace_id in expected
+                    seen.add(result.workspace_id)
+                    assert observed["metrics"]["sqlite_vm_instructions"] < 1024
+                    samples.append(observed)
+                assert seen == expected
+                excluded = tuple(sorted(expected)[:3])
+                result, observed = measured_catalog(
+                    case,
+                    monkeypatch,
+                    UploadPrimaryFactsRetirement._select,
+                    lambda excluded=excluded: cleanup._select(excluded),
+                    controls=(dict(cleanup._after), cleanup._phase, cleanup.owner_id, excluded),
+                )
+                assert result is not None and result.workspace_id == next(
+                    iter(expected - set(excluded))
+                )
+                samples.append(observed)
+                # A new eligible state must be observed even for the current
+                # owner; indexed discovery is never a quiescence certificate.
+                changed = retired(case, original)
+                result, observed = measured_catalog(
+                    case,
+                    monkeypatch,
+                    UploadPrimaryFactsRetirement._select,
+                    lambda: cleanup._select(()),
+                    controls=(dict(cleanup._after), cleanup._phase, cleanup.owner_id),
+                )
+                assert result == changed
+                samples.append(observed)
     record_property("growth_samples", samples)
 
 

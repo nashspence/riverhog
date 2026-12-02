@@ -47,7 +47,8 @@ def catalog_declaration(subject: str, mode: str, *, selecting: bool = False) -> 
                 "upper",
                 constant(statements),
                 "Point operations use one mutation/read; final absence receiving adds one read. "
-                "Selection has one snapshot for five indexed phases, each one seek and one wrap.",
+                "Selection has one snapshot for five indexed phases, each one seek and one wrap. "
+                "Live phases select from two independently limited owner ranges.",
             ),
             Bound(
                 "returned_rows",
@@ -97,8 +98,9 @@ def catalog_declaration(subject: str, mode: str, *, selecting: bool = False) -> 
                         ),
                     ),
                 ),
-                "Exact primary/collection seeks and state/workspace keysets; selection excludes "
-                "at most three keys and does not filter an unbounded owner population in SQL.",
+                "Exact primary/collection seeks and state/workspace keysets; live selection merges "
+                "at most two limited state/owner/workspace candidates. Each indexed range "
+                "excludes at most three keys and never traverses the current owner interval.",
             ),
         ),
         conditions=(

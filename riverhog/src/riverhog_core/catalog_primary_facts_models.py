@@ -53,4 +53,5 @@ class PrimaryFactsJobRecord(Base):
         ),
         Index("uq_primary_facts_collection", "collection_id", unique=True),
         Index("ix_primary_facts_state_workspace", "state", "workspace_id"),
+        Index("ix_primary_facts_state_owner_workspace", "state", "owner_id", "workspace_id"),
     )

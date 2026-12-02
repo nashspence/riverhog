@@ -6719,6 +6719,9 @@ CREATE TABLE primary_facts_jobs (
 )
     """.strip(),
     """
+CREATE INDEX ix_primary_facts_state_owner_workspace ON primary_facts_jobs (state, owner_id, workspace_id)
+    """.strip(),
+    """
 CREATE INDEX ix_primary_facts_state_workspace ON primary_facts_jobs (state, workspace_id)
     """.strip(),
     """
@@ -6749,6 +6752,9 @@ CREATE TABLE primary_facts_jobs (
 	CONSTRAINT ck_primary_facts_version CHECK (length(version) = 32 AND lower(version) = version AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(version,'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')) = 0),
 	CONSTRAINT ck_primary_facts_jobs_epoch_hex CHECK (length(epoch) = 64 AND lower(epoch) = epoch AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(epoch, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 )
+    """.strip(),
+    """
+CREATE INDEX ix_primary_facts_state_owner_workspace ON primary_facts_jobs (state, owner_id, workspace_id)
     """.strip(),
     """
 CREATE INDEX ix_primary_facts_state_workspace ON primary_facts_jobs (state, workspace_id)
