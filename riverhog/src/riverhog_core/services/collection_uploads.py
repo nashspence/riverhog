@@ -3758,7 +3758,11 @@ class SqlAlchemyCollectionUploadService:
             upload.archive_failure = f"{type(exc).__name__}: {exc}"[:1000]
 
     def _catalog_finalization_owner(
-        self, claim: _FinalizationClaim, *, kind: CatalogFinalizationKind
+        self,
+        claim: _FinalizationClaim,
+        *,
+        kind: CatalogFinalizationKind,
+        publish_collection: bool = True,
     ) -> ArchiveCatalogFinalizer:
         from .archive_catalog_finalizer import ArchiveCatalogFinalizer
 
@@ -3769,6 +3773,8 @@ class SqlAlchemyCollectionUploadService:
 
         def advance(session: Session, upload: CollectionUploadRecord) -> bool:
             if kind == "catalog-projection":
+                if not publish_collection and upload.catalog_phase == "terminal":
+                    return False
                 return self._commit_catalog_projection(
                     session, upload, result_resources=owner.result_resources
                 )
@@ -3989,6 +3995,17 @@ class SqlAlchemyCollectionUploadService:
                             config=self._config,
                             archive_stores=self._archive_stores,
                             forward_guard=claim.guard,
+                        )
+                    ),
+                    # Projection pages keep their exact transaction receivers
+                    # and share this pulse's bounded unit allowance. Publication
+                    # stays last because it can retire the upload parent.
+                    fixed(
+                        partial(
+                            self._catalog_finalization_owner,
+                            claim,
+                            kind="catalog-projection",
+                            publish_collection=False,
                         )
                     ),
                     fixed(
