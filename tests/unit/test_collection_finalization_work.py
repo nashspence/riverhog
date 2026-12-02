@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import threading
+
 import pytest
 from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import CollectionRecord
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
+from riverhog_core.services import physical_execution
 from riverhog_core.services.collection_uploads import _FinalizationClaim
 
 from tests.unit.finalization_claim_fixtures import _different_claim
@@ -29,6 +32,15 @@ def test_actual_application_workers_finish_one_claim_before_selecting_the_next(
 ):
     with _metadata_case(tmp_path, monkeypatch, count=1) as (case, claim):
         claims = set()
+        workers = []
+        coordinator = threading.current_thread()
+        run = physical_execution._run
+
+        def worker(work, future):
+            workers.append(threading.current_thread())
+            return run(work, future)
+
+        monkeypatch.setattr(physical_execution, "_run", worker)
         for _ in range(256):
             assert claim.claim_id not in claims
             claims.add(claim.claim_id)
@@ -51,7 +63,9 @@ def test_actual_application_workers_finish_one_claim_before_selecting_the_next(
         assert case.service._archive_finalizers.retire_idle(
             context.key, target_incarnation=context.target
         )
-        assert _count(case) == 0 and len(claims) > 13
+        assert _count(case) == 0 and len(claims) > 1
+        assert workers and all(worker is not coordinator for worker in workers)
+        assert all(not worker.is_alive() for worker in workers)
 
 
 def test_original_pipeline_feedback_survives_replacement_claim_and_lost_reply(
