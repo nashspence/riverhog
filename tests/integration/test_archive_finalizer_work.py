@@ -88,3 +88,12 @@ def test_postgres_closed_terminal_cannot_install_fresh_finalizer(
 
     with _registration_case(tmp_path, monkeypatch, database_url) as (case, claim, owner):
         _assert_closed_registration(case, claim)
+
+
+@pytest.mark.parametrize("receipt", ("complete", "rollback", "commit-reply"))
+def test_postgres_semantic_constructor_starts_after_registration_receiving(
+    tmp_path, monkeypatch, database_url, receipt
+):
+    from tests.unit.test_archive_finalizer_work import _registration_constructor_receipt
+
+    _registration_constructor_receipt(tmp_path, monkeypatch, receipt, database_url=database_url)

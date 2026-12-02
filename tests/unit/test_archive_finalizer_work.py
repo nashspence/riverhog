@@ -518,3 +518,57 @@ def _actual_claim_feedback(tmp_path, monkeypatch, kind, mode, committed, *, data
         assert context.owner is retained and retained._result is None and not retained.has_pending
         assert calls == [True, True] and _queue_snapshot(original.case) == before
         assert _count(original.case) == 0
+
+
+@pytest.mark.parametrize("receipt", ("complete", "rollback", "commit-reply"))
+def test_semantic_constructor_starts_after_registration_receiving(tmp_path, monkeypatch, receipt):
+    _registration_constructor_receipt(tmp_path, monkeypatch, receipt)
+
+
+def _registration_constructor_receipt(tmp_path, monkeypatch, receipt, *, database_url=None):
+    with (
+        _original(tmp_path, monkeypatch, "description", database_url=database_url) as original,
+        _service(original) as service,
+    ):
+        waiting, exited = threading.Event(), threading.Event()
+        actual_scope = work_module.session_scope
+        actual_factory = work_module._METADATA["initial-description"]
+        constructors = []
+
+        class RegistrationWait(threading.Event):
+            def wait(self, timeout=None):
+                waiting.set()
+                return super().wait(timeout)
+
+        @contextmanager
+        def receive_registration(factory):
+            try:
+                with actual_scope(factory) as session:
+                    yield session
+                    assert waiting.wait(10)
+                    assert not constructors
+                    if receipt == "rollback":
+                        raise OSError("registration transaction reply lost")
+            finally:
+                exited.set()
+            if receipt == "commit-reply":
+                raise OSError("registration transaction reply lost")
+
+        def construct(*args, **kwargs):
+            assert exited.is_set()
+            constructors.append(threading.get_ident())
+            return actual_factory(*args, **kwargs)
+
+        monkeypatch.setattr(work_module, "Event", RegistrationWait)
+        monkeypatch.setattr(work_module, "session_scope", receive_registration)
+        monkeypatch.setitem(work_module._METADATA, "initial-description", construct)
+        if receipt == "complete":
+            assert _submit(service, original) == "submitted"
+        else:
+            with pytest.raises(OSError, match="registration transaction reply lost"):
+                _submit(service, original)
+        turn = _completed(service)
+        assert turn.selection == "initial-description" and turn.progressed
+        assert len(constructors) == 1 and constructors[0] != threading.get_ident()
+        retained = service._archive_finalizers._contexts[original.case.collection_id].owner
+        assert not retained.has_pending and _count(original.case) == 0
