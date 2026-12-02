@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from functools import partial
+from threading import Event
 from typing import Literal, Protocol, cast
 
 from riverhog_protocol.errors import NotFound
@@ -114,7 +115,12 @@ class ArchiveFinalizerWork:
         if register_claim is not None and resume_original:
             raise ValueError("claim registration requires a fresh finalizer turn")
 
+        registration_finished = Event()
+
         def construct() -> ArchiveFinalizerProgress:
+            # Semantic constructors may acquire the registering parent's locks.
+            # Scope exit releases this wait; current admission remains with each owner.
+            registration_finished.wait()
             original = create()
             return ArchiveFinalizerProgress(
                 self._factory,
@@ -169,6 +175,8 @@ class ArchiveFinalizerWork:
             if catalog_write_contention(exc):
                 return "busy"
             raise
+        finally:
+            registration_finished.set()
 
     def submit_metadata(
         self,
