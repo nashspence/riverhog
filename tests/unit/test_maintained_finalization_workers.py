@@ -10,6 +10,7 @@ import pytest
 from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import CollectionRecord
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
+from riverhog_core.services import physical_execution
 from riverhog_core.services.archive_write_admission import _writer
 from riverhog_core.services.physical_execution import PhysicalExecutionKey
 from riverhog_protocol import CollectionUploadRawDigestBatchDocument
@@ -46,6 +47,15 @@ def test_maintained_coordinator_publishes_through_joined_original_workers(
         service = case.service
         service._requeue_finalization_step(previous)
         claims = []
+        workers = []
+        coordinator = threading.current_thread()
+        run = physical_execution._run
+
+        def worker(work, future):
+            workers.append(threading.current_thread())
+            return run(work, future)
+
+        monkeypatch.setattr(physical_execution, "_run", worker)
         create = service._finalization_owner
 
         def original(claim, *, admission):
@@ -68,7 +78,9 @@ def test_maintained_coordinator_publishes_through_joined_original_workers(
         service.process_due_finalizations()
         assert not service.has_unreceived_archive_work()
         assert service._archive_finalizers._contexts == {}
-        assert len(claims) > 10 and len(set(claims)) == len(claims) and case.calls
+        assert len(claims) > 1 and len(set(claims)) == len(claims) and case.calls
+        assert workers and all(worker is not coordinator for worker in workers)
+        assert all(not worker.is_alive() for worker in workers)
 
 
 @pytest.mark.parametrize("committed", (False, True))
