@@ -660,3 +660,83 @@ def _registration_continuation_receipt(
         assert continued.is_set() and original.calls == 2 and not original.has_pending
         assert case.service._archive_finalizers._contexts[case.collection_id].owner is retained
         assert not retained.has_pending and _count(case) == 0
+
+
+@pytest.mark.parametrize("worker_state", ("running", "awaiting-join"))
+def test_active_original_defers_fresh_registration_before_catalog_locks(
+    tmp_path, monkeypatch, worker_state
+):
+    _active_original_registration(tmp_path, monkeypatch, worker_state)
+
+
+def _active_original_registration(tmp_path, monkeypatch, worker_state, *, database_url=None):
+    from tests.unit.test_archive_write_admission import _case
+
+    with _case(tmp_path, database_url=database_url) as case:
+        entered, release = threading.Event(), threading.Event()
+        work = case.service._archive_finalizer_work
+
+        class Original:
+            has_pending = True
+
+            def advance(self):
+                entered.set()
+                assert release.wait(10)
+                with session_scope(case.factory) as session:
+                    service_module._early_custody_guard(session, collection_id=case.collection_id)
+                self.has_pending = False
+                return True
+
+            def drain_terminal(self, operation_id):
+                return "closed"
+
+        original = Original()
+
+        def submit():
+            return work._submit(
+                case.collection_id,
+                "artifact-custody:original",
+                lambda: original,
+                lambda owner: owner.advance(),
+                lambda progressed: None,
+                resume_original=False,
+            )
+
+        assert submit() == "submitted"
+        assert entered.wait(5)
+        key, _ = _scope(case)
+        worker = case.service._archive_execution._slots[key].worker
+        if worker_state == "awaiting-join":
+            release.set()
+            worker.join(5)
+            assert not worker.is_alive()
+        catalog_scopes = []
+        actual_scope = work_module.session_scope
+        registry = case.service._archive_finalizers
+        actual_submit = registry.submit
+
+        @contextmanager
+        def observed_scope(factory):
+            catalog_scopes.append(factory)
+            with actual_scope(factory) as session:
+                yield session
+
+        def contended_submit(*args, **kwargs):
+            # A fresh poll must not hold the parent's SQL lock against its
+            # already running original. PostgreSQL enforces this actual guard.
+            release.set()
+            worker.join(5)
+            assert not worker.is_alive()
+            return actual_submit(*args, **kwargs)
+
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(work_module, "session_scope", observed_scope)
+                patch.setattr(registry, "submit", contended_submit)
+                assert submit() == "busy"
+            assert catalog_scopes == []
+        finally:
+            release.set()
+            assert _completed(case.service).progressed
+        assert not original.has_pending
+        assert case.service._archive_execution.status(key) == "untracked"

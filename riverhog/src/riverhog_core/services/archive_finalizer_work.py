@@ -115,6 +115,11 @@ class ArchiveFinalizerWork:
         if register_claim is not None and resume_original:
             raise ValueError("claim registration requires a fresh finalizer turn")
 
+        # A redundant fresh poll must not contend with its own active original.
+        # Only defer here: later registration still retains every catalog lock.
+        if not resume_original and self._registry.has_unreceived_work(collection_id):
+            return "busy"
+
         registration_finished = Event()
 
         def construct() -> ArchiveFinalizerProgress:

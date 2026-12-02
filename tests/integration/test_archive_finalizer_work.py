@@ -109,3 +109,12 @@ def test_postgres_original_continuation_starts_after_registration_scope_exit(
     _registration_continuation_receipt(
         tmp_path, monkeypatch, receipt, closed, database_url=database_url
     )
+
+
+@pytest.mark.parametrize("worker_state", ("running", "awaiting-join"))
+def test_postgres_active_original_defers_fresh_registration_before_catalog_locks(
+    tmp_path, monkeypatch, database_url, worker_state
+):
+    from tests.unit.test_archive_finalizer_work import _active_original_registration
+
+    _active_original_registration(tmp_path, monkeypatch, worker_state, database_url=database_url)
