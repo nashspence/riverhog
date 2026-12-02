@@ -956,17 +956,22 @@ def _assertion_batch_entries(
     *,
     recorded_by_agent_id: str,
     catalog: ContractCatalog | None,
-    connection_factory: Callable[..., sqlite3.Connection] | None = None,
-    on_storage_open: Callable[[JournalStore], None] | None = None,
     recorded_at: str | None,
     entry_ids: Iterable[str] | None,
 ) -> Iterator[bytes]:
-    with validate_journal(
-        raw, catalog=catalog, connection_factory=connection_factory, on_storage_open=on_storage_open
-    ) as summary:
-        previous = summary.tail.reference
-        sequence = len(summary.frames)
-        journal_id = summary.journal_id
+    # This private encoder supplies a complete spool to the validating owner.
+    # Framing locates the predecessor; no encoded result is accepted here.
+    tail = None
+    sequence = 0
+    for frame in iter_journal_frames((raw,)):
+        sequence += 1
+        tail = frame
+    if tail is None:
+        raise ProvenanceValidationError("journal is empty")
+    document = tail.document
+    (catalog or ContractCatalog()).validate(ENTRY_SCHEMA, document)
+    previous = tail.reference
+    journal_id = document["journal_id"]
     identities = None if entry_ids is None else iter(entry_ids)
     yield raw
     for assertions in batches:
@@ -1006,22 +1011,27 @@ def write_assertion_batches(
     if destination.seek(0, 2) != 0:
         raise ValueError("journal destination must be empty")
     destination.seek(0)
-    for encoded in _assertion_batch_entries(
-        raw,
-        batches,
-        recorded_by_agent_id=recorded_by_agent_id,
-        catalog=catalog,
-        recorded_at=recorded_at,
-        entry_ids=entry_ids,
-        connection_factory=connection_factory,
-        on_storage_open=on_storage_open,
-    ):
-        if destination.write(encoded) != len(encoded):
-            raise OSError("short journal spool write")
-    destination.flush()
-    destination.seek(0)
+
+    def written_chunks() -> Iterator[bytes]:
+        # Validation admits its original storage before pulling this iterator.
+        # Read the written bytes back so short, altered or failed writes cannot
+        # acquire a successful summary from the encoder's intended bytes.
+        for encoded in _assertion_batch_entries(
+            raw,
+            batches,
+            recorded_by_agent_id=recorded_by_agent_id,
+            catalog=catalog,
+            recorded_at=recorded_at,
+            entry_ids=entry_ids,
+        ):
+            if destination.write(encoded) != len(encoded):
+                raise OSError("short journal spool write")
+        destination.flush()
+        destination.seek(0)
+        yield from iter(lambda: destination.read(1024 * 1024), b"")
+
     summary = validate_journal_chunks(
-        iter(lambda: destination.read(1024 * 1024), b""),
+        written_chunks(),
         catalog=catalog,
         connection_factory=connection_factory,
         on_storage_open=on_storage_open,
@@ -1046,8 +1056,12 @@ def append_assertion_batches(
     entry_ids: Iterable[str] | None = None,
 ) -> bytes:
     """Materialize appended bytes when the caller explicitly wants a bytes value."""
-    result = b"".join(
-        _assertion_batch_entries(
+    from io import BytesIO
+
+    with (
+        BytesIO() as destination,
+        write_assertion_batches(
+            destination,
             raw,
             batches,
             recorded_by_agent_id=recorded_by_agent_id,
@@ -1056,15 +1070,9 @@ def append_assertion_batches(
             entry_ids=entry_ids,
             connection_factory=connection_factory,
             on_storage_open=on_storage_open,
-        )
-    )
-    validate_journal(
-        result,
-        catalog=catalog,
-        connection_factory=connection_factory,
-        on_storage_open=on_storage_open,
-    ).close()
-    return result
+        ),
+    ):
+        return destination.getvalue()
 
 
 def append_correction(
