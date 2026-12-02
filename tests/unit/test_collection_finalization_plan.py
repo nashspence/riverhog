@@ -11,7 +11,6 @@ from riverhog_core.archive_store_registry import ArchiveStoreRegistry
 from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import CollectionRecord
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
-from riverhog_core.services.archive_catalog_finalizer import ArchiveCatalogFinalizer
 from riverhog_core.stores.storage_adapter_archive_objects import (
     StorageAdapterArchiveObjectRangeStore,
     StorageAdapterImmutableArchiveObjectStore,
@@ -139,17 +138,23 @@ def test_composed_pipeline_retains_exact_terminal_publication_after_commit_reply
 ):
     with _metadata_case(tmp_path, monkeypatch, count=1) as (case, claim):
         _until(case, claim, lambda upload: upload.catalog_phase == "terminal")
-        owner = case.service._finalization_owner(claim)
-        advance = ArchiveCatalogFinalizer.advance
+        create = case.service._catalog_finalization_owner
 
-        def lost(original):
-            if original._kind != "catalog-projection":
-                return advance(original)
-            with _lose_commit_reply(monkeypatch, committed=committed):
-                return advance(original)
+        def catalog(*args, **kwargs):
+            original = create(*args, **kwargs)
+            if kwargs["kind"] == "catalog-projection" and kwargs.get("publish_collection", True):
+                advance = original.advance
+
+                def lost():
+                    with _lose_commit_reply(monkeypatch, committed=committed):
+                        return advance()
+
+                patch.setattr(original, "advance", lost)
+            return original
 
         with monkeypatch.context() as patch:
-            patch.setattr(ArchiveCatalogFinalizer, "advance", lost)
+            patch.setattr(case.service, "_catalog_finalization_owner", catalog)
+            owner = case.service._finalization_owner(claim)
             with pytest.raises(OSError, match="catalog commit acknowledgement"):
                 owner.advance()
         original = owner._original

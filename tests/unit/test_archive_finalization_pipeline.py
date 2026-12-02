@@ -537,3 +537,151 @@ def test_retried_empty_original_returns_before_selecting_fresh_work(tmp_path, mo
         assert owner.advance() is False and not owner.has_pending
         assert calls == 2 and owner._original is original
         assert owner.advance() is False and calls == 2
+
+
+def test_production_pulse_batches_eight_catalog_projection_transactions(tmp_path, monkeypatch):
+    from riverhog_core.catalog_models import CollectionRecord
+
+    from tests.unit.test_archive_catalog_publication_receiving import _publication_case
+
+    with _publication_case(tmp_path, monkeypatch, phase="artifact-set-identity") as (
+        case,
+        claim,
+        _catalog,
+    ):
+        children = []
+        create = case.service._catalog_finalization_owner
+
+        def catalog(*args, **kwargs):
+            child = create(*args, **kwargs)
+            if kwargs["kind"] == "catalog-projection":
+                children.append(child)
+            return child
+
+        monkeypatch.setattr(case.service, "_catalog_finalization_owner", catalog)
+        owner = case.service._finalization_owner(claim)
+        assert owner.advance() is True and not owner.has_pending
+        assert len(children) == owner._completed_units == owner._work_limit == 8
+        assert all(child._completed and not child.has_pending for child in children)
+        assert all(
+            left._after == right._before
+            for left, right in zip(children[:-1], children[1:], strict=True)
+        )
+        with session_scope(case.factory) as session:
+            upload = session.get(Upload, case.collection_id)
+            assert upload is not None and children[-1]._cursor(upload) == children[-1]._after
+            collection = session.get(CollectionRecord, case.collection_id)
+            assert collection is not None and not collection.is_published
+        assert owner.advance() is True and len(children) == 8
+
+
+def test_catalog_projection_yields_terminal_publication_to_the_final_stage(tmp_path, monkeypatch):
+    from riverhog_core.catalog_models import CollectionRecord
+
+    from tests.unit.test_archive_catalog_publication_receiving import _publication_case
+
+    with _publication_case(tmp_path, monkeypatch) as (case, claim, publication):
+        projection = case.service._catalog_finalization_owner(
+            claim, kind="catalog-projection", publish_collection=False
+        )
+        assert projection.advance() is False and not projection.has_pending
+        assert projection._published_after is None and projection._before == projection._after
+        with session_scope(case.factory) as session:
+            assert session.get(Upload, case.collection_id).catalog_phase == "terminal"
+            assert not session.get(CollectionRecord, case.collection_id).is_published
+        assert publication.advance() is True and not publication.has_pending
+        assert publication._published_after is not None
+        with session_scope(case.factory) as session:
+            assert session.get(Upload, case.collection_id) is None
+            assert publication._publication(session) == publication._published_after
+        assert projection.advance() is False
+
+
+@pytest.mark.parametrize("committed", (False, True))
+def test_catalog_pulse_receives_its_second_original_after_commit_reply_loss(
+    tmp_path, monkeypatch, committed
+):
+    from tests.unit.test_archive_catalog_publication_receiving import _publication_case
+
+    with _publication_case(tmp_path, monkeypatch, phase="artifact-set-identity") as (
+        case,
+        claim,
+        _catalog,
+    ):
+        children = []
+        create = case.service._catalog_finalization_owner
+
+        def catalog(*args, **kwargs):
+            child = create(*args, **kwargs)
+            if kwargs["kind"] == "catalog-projection":
+                children.append(child)
+                if len(children) == 2:
+                    actual = child.advance
+                    first = True
+
+                    def interrupted():
+                        nonlocal first
+                        if first:
+                            first = False
+                            with _lose_commit_reply(monkeypatch, committed=committed):
+                                return actual()
+                        return actual()
+
+                    child.advance = interrupted
+            return child
+
+        monkeypatch.setattr(case.service, "_catalog_finalization_owner", catalog)
+        owner = case.service._finalization_owner(claim)
+        with pytest.raises(OSError, match="catalog commit acknowledgement"):
+            owner.advance()
+        assert owner.has_pending and owner._completed_units == 1
+        assert len(children) == 2 and owner._original is children[1]
+        assert children[0]._completed and children[1].has_pending
+        assert children[0]._after == children[1]._before
+        assert _cursor(case, children[1]) == (
+            children[1]._after if committed else children[1]._before
+        )
+        assert owner.advance() is True and not owner.has_pending
+        assert len(children) == owner._completed_units == 2
+        assert _cursor(case, children[1]) == children[1]._after
+        assert owner.advance() is True and len(children) == 2
+
+
+def test_terminal_between_catalog_pages_stops_the_next_effect(tmp_path, monkeypatch):
+    from tests.unit.test_archive_catalog_publication_receiving import _publication_case
+
+    with _publication_case(tmp_path, monkeypatch, phase="artifact-set-identity") as (
+        case,
+        claim,
+        _catalog,
+    ):
+        children, operations = [], []
+        create = case.service._catalog_finalization_owner
+
+        def catalog(*args, **kwargs):
+            child = create(*args, **kwargs)
+            if kwargs["kind"] == "catalog-projection":
+                children.append(child)
+                if len(children) == 1:
+                    actual = child.advance
+
+                    def close_after_receiving():
+                        result = actual()
+                        assert result and not child.has_pending
+                        operations.append(_terminal(case))
+                        return result
+
+                    child.advance = close_after_receiving
+            return child
+
+        monkeypatch.setattr(case.service, "_catalog_finalization_owner", catalog)
+        owner = case.service._finalization_owner(claim)
+        with pytest.raises(Conflict):
+            owner.advance()
+        assert owner.has_pending and owner._completed_units == 1 and len(children) == 2
+        assert children[0]._completed and children[1]._before is None
+        assert _cursor(case, children[0]) == children[0]._after
+        assert owner.drain_terminal(operations[0]) == "closed"
+        with pytest.raises(Conflict, match="stopped for its terminal"):
+            owner.advance()
+        assert _cursor(case, children[0]) == children[0]._after and len(children) == 2
