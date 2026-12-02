@@ -118,9 +118,6 @@ class ArchiveFinalizerWork:
         registration_finished = Event()
 
         def construct() -> ArchiveFinalizerProgress:
-            # Semantic constructors may acquire the registering parent's locks.
-            # Scope exit releases this wait; current admission remains with each owner.
-            registration_finished.wait()
             original = create()
             return ArchiveFinalizerProgress(
                 self._factory,
@@ -159,7 +156,11 @@ class ArchiveFinalizerWork:
                 if parent is None or control.gate != "open":
                     if not resume_original:
                         return "closed"
-                    return self._registry.resume(key, target_incarnation=target)
+                    return self._registry.resume(
+                        key,
+                        target_incarnation=target,
+                        registration_finished=registration_finished,
+                    )
                 result = self._registry.submit(
                     key,
                     target_incarnation=target,
@@ -167,6 +168,7 @@ class ArchiveFinalizerWork:
                     create=construct,
                     advance=lambda owner: cast(ArchiveFinalizerProgress, owner).advance(),
                     resume_original=resume_original,
+                    registration_finished=registration_finished,
                 )
                 if result == "submitted" and register_claim is not None:
                     register_claim(session)

@@ -97,3 +97,15 @@ def test_postgres_semantic_constructor_starts_after_registration_receiving(
     from tests.unit.test_archive_finalizer_work import _registration_constructor_receipt
 
     _registration_constructor_receipt(tmp_path, monkeypatch, receipt, database_url=database_url)
+
+
+@pytest.mark.parametrize("receipt", ("complete", "rollback", "commit-reply"))
+@pytest.mark.parametrize("closed", (False, True), ids=("open", "closed"))
+def test_postgres_original_continuation_starts_after_registration_scope_exit(
+    tmp_path, monkeypatch, database_url, receipt, closed
+):
+    from tests.unit.test_archive_finalizer_work import _registration_continuation_receipt
+
+    _registration_continuation_receipt(
+        tmp_path, monkeypatch, receipt, closed, database_url=database_url
+    )
