@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from functools import partial
-from threading import Lock
+from threading import Event, Lock
 from time import monotonic
 from typing import Literal, Protocol
 
@@ -107,6 +107,7 @@ class ArchiveFinalizerRegistry:
         create: Callable[[], RetainedArchiveFinalizer],
         advance: Callable[[RetainedArchiveFinalizer], bool],
         resume_original: bool = True,
+        registration_finished: Event | None = None,
     ) -> FinalizerSubmission:
         """Register work, or explicitly defer a fresh turn behind an original.
 
@@ -163,7 +164,13 @@ class ArchiveFinalizerRegistry:
                     key,
                     target_incarnation=target_incarnation,
                     terminal=False,
-                    work=lambda: self._advance(selected, selection, create, advance),
+                    work=lambda: self._advance(
+                        selected,
+                        selection,
+                        create,
+                        advance,
+                        registration_finished=registration_finished,
+                    ),
                     owner=self,
                 )
             except PhysicalExecutionOccupied:
@@ -188,7 +195,13 @@ class ArchiveFinalizerRegistry:
         selection: str,
         create: Callable[[], RetainedArchiveFinalizer],
         advance: Callable[[RetainedArchiveFinalizer], bool],
+        *,
+        registration_finished: Event | None = None,
     ) -> ArchiveFinalizerTurn:
+        # Caller registration can hold locks needed by fresh or retained work.
+        # Scope exit releases this wait; each owner retains current admission.
+        if registration_finished is not None:
+            registration_finished.wait()
         # Only the bounded execution worker acquires this potentially busy lock.
         with context.lock:
             with self._lock:
@@ -219,7 +232,13 @@ class ArchiveFinalizerRegistry:
             # selected continuation runs before another source is considered.
             return ArchiveFinalizerTurn(context.selection, context.advance())
 
-    def resume(self, key: PhysicalExecutionKey, *, target_incarnation: str) -> FinalizerSubmission:
+    def resume(
+        self,
+        key: PhysicalExecutionKey,
+        *,
+        target_incarnation: str,
+        registration_finished: Event | None = None,
+    ) -> FinalizerSubmission:
         """Submit only the retained original; this path cannot install a constructor."""
         if not self._lock.acquire(blocking=False):
             return "busy"
@@ -235,13 +254,19 @@ class ArchiveFinalizerRegistry:
                 key,
                 target_incarnation=target_incarnation,
                 terminal=False,
-                work=lambda: self._resume_original(context),
+                work=lambda: self._resume_original(
+                    context, registration_finished=registration_finished
+                ),
                 owner=self,
             )
         finally:
             self._lock.release()
 
-    def _resume_original(self, context: _Context) -> ArchiveFinalizerTurn:
+    def _resume_original(
+        self, context: _Context, *, registration_finished: Event | None = None
+    ) -> ArchiveFinalizerTurn:
+        if registration_finished is not None:
+            registration_finished.wait()
         with context.lock:
             with self._lock:
                 if context.terminal_id is not None or self._closed:
