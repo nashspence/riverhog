@@ -227,6 +227,9 @@ class PlaintextSource:
 
     iter_plaintext = __call__
 
+    def iter_retained_plaintext(self, path: str, *, maximum: int) -> Iterator[bytes]:
+        yield self.read_bounded(path, maximum)
+
     def read_bounded(self, path: str, maximum: int) -> bytes:
         stream = self(path)
         try:

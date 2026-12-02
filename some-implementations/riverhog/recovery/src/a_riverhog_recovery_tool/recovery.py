@@ -16,6 +16,7 @@ from typing import Any, Literal, cast
 
 from riverhog_archive_contracts import (
     ARCHIVE_ROOT_DOCUMENT_BYTES_MAX,
+    PAGE_BYTES_MAX,
     RECOVERY_DESCRIPTOR_PATH,
     RETAINED_HISTORY_EXTENT,
     CollectionArchiveManifest,
@@ -25,6 +26,7 @@ from riverhog_archive_contracts import (
     RecoveryDescriptor,
     member_history_object_path,
     provenance_structure_identity,
+    provenance_structure_object_id,
     read_bounded_history_object,
 )
 from riverhog_canonical_json import canonical_json_bytes
@@ -246,8 +248,16 @@ def _stage_provenance(
     staging: Path,
     scratch: Path,
 ) -> Iterator[tuple[PreparedCanonicalProvenanceArchiveReader, sqlite3.Connection, int]]:
+    def read_object(path: str) -> Iterator[bytes]:
+        try:
+            provenance_structure_object_id(path)
+        except ValueError:
+            yield from selection.encrypted.iter_plaintext(path)
+        else:
+            yield from selection.encrypted.iter_retained_plaintext(path, maximum=PAGE_BYTES_MAX)
+
     source = CanonicalProvenanceArchiveReader(
-        selection.encrypted.iter_plaintext,
+        read_object,
         expected_root_sha256=selection.manifest.provenance.identity,
         archive_generation=selection.manifest.archive_generation,
         artifact_set_sha256=selection.manifest.artifact_set_sha256,
