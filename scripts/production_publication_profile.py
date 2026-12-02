@@ -47,6 +47,15 @@ def _cpu_delta(before: dict[str, float], after: dict[str, float]) -> dict[str, f
     return result
 
 
+def _live_process_cpu(pid: int) -> dict[str, float]:
+    fields = (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+    ticks = os.sysconf("SC_CLK_TCK")
+    return {
+        "user_seconds": (int(fields[11]) + int(fields[13])) / ticks,
+        "system_seconds": (int(fields[12]) + int(fields[14])) / ticks,
+    }
+
+
 def _database_cpu_counters(text: str) -> dict[str, float]:
     rows = [line.split() for line in text.splitlines() if line.strip()]
     if any(len(row) != 2 for row in rows):
@@ -239,8 +248,10 @@ def run_profile(
             "scope": (
                 "RUSAGE_CHILDREN deltas at serial original receiving. CLI and recovery "
                 "include descendants they receive. Server/store include their complete "
-                "lifecycles, including setup. PostgreSQL cgroup samples bracket publication. "
-                "CPU totals are distinct from elapsed intervals."
+                "lifecycles, including setup. Publication brackets subtract pre-launch "
+                "service CPU snapshots, including received descendants, at clock-tick "
+                "resolution. PostgreSQL cgroup samples bracket publication. CPU totals "
+                "are distinct from elapsed intervals."
             ),
         },
         "conditions": {
@@ -525,6 +536,15 @@ def run_profile(
             return _database_cpu_counters((directory / (name + ".log")).read_text())
 
         database_before = database_cpu("postgres-cpu-begin")
+        server_cpu_before = _live_process_cpu(server.pid)
+        store_cpu_before = _live_process_cpu(store.pid)
+        report["cpu_accounting"]["pre_publication_service_cpu"] = {
+            "server": server_cpu_before,
+            "store": store_cpu_before,
+        }
+        report["cpu_accounting"]["before_snapshot_resolution_seconds"] = 1 / os.sysconf(
+            "SC_CLK_TCK"
+        )
         cpu_before = _received_child_cpu()
         report["phases"]["setup_seconds"] = time.perf_counter() - setup
         save()
@@ -588,6 +608,14 @@ def run_profile(
         report["cpu_accounting"]["received_children"]["store"] = _cpu_delta(
             cpu_after_server, cpu_after_store
         )
+        report["cpu_accounting"]["publication_service_bracket"] = {
+            "server": _cpu_delta(
+                server_cpu_before, report["cpu_accounting"]["received_children"]["server"]
+            ),
+            "store": _cpu_delta(
+                store_cpu_before, report["cpu_accounting"]["received_children"]["store"]
+            ),
+        }
         received_at = time.perf_counter()
         report["phases"].update(
             mandatory_receiving_tail_seconds=received_at - result_at,

@@ -209,3 +209,18 @@ def test_cpu_counter_regression_or_scope_change_cannot_look_like_a_pass(
 ) -> None:
     with pytest.raises(RuntimeError, match="cpu-counter"):
         profile._cpu_delta({"user_seconds": 1.0}, after)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process CPU snapshots")
+def test_live_cpu_snapshot_matches_self_and_received_children() -> None:
+    import resource
+
+    before = resource.getrusage(resource.RUSAGE_SELF)
+    children = resource.getrusage(resource.RUSAGE_CHILDREN)
+    observed = profile._live_process_cpu(os.getpid())
+    after = resource.getrusage(resource.RUSAGE_SELF)
+    resolution = 1 / os.sysconf("SC_CLK_TCK")
+    for name, field in (("user_seconds", "ru_utime"), ("system_seconds", "ru_stime")):
+        lower = getattr(before, field) + getattr(children, field)
+        upper = getattr(after, field) + getattr(children, field)
+        assert lower - 2 * resolution <= observed[name] <= upper + 2 * resolution
