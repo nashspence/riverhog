@@ -119,7 +119,7 @@ def member(publish, material, *, api=None, **ports):
 
 
 @pytest.mark.parametrize("publish", [False, True])
-def test_canonical_member_composes_three_admitted_connections_and_exact_publication(
+def test_canonical_member_admits_initial_and_written_journals_before_exact_publication(
     member_material, paths, publish
 ):
     expected = member(publish, member_material, api=Publication())
@@ -133,7 +133,8 @@ def test_canonical_member_composes_three_admitted_connections_and_exact_publicat
         on_storage_open=handles.append,
     )
     assert actual == expected and population.active == 0 and population.peak == 1
-    assert len(population.connections) == 3 and len(handles) == 6
+    # Initial authoring and the complete written spool each own one validation connection.
+    assert len(population.connections) == 2 and len(handles) == 4
     assert all(isinstance(handle, JournalStore) for handle in handles)
     assert all(db.close_calls == 1 for db in population.connections)
     assert all(not path.exists() for path in paths)
@@ -142,7 +143,7 @@ def test_canonical_member_composes_three_admitted_connections_and_exact_publicat
         assert api.raw == actual.content and api.binding == actual.binding
 
 
-@pytest.mark.parametrize("stage", [1, 2, 3])
+@pytest.mark.parametrize("stage", [1, 2])
 @pytest.mark.parametrize("after", [False, True])
 def test_member_close_failure_keeps_actual_reader_and_blocks_remote_publication(
     member_material, paths, stage, after
@@ -172,7 +173,7 @@ def test_member_close_failure_keeps_actual_reader_and_blocks_remote_publication(
     assert all(not path.exists() for path in paths)
 
 
-@pytest.mark.parametrize("stage", [1, 2, 3])
+@pytest.mark.parametrize("stage", [1, 2])
 def test_member_connection_refusal_releases_confirmed_work_and_preserves_factory_custody(
     member_material, paths, stage
 ):
@@ -206,7 +207,7 @@ def test_binding_failure_keeps_the_final_validation_owner_until_close_confirms(
     api = Publication(population)
 
     def rejected(_value):
-        assert population.active == 1 and len(handles) == 6
+        assert population.active == 1 and len(handles) == 4
         if after is not None:
             population.connections[-1].close_failures = 1
             population.connections[-1].close_after = after
@@ -223,7 +224,7 @@ def test_binding_failure_keeps_the_final_validation_owner_until_close_confirms(
             connection_factory=population,
             on_storage_open=handles.append,
         )
-    assert not api.calls and len(population.connections) == 3
+    assert not api.calls and len(population.connections) == 2
     if after is not None:
         assert population.active == 1 and paths[-1].is_dir() and not handles[-1]._lease.closed
         handles[-1].close()
@@ -264,7 +265,7 @@ def test_completion_preserves_exact_preimages_and_admitted_reader_ownership(path
     expected = completion(False)
     population, handles = Population(limit=1), []
     result = completion(stream, connection_factory=population, on_storage_open=handles.append)
-    assert len(population.connections) == 3 and len(handles) == 6 and population.peak == 1
+    assert len(population.connections) == 2 and len(handles) == 4 and population.peak == 1
     if stream:
         summary, destination = result
         assert destination.getvalue() == expected and destination.tell() == 0
@@ -278,7 +279,7 @@ def test_completion_preserves_exact_preimages_and_admitted_reader_ownership(path
 
 
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("stage", [1, 2, 3])
+@pytest.mark.parametrize("stage", [1, 2])
 def test_completion_refusal_preserves_factory_directory_and_releases_returned_handles(
     paths, stream, stage
 ):
@@ -304,7 +305,7 @@ def test_completion_final_close_retains_actual_reader_without_implicit_retry(pat
 
     def retained(store):
         handles.append(store)
-        if len(handles) == 6:
+        if len(handles) == 4:
             store._storage.connection.close_failures = 1
             store._storage.connection.close_after = after
 
@@ -327,6 +328,7 @@ def test_completion_admission_preserves_sealed_preimage_validation(paths, stream
         completion(
             stream, changed=True, connection_factory=population, on_storage_open=handles.append
         )
-    assert population.active == 0 and len(population.connections) == 2
+    # The written-spool validator is admitted before the sealed preimage is read.
+    assert population.active == 0 and len(population.connections) == 2 and len(handles) == 3
     assert all(handle._lease.closed for handle in handles)
     assert all(not path.exists() for path in paths)
