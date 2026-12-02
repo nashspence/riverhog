@@ -60,3 +60,30 @@ def test_private_archive_object_order_covers_all_finalized_archive_objects() -> 
         assert connection.exec_driver_sql("SELECT value FROM orders").scalar_one() == (
             "4" + "0" * 64
         )
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "A" * 64,
+        "0" * 63 + "g",
+        "0" * 63 + "\n",
+        "0" * 63 + "０",
+        "0" * 62 + "_0",
+        "0x" + "0" * 62,
+        " " + "0" * 63,
+        "0" * 63,
+        "0" * 65,
+    ],
+)
+def test_archive_sequence_reads_reject_noncanonical_catalog_text(stored: str) -> None:
+    metadata = MetaData()
+    sequences = Table(
+        "sequences", metadata, Column("value", archive_sequence_type(), primary_key=True)
+    )
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("INSERT INTO sequences (value) VALUES (?)", (stored,))
+        with pytest.raises(ValueError, match="non-canonical unsigned integer"):
+            connection.scalar(select(sequences.c.value))

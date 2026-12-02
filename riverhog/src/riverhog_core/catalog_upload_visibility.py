@@ -58,6 +58,19 @@ def _published_coverage(coverage: Any) -> Any:
     )
 
 
+# These rules contain only mapped classes and static expressions. Current
+# publication cursors remain database inputs to every statement execution.
+_PUBLISHED_REGISTRATION_CRITERIA = (
+    with_loader_criteria(CollectionUploadArtifactRecord, _published_member, include_aliases=True),
+    with_loader_criteria(
+        CollectionArchiveObjectUploadRecord, _published_volume, include_aliases=True
+    ),
+    with_loader_criteria(
+        CollectionUploadArtifactVolumeRecord, _published_coverage, include_aliases=True
+    ),
+)
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _select_published_registration(execution: ORMExecuteState) -> None:
     """Keep hidden registration suffixes outside ordinary ORM reads/mutations.
@@ -74,14 +87,4 @@ def _select_published_registration(execution: ORMExecuteState) -> None:
     ):
         return
     if execution.is_select or execution.is_update or execution.is_delete:
-        execution.statement = execution.statement.options(
-            with_loader_criteria(
-                CollectionUploadArtifactRecord, _published_member, include_aliases=True
-            ),
-            with_loader_criteria(
-                CollectionArchiveObjectUploadRecord, _published_volume, include_aliases=True
-            ),
-            with_loader_criteria(
-                CollectionUploadArtifactVolumeRecord, _published_coverage, include_aliases=True
-            ),
-        )
+        execution.statement = execution.statement.options(*_PUBLISHED_REGISTRATION_CRITERIA)
