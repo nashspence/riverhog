@@ -49,6 +49,7 @@ from .upload_journal_certificates import UploadJournalGraphCertificates
 from .upload_journal_source import UploadJournalValidationSource
 
 _DEFAULT_BUDGET = JournalValidationBudget()
+_NATIVE_ADVANCES_PER_TURN = 8
 
 
 def _source_fence_children(mode: str) -> tuple[tuple[str, Callable[..., Any]], ...]:
@@ -1577,16 +1578,16 @@ def _advance_declaration() -> Declaration:
             "reserve": 1,
             "open": 1,
             "progress": 2,
-            "native": 1,
+            "native": _NATIVE_ADVANCES_PER_TURN,
             "result": 1,
             "publish": 2,
             "drop": 2,
-            "current": 4,
-            "window": 1,
-            "exact": 1,
+            "current": 4 * _NATIVE_ADVANCES_PER_TURN,
+            "window": _NATIVE_ADVANCES_PER_TURN,
+            "exact": _NATIVE_ADVANCES_PER_TURN,
         }.items()
     }
-    limits["certificate"] = dimension("row_budget")
+    limits["certificate"] = scale(_NATIVE_ADVANCES_PER_TURN, dimension("row_budget"))
     return Declaration(
         id="riverhog-server.validation-owner-advance.growth/v1",
         authority="riverhog-server",
@@ -1743,9 +1744,9 @@ def _advance_declaration() -> Declaration:
                 "source_read_calls_limit",
                 COUNT,
                 "upper",
-                count(1),
+                count(_NATIVE_ADVANCES_PER_TURN),
                 (
-                    "A native unit either"
+                    "Each native unit either"
                     " scans a source "
                     "window or loads one "
                     "pending exact atom; "
@@ -1798,7 +1799,9 @@ def _advance_declaration() -> Declaration:
                 "the pool mutex; slot admission is nonblocking."
             ),
             (
-                "Only one native unit executes. Capacity retains the same "
+                "A turn executes at most eight native units, stopping at terminal or "
+                "unchanged progress. Each unit keeps its source/worker fences and "
+                "explicit row/byte admission. Capacity retains the same "
                 "unfinished atom, and stale worker/source custody cannot publish "
                 "accepted progress."
             ),
@@ -2063,12 +2066,15 @@ class UploadJournalValidationOwner:
             if before is None:
                 raise RuntimeError("active validation has no confirmed native progress")
             outcome = None
-            try:
-                after = current.advance(budget)
-            except (ProvenanceValidationError, ValueError) as error:
-                after = current.progress()
-                outcome = source_owner._UploadJournalValidationOutcome(str(error)[:1000])
-            else:
+            after = before
+            for _ in range(_NATIVE_ADVANCES_PER_TURN):
+                previous = after
+                try:
+                    after = current.advance(budget)
+                except (ProvenanceValidationError, ValueError) as error:
+                    after = current.progress()
+                    outcome = source_owner._UploadJournalValidationOutcome(str(error)[:1000])
+                    break
                 if after.complete:
                     with current.result() as summary:
                         if (
@@ -2085,6 +2091,9 @@ class UploadJournalValidationOwner:
                             int(tail["sequence"]),
                             tail["json_sha256"],
                         )
+                    break
+                if after == previous:
+                    break
             published = jobs.publish_progress(self.factory, source, job, after, outcome=outcome)
             if published is None:
                 raise source_owner._StaleUploadJournalValidation
