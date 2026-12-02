@@ -178,3 +178,34 @@ def test_profile_configuration_uses_normal_crypto_and_execution_defaults(tmp_pat
     assert config["throughput"] == ThroughputDocument().model_dump(mode="json")
     assert config["logging_enabled"] is False
     assert config["progress_reporting_enabled"] is False
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX received-child CPU accounting")
+def test_cpu_accounting_receives_actual_child_usage() -> None:
+    before = profile._received_child_cpu()
+    subprocess.run(
+        [sys.executable, "-c", "sum(i*i for i in range(200000))"],
+        check=True,
+    )
+    delta = profile._cpu_delta(before, profile._received_child_cpu())
+    assert delta["user_seconds"] + delta["system_seconds"] > 0
+
+
+def test_database_cpu_counters_keep_seconds_and_throttling_distinct() -> None:
+    assert profile._database_cpu_counters(
+        "usage_usec 12000\nuser_usec 8000\nsystem_usec 4000\n"
+        "nr_periods 9\nnr_throttled 2\nthrottled_usec 3000\n"
+    ) == {
+        "usage_seconds": 0.012,
+        "user_seconds": 0.008,
+        "system_seconds": 0.004,
+        "throttled_seconds": 0.003,
+    }
+
+
+@pytest.mark.parametrize("after", [{"user_seconds": 0.5}, {"system_seconds": 2.0}])
+def test_cpu_counter_regression_or_scope_change_cannot_look_like_a_pass(
+    after: dict[str, float],
+) -> None:
+    with pytest.raises(RuntimeError, match="cpu-counter"):
+        profile._cpu_delta({"user_seconds": 1.0}, after)
