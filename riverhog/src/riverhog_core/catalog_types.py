@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlalchemy import String
 from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.types import TypeDecorator
+
+_CANONICAL_HEX = re.compile(r"[0-9a-f]+")
 
 
 class CanonicalUnsignedInteger(TypeDecorator[int]):
@@ -44,11 +47,7 @@ class CanonicalUnsignedInteger(TypeDecorator[int]):
         if value is None:
             return None
         text = str(value)
-        if (
-            len(text) != self.hex_width
-            or text != text.lower()
-            or any(character not in "0123456789abcdef" for character in text)
-        ):
+        if len(text) != self.hex_width or _CANONICAL_HEX.fullmatch(text) is None:
             raise ValueError("catalog contains a non-canonical unsigned integer")
         parsed = int(text, 16)
         if parsed >= 1 << self.bits:
