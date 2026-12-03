@@ -44,6 +44,7 @@ from riverhog_archive_contracts import (
     verify_member_history_sets,
     verify_record_pages,
 )
+from riverhog_archive_contracts.provenance_packing import PROVENANCE_PACK_OBJECTS_MAX
 from riverhog_canonical_json import format_scalar
 from riverhog_growth_contracts import (
     COUNT,
@@ -3889,7 +3890,7 @@ class SqlAlchemyCollectionUploadService:
         from .archive_initial_tag_finalizer import ArchiveInitialTagFinalizer
         from .archive_provenance_authority_finalizer import ArchiveProvenanceAuthorityFinalizer
         from .archive_provenance_pack_index_finalizer import ArchiveProvenancePackIndexFinalizer
-        from .archive_provenance_structure_writer import ArchiveProvenanceStructureWriter
+        from .archive_provenance_pack_writer import ArchiveProvenancePackWriter
         from .archive_provenance_volume_finalizer import ArchiveProvenanceVolumeFinalizer
         from .archive_volume_metadata_finalizer import ArchiveVolumeMetadataFinalizer
         from .immutable_archive_receiving import OriginalImmutableArchiveReport
@@ -3928,7 +3929,7 @@ class SqlAlchemyCollectionUploadService:
                     ),
                     fixed(
                         partial(
-                            ArchiveProvenanceStructureWriter,
+                            ArchiveProvenancePackWriter,
                             self._session_factory,
                             collection_id=claim.collection_id,
                             config=self._config,
@@ -4149,8 +4150,15 @@ class SqlAlchemyCollectionUploadService:
         result_resources: UploadJournalResultResources,
     ) -> ArtifactCustodySelection | None:
         """Verify one member's next dependency or complete receipt without provider IO."""
-        pending_segment = None
-        pending_structure = None
+        dependencies: dict[str | ProvenanceJournalRange, None] = {}
+        waiting_for_source = False
+        count_limit = max(
+            1,
+            min(
+                PROVENANCE_PACK_OBJECTS_MAX,
+                self._config.archive_write.metadata_preparation_bytes // 2048,
+            ),
+        )
         receipt = None
         receipt_source = None
         with read_snapshot(self._session_factory) as session:
@@ -4256,26 +4264,34 @@ class SqlAlchemyCollectionUploadService:
                                 provenance_structure_identity(page.to_json_bytes()).object_id,
                             ),
                         )
-                        if structure is None or structure.receipt_json is None:
-                            pending_structure = provenance_structure_identity(
-                                page.to_json_bytes()
-                            ).object_id
+                        if structure is None:
+                            waiting_for_source = True
                             break
-                        objects.add(_provenance_custody_object(structure.receipt_json))
+                        if structure.receipt_json is None:
+                            dependencies.setdefault(structure.object_id, None)
+                        else:
+                            objects.add(_provenance_custody_object(structure.receipt_json))
                         for row in page.records:
                             closure.resolve_import(MemberHistoryImport.from_mapping(row["value"]))
-                if pending_structure is None:
+                        if len(dependencies) >= count_limit:
+                            break
+                if not waiting_for_source and len(dependencies) < count_limit:
                     for content in closure.structure_objects():
                         identity = provenance_structure_identity(content)
                         structure = session.get(
                             CollectionUploadProvenanceStructureRecord,
                             (collection_id, identity.object_id),
                         )
-                        if structure is None or structure.receipt_json is None:
-                            pending_structure = identity.object_id
+                        if structure is None:
+                            waiting_for_source = True
                             break
-                        objects.add(_provenance_custody_object(structure.receipt_json))
-                if pending_structure is None:
+                        if structure.receipt_json is None:
+                            dependencies.setdefault(identity.object_id, None)
+                            if len(dependencies) >= count_limit:
+                                break
+                        else:
+                            objects.add(_provenance_custody_object(structure.receipt_json))
+                if not waiting_for_source and len(dependencies) < count_limit:
                     for selected in closure.journal_anchors():
                         journal = session.get(
                             CollectionUploadProvenanceJournalRecord,
@@ -4306,11 +4322,14 @@ class SqlAlchemyCollectionUploadService:
                                     size,
                                     segment_sha256,
                                 )
-                                break
-                            objects.add(_provenance_custody_object(sealed.receipt_json))
-                        if pending_segment is not None:
+                                dependencies.setdefault(pending_segment, None)
+                                if len(dependencies) >= count_limit:
+                                    break
+                            else:
+                                objects.add(_provenance_custody_object(sealed.receipt_json))
+                        if len(dependencies) >= count_limit:
                             break
-                if pending_structure is None and pending_segment is None:
+                if not waiting_for_source and not dependencies:
 
                     def archive_objects() -> Iterator[CollectionUploadCustodyObjectDocument]:
                         for volume in session.scalars(
@@ -4370,13 +4389,12 @@ class SqlAlchemyCollectionUploadService:
                         completion_output_id=output_id,
                         grants=self._config.archive_write,
                     )
-        if pending_structure is None and pending_segment is None and receipt_source is None:
+        if not dependencies and receipt_source is None:
             return None
         return ArtifactCustodySelection(
             collection_id=collection_id,
             artifact_id=artifact_id,
-            structure_object_id=pending_structure,
-            journal_range=pending_segment,
+            dependencies=tuple(dependencies),
             receipt_source=receipt_source,
         )
 

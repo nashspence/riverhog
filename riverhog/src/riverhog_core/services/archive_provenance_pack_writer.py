@@ -9,10 +9,15 @@ from riverhog_archive_contracts.provenance_packing import (
     PROVENANCE_PACK_OBJECTS_MAX,
 )
 from riverhog_protocol.errors import Conflict
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from riverhog_core.archive_provenance import ArchiveProvenancePublisher
 from riverhog_core.archive_store_registry import ArchiveStoreRegistry
 from riverhog_core.catalog_db import SessionFactory, session_scope
+from riverhog_core.catalog_models import (
+    CollectionUploadProvenanceStructureRecord as StructureRecord,
+)
 from riverhog_core.catalog_models import CollectionUploadRecord
 from riverhog_core.runtime_config import RuntimeConfig
 from riverhog_core.services.archive_finalizer_reports import ArchiveFinalizerReports
@@ -31,7 +36,7 @@ from riverhog_core.services.archive_provenance_pack_checkpoint import LogicalSou
 from riverhog_core.services.archive_provenance_structure_checkpoint import (
     ArchiveProvenanceStructureSource as Structure,
 )
-from riverhog_core.services.archive_write_admission import ArchiveWriteAdmission, Guard
+from riverhog_core.services.archive_write_admission import ArchiveWriteAdmission, Guard, _writer
 from riverhog_core.services.immutable_archive_writes import ImmutableArchiveWrites
 
 ProvenancePackSelection = str | ProvenanceJournalRange
@@ -82,7 +87,7 @@ class ArchiveProvenancePackWriter:
         finally:
             self._lock.release()
 
-    def advance(self, *, selected: tuple[ProvenancePackSelection, ...]) -> bool:
+    def advance(self, *, selected: tuple[ProvenancePackSelection, ...] | None = None) -> bool:
         """Publish a fitting ready subset; a true result is progress, not completion."""
         with self._lock:
             self._terminal.require_forward()
@@ -90,10 +95,50 @@ class ArchiveProvenancePackWriter:
                 return self._publish_current()
             if self._reports.advance():
                 return True
-            if type(selected) is not tuple or len(selected) > PROVENANCE_PACK_OBJECTS_MAX:
+            if selected is not None and (
+                type(selected) is not tuple or len(selected) > PROVENANCE_PACK_OBJECTS_MAX
+            ):
                 raise ValueError("provenance ready cohort must be a bounded tuple")
             with session_scope(self._factory) as session:
                 grants = self._config.archive_write
+                forward_guard = self._forward_guard
+                if selected is None:
+                    _writer(session)
+                    forward_guard(session)
+                    upload = session.scalar(
+                        select(CollectionUploadRecord)
+                        .where(CollectionUploadRecord.collection_id == self._collection_id)
+                        .with_for_update()
+                        .execution_options(populate_existing=True)
+                    )
+                    if upload is None or not upload.provenance_closure_validated:
+                        return False
+                    ArchiveWriteAdmission.require_no_unresolved_calls(session, self._collection_id)
+                    selected = tuple(
+                        session.scalars(
+                            select(StructureRecord.object_id)
+                            .where(
+                                StructureRecord.collection_id == self._collection_id,
+                                StructureRecord.receipt_json.is_(None),
+                            )
+                            .order_by(StructureRecord.object_id)
+                            .limit(PROVENANCE_PACK_OBJECTS_MAX)
+                        )
+                    )
+                    original_guard = forward_guard
+                    collection_id = self._collection_id
+
+                    def final_structure_guard(current: Session) -> None:
+                        original_guard(current)
+                        closure = current.scalar(
+                            select(CollectionUploadRecord.provenance_closure_validated)
+                            .where(CollectionUploadRecord.collection_id == collection_id)
+                            .with_for_update()
+                        )
+                        if not closure:
+                            raise Conflict("provenance structure closure is no longer validated")
+
+                    forward_guard = final_structure_guard
                 # Reserve separate eighths for logical plaintext, original
                 # contexts and directory entries. Base64 ciphertext preparation
                 # and its fixed control fields retain the remaining headroom.
@@ -112,7 +157,7 @@ class ArchiveProvenancePackWriter:
                         source = Structure.select_current(
                             session,
                             self._collection_id,
-                            forward_guard=self._forward_guard,
+                            forward_guard=forward_guard,
                             grants=grants,
                             selected_object_id=item,
                         )
@@ -126,7 +171,7 @@ class ArchiveProvenancePackWriter:
                             offset=item.offset,
                             size=item.size,
                             grants=grants,
-                            forward_guard=self._forward_guard,
+                            forward_guard=forward_guard,
                             expected_range=item,
                         )
                         if source.received_association(session, item) is not None:

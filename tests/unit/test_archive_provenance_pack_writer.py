@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from riverhog_archive_contracts import PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX
+from riverhog_core.archive_provenance import ArchiveProvenancePublisher
 from riverhog_core.archive_store_registry import ArchiveStoreRegistry
 from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
@@ -240,3 +241,82 @@ def test_unknown_physical_execution_keeps_original_and_terminal_receiving(tmp_pa
         with pytest.raises(Conflict, match="stopped for its terminal request"):
             owner.advance(selected=())
         assert f.calls == {"observe": 1, "execute": 1}
+
+
+@contextmanager
+def _late_structures(tmp_path, monkeypatch):
+    from riverhog_archive_contracts import provenance_structure_identity
+    from riverhog_canonical_json import canonical_json_bytes
+    from riverhog_core.catalog_models import (
+        CollectionUploadProvenanceStructureRecord as StructureRecord,
+    )
+
+    from tests.unit.test_archive_provenance_structure_checkpoint import _structure_source
+
+    with _structure_source(tmp_path, monkeypatch) as f:
+        import json
+
+        value = {**json.loads(f.source.publication.plaintext), "artifact_id": "f" * 64}
+        raw = canonical_json_bytes(value)
+        identity = provenance_structure_identity(raw)
+        with session_scope(f.case.factory) as session:
+            _writer(session)
+            session.add(
+                StructureRecord(
+                    collection_id=f.case.collection_id,
+                    object_id=identity.object_id,
+                    kind=identity.kind,
+                    relative_path=identity.relative_path,
+                    content=raw,
+                )
+            )
+        yield f, identity.object_id
+
+
+def test_late_ready_structures_share_one_physical_effect_after_complete_closure(
+    tmp_path, monkeypatch
+):
+    from riverhog_core.services.archive_provenance_structure_checkpoint import (
+        ArchiveProvenanceStructureSource as Structure,
+    )
+
+    with _late_structures(tmp_path, monkeypatch) as (f, second):
+        owner = _owner(f)
+        assert not owner.advance() and f.calls == {"observe": 0, "execute": 0}
+        with session_scope(f.case.factory) as session:
+            session.get(Upload, f.case.collection_id).provenance_closure_validated = True
+        assert owner.advance() and not owner.has_pending
+        with session_scope(f.case.factory) as session:
+            receipts = [
+                Structure.load(session, f.case.collection_id, identity).received(session)
+                for identity in (f.source.object_id, second)
+            ]
+        assert all(isinstance(receipt, SealedPackedProvenanceObject) for receipt in receipts)
+        assert len({receipt.pack_id for receipt in receipts}) == 1
+        assert not owner.advance() and f.calls == {"observe": 1, "execute": 1}
+        assert _count(f.case) == 0
+
+
+def test_late_structure_closure_rechecked_before_actual_physical_dispatch(tmp_path, monkeypatch):
+    with _late_structures(tmp_path, monkeypatch) as (f, _):
+        with session_scope(f.case.factory) as session:
+            session.get(Upload, f.case.collection_id).provenance_closure_validated = True
+        owner = _owner(f)
+        original = ArchiveProvenancePublisher.publish_object
+
+        def revoked(publisher, publication):
+            with session_scope(f.case.factory) as session:
+                session.get(Upload, f.case.collection_id).provenance_closure_validated = False
+            return original(publisher, publication)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ArchiveProvenancePublisher, "publish_object", revoked)
+            with pytest.raises(Conflict, match="closure is no longer validated"):
+                owner.advance()
+        actor = owner._actor
+        assert owner.has_pending and actor is not None
+        assert f.calls == {"observe": 0, "execute": 0}
+        with session_scope(f.case.factory) as session:
+            session.get(Upload, f.case.collection_id).provenance_closure_validated = True
+        assert owner.advance() and not owner.has_pending
+        assert f.calls == {"observe": 1, "execute": 1} and _count(f.case) == 0

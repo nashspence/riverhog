@@ -399,7 +399,7 @@ def test_execution_early_custody_requires_input_selection_and_keeps_completion_p
     f.service.set_member_history_inputs(1, ArtifactId(f.member_id), inputs)
     assert drive_custody_turn(f.service)
     assert drive_custody_turn(f.service)
-    assert drive_custody_turn(f.service)
+    assert not drive_custody_turn(f.service)
     with session_scope(f.factory) as session:
         row = session.get(CollectionUploadArtifactRecord, (1, f.member_id))
         assert row is not None and row.custody_receipt_json is not None
@@ -499,14 +499,16 @@ def test_verified_custody_selection_performs_no_provider_or_receipt_execution(
         inputs = RecordSetCommitment(MEMBER_HISTORY_IMPORTS_SCHEMA).ref()
         f.service.stage_history_structure(1, RecordPage(inputs, 0, (), True).to_json_bytes())
         f.service.set_member_history_inputs(1, ArtifactId(f.member_id), inputs)
-    expected = ["structure", "journal", "receipt"] if processing else ["journal", "receipt"]
+    expected = ["dependencies", "receipt"]
     for kind in expected:
         stored = dict(f.store.objects)
         selection = _select_custody(f)
         assert selection is not None
         assert selection.collection_id == 1 and selection.artifact_id == f.member_id
-        assert (selection.structure_object_id is not None) == (kind == "structure")
-        assert (selection.journal_range is not None) == (kind == "journal")
+        assert bool(selection.dependencies) == (kind == "dependencies")
+        if selection.dependencies:
+            assert any(not isinstance(item, str) for item in selection.dependencies)
+            assert any(isinstance(item, str) for item in selection.dependencies) == processing
         assert (selection.receipt_source is not None) == (kind == "receipt")
         assert f.store.objects == stored
         with session_scope(f.factory) as session:
