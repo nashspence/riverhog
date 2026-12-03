@@ -111,8 +111,10 @@ class OriginalProvenanceEncoding:
                 return False
             try:
                 self._completion = self._execution.join(
-                    self._key, owner=self._owner, identity=self._publication
+                    self._key, owner=self._owner, identity=self._publication, wait=wait
                 )
+                if self._completion is None:
+                    return False
             except PhysicalExecutionOccupied:
                 if not wait:
                     return False

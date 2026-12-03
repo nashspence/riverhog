@@ -296,23 +296,31 @@ class PhysicalExecutionOwner:
             self._lock.release()
 
     def join(
-        self, key: PhysicalExecutionKey, *, owner: object, identity: object
-    ) -> PhysicalExecutionCompletion:
-        """Let application work wait for one exact original without receiving it.
+        self, key: PhysicalExecutionKey, *, owner: object, identity: object, wait: bool = True
+    ) -> PhysicalExecutionCompletion | None:
+        """Observe an actual original join without releasing its charged slot.
 
-        Scheduling and status use nonblocking collect. A worker may wait for its
-        own selected child here. The returned original remains charged until
-        collect receives it. Retain this completion before collecting or
-        processing its outcome; neither step supplies semantic authority.
+        Application work may wait for its selected child. Nonblocking terminal
+        drainage uses wait=False and defers on either lock or worker contention.
+        Retain the returned completion before collecting or processing its
+        outcome; none of these observations supplies semantic authority.
         """
-        with self._lock:
+        if type(wait) is not bool:
+            raise ValueError("physical join wait must be boolean")
+        if not self._lock.acquire(blocking=wait):
+            return None
+        try:
             slot = self._slots.get(key)
             if slot is None or slot.owner is not owner or slot.identity is not identity:
                 raise PhysicalExecutionOccupied("physical join requires its exact original")
             worker = slot.worker
             if worker is current_thread():
                 raise RuntimeError("upload worker cannot join its own execution")
-        worker.join()
+        finally:
+            self._lock.release()
+        worker.join(timeout=None if wait else 0)
+        if worker.is_alive():
+            return None
         if not slot.future.done():
             raise Conflict("joined physical execution has no original outcome")
         return PhysicalExecutionCompletion(

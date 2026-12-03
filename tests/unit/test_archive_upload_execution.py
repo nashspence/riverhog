@@ -800,6 +800,9 @@ def test_selected_join_waits_for_actual_worker_exit_and_keeps_its_slot(owned, mo
             assert joining.wait(5)
             assert not result.done()
             assert pool.status(_key()) == "running"
+            assert pool.join(_key(), owner=receiver, identity=original, wait=False) is None
+            with pool._lock:
+                assert pool.join(_key(), owner=receiver, identity=original, wait=False) is None
             assert (
                 _submit(pool, 2, lambda: pytest.fail("original slot must stay charged"))
                 == "capacity"
