@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from riverhog_core.catalog_base import Base
@@ -95,4 +102,37 @@ class CollectionUploadProvenancePackPublicationRecord(Base):
             ["collection_id"], ["collection_uploads.collection_id"], ondelete="CASCADE"
         ),
         CheckConstraint("length(source_json) > 0", name="ck_provenance_pack_publication_source"),
+    )
+
+
+class CollectionUploadProvenancePackedObjectRecord(Base):
+    """Exact point locators received with one original physical container plan."""
+
+    __tablename__ = "collection_upload_provenance_packed_objects"
+
+    collection_id: Mapped[int] = mapped_column(COLLECTION_ID_TYPE, primary_key=True)
+    object_id: Mapped[str] = mapped_column(String, primary_key=True)
+    pack_id: Mapped[str] = mapped_column(String(64))
+    relative_path: Mapped[str] = mapped_column(String)
+    plaintext_offset: Mapped[int] = mapped_column(Integer)
+    plaintext_bytes: Mapped[int] = mapped_column(Integer)
+    plaintext_sha256: Mapped[str] = mapped_column(String(64))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["collection_id", "pack_id"],
+            [
+                "collection_upload_provenance_pack_publications.collection_id",
+                "collection_upload_provenance_pack_publications.pack_id",
+            ],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "collection_id", "relative_path", name="uq_provenance_packed_logical_path"
+        ),
+        CheckConstraint(
+            "plaintext_offset >= 0 AND plaintext_bytes > 0 "
+            "AND plaintext_offset + plaintext_bytes <= 8388608",
+            name="ck_provenance_packed_logical_extent",
+        ),
     )

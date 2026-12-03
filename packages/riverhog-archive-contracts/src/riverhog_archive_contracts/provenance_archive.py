@@ -20,6 +20,7 @@ from riverhog_canonical_json import (
 )
 
 from .archive_manifest import format_archive_sequence, parse_archive_sequence
+from .provenance_packing import ProvenancePackIndexIdentity
 
 PROVENANCE_VOLUME_FORMAT = "riverhog-archive-provenance-volume/v1"
 PROVENANCE_TERMINAL_FORMAT = "riverhog-archive-provenance-terminal/v1"
@@ -354,6 +355,7 @@ class ProvenanceRootDocument:
     binding_tree_sha256: str
     journal_count: int
     ordered_volume_sha256: str
+    packing: ProvenancePackIndexIdentity | None = None
 
     def __post_init__(self) -> None:
         _sha256(self.archive_generation, "archive generation")
@@ -365,6 +367,8 @@ class ProvenanceRootDocument:
         if type(self.journal_count) is not int or self.journal_count < 1:
             raise ProvenanceArchiveError("provenance root needs canonical journals")
         _sha256(self.ordered_volume_sha256, "ordered provenance volume")
+        if self.packing is not None and not isinstance(self.packing, ProvenancePackIndexIdentity):
+            raise ProvenanceArchiveError("provenance root packing identity is invalid")
 
     def to_mapping(self) -> dict[str, object]:
         result: dict[str, object] = {
@@ -377,6 +381,8 @@ class ProvenanceRootDocument:
             "journal_count": format_scalar("nonnegative", self.journal_count),
             "volume_sequence": {"sha256": self.ordered_volume_sha256},
         }
+        if self.packing is not None:
+            result["packing"] = self.packing.to_mapping()
         return result
 
     def to_json_bytes(self) -> bytes:
@@ -406,6 +412,8 @@ class ProvenanceRootDocument:
             "journal_count",
             "volume_sequence",
         }
+        if "packing" in value:
+            expected.add("packing")
         if set(value) != expected:
             raise ProvenanceArchiveError("provenance root has invalid fields")
         if value["format"] != PROVENANCE_ROOT_FORMAT:
@@ -421,6 +429,9 @@ class ProvenanceRootDocument:
             binding_tree_sha256=value["binding_tree_sha256"],
             journal_count=_count(value["journal_count"], "journal count", positive=True),
             ordered_volume_sha256=sequence["sha256"],
+            packing=ProvenancePackIndexIdentity.from_mapping(value["packing"])
+            if "packing" in value
+            else None,
         )
 
 

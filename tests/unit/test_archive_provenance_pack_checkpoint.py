@@ -13,8 +13,12 @@ from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import CollectionUploadProvenanceStructureRecord as Structure
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
 from riverhog_core.catalog_provenance_publication_models import (
+    CollectionUploadProvenancePackedObjectRecord as Point,
+)
+from riverhog_core.catalog_provenance_publication_models import (
     CollectionUploadProvenancePackPublicationRecord as Pack,
 )
+from riverhog_core.domain.archive import SealedPackedProvenanceObject
 from riverhog_core.services.archive_provenance_journal_checkpoint import (
     ArchiveProvenanceJournalSource as JournalSource,
 )
@@ -105,8 +109,12 @@ def test_one_actual_physical_effect_preserves_three_distinct_original_sources(
         assert f.calls == {"observe": 1, "execute": 1}
         assert _count(f.case) == 0 and not f.actor.has_pending
         with session_scope(f.case.factory) as session:
-            # Physical receiving grants no invented per-item or member custody.
-            assert all(source.received(session) is None for source in f.source.sources)
+            # Each exact logical fact is acknowledged only with its actual pack;
+            # no member safe-release receipt is manufactured by this source.
+            logical = [source.received(session) for source in f.source.sources]
+            assert all(isinstance(item, SealedPackedProvenanceObject) for item in logical)
+            assert all(item.pack_id == f.source.descriptor.identity for item in logical)
+            assert all(item.stored_sha256 == receipt.stored_sha256 for item in logical)
             cold = Source.load(session, f.case.collection_id, f.source.descriptor.identity)
             with pytest.raises(Conflict, match="current forward authority"):
                 cold.guard(session)
@@ -169,7 +177,10 @@ def test_original_batch_receiving_survives_lost_ack_and_fenced_forward_authority
         with session_scope(f.case.factory) as session:
             upload = session.get(Upload, f.case.collection_id)
             assert upload.state == "orphaned" and upload.lease_expires_at == lease
-            assert all(source.received(session) is None for source in f.source.sources)
+            assert all(
+                isinstance(source.received(session), SealedPackedProvenanceObject)
+                for source in f.source.sources
+            )
 
 
 def test_cold_report_routes_to_exact_pack_source_without_recreating_dispatch_authority(
@@ -315,6 +326,154 @@ def test_positive_pack_data_does_not_turn_unknown_execution_into_retirement(tmp_
         assert _received(f) is not None and _count(f.case) == 1
         assert not drain_original_immutable_report(f.case.factory, f.case.collection_id)
         with session_scope(f.case.factory) as session:
-            assert all(source.received(session) is None for source in f.source.sources)
+            assert all(
+                isinstance(source.received(session), SealedPackedProvenanceObject)
+                for source in f.source.sources
+            )
             with pytest.raises(Conflict, match="unresolved provider writes"):
                 f.source.guard(session)
+
+
+@pytest.mark.parametrize(
+    "change", ["pack_id", "pack_bytes", "pack_sha256", "pack_offset", "stored_sha256"]
+)
+def test_logical_packed_receipt_cannot_change_its_exact_physical_point_proof(
+    tmp_path, monkeypatch, change
+):
+    with _pack_source(tmp_path, monkeypatch) as f:
+        _publish(f)
+        source = f.source.sources[0]
+        with session_scope(f.case.factory) as session:
+            receipt = source.received(session)
+            assert isinstance(receipt, SealedPackedProvenanceObject)
+            value = getattr(receipt, change)
+            wrong = replace(receipt, **{change: value + 1 if type(value) is int else "00" * 32})
+            with pytest.raises((Conflict, ValueError)):
+                source.verify_receipt(session, wrong)
+
+
+@pytest.mark.parametrize("change", ["missing-physical", "changed-point"])
+def test_logical_receiving_needs_the_actual_physical_receipt_and_original_locator(
+    tmp_path, monkeypatch, change
+):
+    with _pack_source(tmp_path, monkeypatch) as f:
+        _publish(f)
+        source = f.source.sources[0]
+        with session_scope(f.case.factory) as session:
+            if change == "missing-physical":
+                session.get(
+                    Pack, (f.case.collection_id, f.source.descriptor.identity)
+                ).receipt_json = None
+            else:
+                session.get(
+                    Point, (f.case.collection_id, source.publication.object_id)
+                ).plaintext_offset += 1
+        with session_scope(f.case.factory) as session:
+            with pytest.raises(Conflict):
+                source.received(session)
+
+
+def test_failure_after_first_logical_receiving_rolls_back_the_whole_batch_and_keeps_original_actor(
+    tmp_path, monkeypatch
+):
+    with _pack_source(tmp_path, monkeypatch) as f:
+        apply = StructureSource.apply_receipt
+        state = {"count": 0}
+
+        def fail_second(source, session, receipt):
+            state["count"] += 1
+            if state["count"] == 2:
+                raise OSError("second original logical acknowledgement refused")
+            apply(source, session, receipt)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(StructureSource, "apply_receipt", fail_second)
+            with pytest.raises(OSError, match="acknowledgement refused"):
+                _publish(f)
+        assert f.actor.has_pending and f.actor._response_json is not None
+        response = f.actor._response_json
+        assert _received(f) is None
+        with session_scope(f.case.factory) as session:
+            assert all(source.received(session) is None for source in f.source.sources)
+        actual = f.actor.resume_original()
+        assert f.actor._response_json == response
+        assert f.source.publication.sealed_receipt(actual) == _received(f)
+        assert not f.actor.has_pending and _count(f.case) == 0
+        assert f.calls == {"observe": 1, "execute": 1}
+
+
+@pytest.mark.parametrize("count", [1, 8, 32])
+def test_actual_batch_receiving_uses_point_proofs_without_per_item_whole_plan_scans(
+    tmp_path, monkeypatch, count, record_property
+):
+    from riverhog_canonical_json import canonical_json_bytes
+    from sqlalchemy import event
+
+    with _structure_source(tmp_path, monkeypatch) as f:
+        original = json.loads(f.source.publication.plaintext)
+        sources = []
+        with session_scope(f.case.factory) as session:
+            _writer(session)
+            for ordinal in range(count):
+                value = {**original, "artifact_id": f"{100 + ordinal:064x}"}
+                raw = canonical_json_bytes(value)
+                identity = provenance_structure_identity(raw)
+                session.add(
+                    Structure(
+                        collection_id=f.case.collection_id,
+                        object_id=identity.object_id,
+                        kind=identity.kind,
+                        relative_path=identity.relative_path,
+                        content=raw,
+                    )
+                )
+                session.flush()
+                sources.append(
+                    StructureSource.load(
+                        session,
+                        f.case.collection_id,
+                        identity.object_id,
+                        forward_guard=f.forward_guard,
+                    )
+                )
+            source = Source.capture(session, tuple(sources), grants=f.grants)
+        actor = ImmutableArchiveWrites(
+            f.case.factory,
+            source=source,
+            epoch=f.epoch,
+            grants=source.write_grants(f.grants),
+            executor=f.ports,
+            observer=f.ports,
+        )
+        queries = {"full_plan": 0, "point": 0}
+        engine = f.case.factory.kw["bind"]
+
+        def capture(_conn, _cursor, statement, _parameters, _context, _many):
+            prefix = statement.lower().partition("from")[0]
+            if not prefix.lstrip().startswith("select"):
+                return
+            if "collection_upload_provenance_pack_publications.source_json" in prefix:
+                queries["full_plan"] += 1
+            if "collection_upload_provenance_packed_objects.object_id" in prefix:
+                queries["point"] += 1
+
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            receipt = ArchiveProvenancePublisher(
+                object_store=actor, passphrase="fixture", scrypt_log_n=1
+            ).publish_object(source.publication)
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        assert not actor.has_pending and _count(f.case) == 0
+        assert f.calls == {"observe": 1, "execute": 1}
+        # Actual primitive limits: a fixed number of whole-plan checks per
+        # physical invocation, linear point checks for all logical receiving.
+        assert 0 < queries["full_plan"] <= 12
+        record_property("physical_pack_whole_plan_selects", queries["full_plan"])
+        record_property("physical_pack_point_selects", queries["point"])
+        assert 0 < queries["point"] <= 12 * count
+        with session_scope(f.case.factory) as session:
+            for item in sources:
+                logical = item.received(session)
+                assert isinstance(logical, SealedPackedProvenanceObject)
+                assert logical.stored_sha256 == receipt.stored_sha256

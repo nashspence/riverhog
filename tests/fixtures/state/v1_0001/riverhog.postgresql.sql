@@ -3284,4 +3284,20 @@ CREATE TABLE collection_upload_provenance_pack_publications (
 	CONSTRAINT ck_sha256_a3a882678965f1ec CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 );
 
+CREATE TABLE collection_upload_provenance_packed_objects (
+	collection_id BIGINT NOT NULL,
+	object_id VARCHAR NOT NULL,
+	pack_id VARCHAR(64) NOT NULL,
+	relative_path VARCHAR NOT NULL,
+	plaintext_offset INTEGER NOT NULL,
+	plaintext_bytes INTEGER NOT NULL,
+	plaintext_sha256 VARCHAR(64) NOT NULL,
+	PRIMARY KEY (collection_id, object_id),
+	FOREIGN KEY(collection_id, pack_id) REFERENCES collection_upload_provenance_pack_publications (collection_id, pack_id) ON DELETE CASCADE,
+	CONSTRAINT uq_provenance_packed_logical_path UNIQUE (collection_id, relative_path),
+	CONSTRAINT ck_provenance_packed_logical_extent CHECK (plaintext_offset >= 0 AND plaintext_bytes > 0 AND plaintext_offset + plaintext_bytes <= 8388608),
+	CONSTRAINT ck_collection_upload_provenance_packed_objects_pack_id_hex CHECK (length(pack_id) = 64 AND lower(pack_id) = pack_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(pack_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_sha256_0a497049c6b76869 CHECK (length(plaintext_sha256) = 64 AND lower(plaintext_sha256) = plaintext_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(plaintext_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
 INSERT INTO state_schema_revision (version_num) VALUES ('v1_0001');

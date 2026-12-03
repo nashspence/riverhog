@@ -24,10 +24,13 @@ from riverhog_core.archive_provenance import ArchiveProvenancePublication
 from riverhog_core.archive_write_grants import ArchiveWriteGrants
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
 from riverhog_core.catalog_provenance_publication_models import (
+    CollectionUploadProvenancePackedObjectRecord as Point,
+)
+from riverhog_core.catalog_provenance_publication_models import (
     CollectionUploadProvenancePackPublicationRecord as Pack,
 )
 from riverhog_core.collection_construction import upload_construction
-from riverhog_core.domain.archive import SealedProvenanceObject
+from riverhog_core.domain.archive import SealedPackedProvenanceObject, SealedProvenanceObject
 from riverhog_core.immutable_archive_identity import require_immutable_archive_receipt
 from riverhog_core.ports.archive_objects import ImmutableObjectReceipt
 from riverhog_core.services.archive_provenance_journal_checkpoint import (
@@ -102,6 +105,91 @@ def _publication(
     ), descriptor
 
 
+def _point(
+    session: Session,
+    collection_id: int,
+    publication: ArchiveProvenancePublication,
+    pack_id: str,
+    offset: int,
+    *,
+    create: bool,
+) -> None:
+    row = session.get(
+        Point, (collection_id, publication.object_id), with_for_update=True, populate_existing=True
+    )
+    expected = (
+        pack_id,
+        publication.relative_path,
+        offset,
+        len(publication.plaintext),
+        publication.plaintext_sha256,
+    )
+    if row is None:
+        if not create:
+            raise Conflict("provenance pack original point locator is unavailable")
+        session.add(
+            Point(
+                collection_id=collection_id,
+                object_id=publication.object_id,
+                pack_id=pack_id,
+                relative_path=publication.relative_path,
+                plaintext_offset=offset,
+                plaintext_bytes=len(publication.plaintext),
+                plaintext_sha256=publication.plaintext_sha256,
+            )
+        )
+    elif (
+        row.pack_id,
+        row.relative_path,
+        row.plaintext_offset,
+        row.plaintext_bytes,
+        row.plaintext_sha256,
+    ) != expected:
+        raise Conflict("provenance pack original point locator changed")
+
+
+def require_packed_receipt(
+    session: Session,
+    collection_id: int,
+    publication: ArchiveProvenancePublication,
+    receipt: SealedPackedProvenanceObject,
+) -> None:
+    """Verify one logical item by point keys, without scanning its container plan."""
+    _point(session, collection_id, publication, receipt.pack_id, receipt.pack_offset, create=False)
+    encoded = session.scalar(
+        select(Pack.receipt_json).where(
+            Pack.collection_id == collection_id, Pack.pack_id == receipt.pack_id
+        )
+    )
+    if encoded is None:
+        raise Conflict("packed provenance has no actual physical receiving proof")
+    physical = SealedProvenanceObject(**json.loads(encoded))
+    from riverhog_archive_contracts.provenance_packing import provenance_pack_object_path
+
+    if (
+        physical.object_id,
+        physical.kind,
+        physical.relative_path,
+        physical.plaintext_bytes,
+        physical.plaintext_sha256,
+        physical.stored_bytes,
+        physical.stored_sha256,
+        physical.revision,
+        physical.completed_at,
+    ) != (
+        "provenance-pack-" + receipt.pack_id,
+        "provenance-pack",
+        provenance_pack_object_path(receipt.pack_id),
+        receipt.pack_bytes,
+        receipt.pack_sha256,
+        receipt.stored_bytes,
+        receipt.stored_sha256,
+        receipt.revision,
+        receipt.completed_at,
+    ):
+        raise Conflict("packed provenance receipt differs from its actual physical proof")
+
+
 @dataclass(frozen=True, slots=True)
 class ArchiveProvenancePackSource:
     """One actual physical receipt cannot invent logical source acknowledgements.
@@ -162,6 +250,16 @@ class ArchiveProvenancePackSource:
             session.flush()
         elif row.source_json != context or row.source_sha256 != _sha(context):
             raise Conflict("provenance pack original plan changed")
+        for source, item in zip(sources, descriptor.objects, strict=True):
+            _point(
+                session,
+                collection_id,
+                source.publication,
+                descriptor.identity,
+                item.offset,
+                create=True,
+            )
+        session.flush()
         return original
 
     @classmethod
@@ -232,6 +330,15 @@ class ArchiveProvenancePackSource:
         publication, descriptor = _publication(tuple(sources))
         if descriptor.to_mapping() != context["descriptor"] or descriptor.identity != pack_id:
             raise Conflict("provenance pack original logical bytes changed")
+        for source, item in zip(sources, descriptor.objects, strict=True):
+            _point(
+                session,
+                collection_id,
+                source.publication,
+                descriptor.identity,
+                item.offset,
+                create=False,
+            )
         return cls(collection_id, row.source_json, tuple(sources), publication, descriptor)
 
     def _source(self, session: Session) -> Pack:
@@ -334,6 +441,13 @@ class ArchiveProvenancePackSource:
             session.flush()
         else:
             raise Conflict("provenance pack original receipt is not received")
+
+        for source, item in zip(self.sources, self.descriptor.objects, strict=True):
+            logical = source.publication.packed_receipt(self.descriptor, item, projected)
+            if apply:
+                source.apply_receipt(session, logical)
+            else:
+                source.verify_receipt(session, logical)
 
     def apply_prepared_receipt(
         self, session: Session, prepared: PreparedImmutableArchiveObject, receipt: AdapterReceipt

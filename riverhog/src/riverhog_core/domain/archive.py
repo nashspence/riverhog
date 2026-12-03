@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from riverhog_core.domain.retrieval_cache import RetrievalCacheReceipt
 
@@ -23,6 +24,20 @@ class SealedProvenanceObject:
     stored_sha256: str
     revision: str | None
     completed_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class SealedPackedProvenanceObject(SealedProvenanceObject):
+    pack_id: str
+    pack_bytes: int
+    pack_sha256: str
+    pack_offset: int
+
+
+def sealed_provenance_object_from_mapping(value: dict[str, Any]) -> SealedProvenanceObject:
+    if "pack_id" in value:
+        return SealedPackedProvenanceObject(**value)
+    return SealedProvenanceObject(**value)
 
 
 @dataclass(frozen=True, slots=True)

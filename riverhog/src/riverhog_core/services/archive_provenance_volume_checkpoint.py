@@ -37,7 +37,10 @@ from riverhog_core.catalog_provenance_publication_models import (
 )
 from riverhog_core.checkpoint_sha256 import CheckpointSHA256
 from riverhog_core.collection_construction import upload_construction
-from riverhog_core.domain.archive import SealedProvenanceObject
+from riverhog_core.domain.archive import (
+    SealedProvenanceObject,
+    sealed_provenance_object_from_mapping,
+)
 from riverhog_core.immutable_archive_identity import require_immutable_archive_receipt
 from riverhog_core.ports.archive_objects import ImmutableObjectReceipt
 from riverhog_core.services.archive_provenance_journal_checkpoint import (
@@ -492,7 +495,7 @@ class ArchiveProvenanceVolumeSource:
     def _require_payload(self, session: Session, row: Volume) -> SealedProvenanceObject:
         if row.payload_receipt_json is None:
             raise Conflict("provenance volume original payload is not received")
-        receipt = SealedProvenanceObject(**json.loads(row.payload_receipt_json))
+        receipt = sealed_provenance_object_from_mapping(json.loads(row.payload_receipt_json))
         if self.document.payload.kind == "bindings":
             source = self.load(session, self.collection_id, self.sequence, role="bindings")
             if source._projection(receipt) != row.payload_receipt_json:
@@ -576,7 +579,7 @@ class ArchiveProvenanceVolumeSource:
         encoded = self._encoded_receipt(row)
         if encoded is None:
             return None
-        receipt = SealedProvenanceObject(**json.loads(encoded))
+        receipt = sealed_provenance_object_from_mapping(json.loads(encoded))
         self._receive_current(session, row, self._projection(receipt), apply=False)
         return receipt
 

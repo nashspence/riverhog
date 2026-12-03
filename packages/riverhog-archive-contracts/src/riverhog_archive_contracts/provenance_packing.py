@@ -22,12 +22,10 @@ from riverhog_canonical_json import (
 )
 
 from .archive_manifest import format_archive_sequence, parse_archive_sequence
-from .provenance_archive import PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX
-from .provenance_structure import provenance_structure_object_id
 
 PROVENANCE_PACK_FORMAT = "riverhog-provenance-pack/v1"
 PROVENANCE_PACK_INDEX_FORMAT = "riverhog-provenance-pack-index/v1"
-PROVENANCE_PACK_BYTES_MAX = PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX
+PROVENANCE_PACK_BYTES_MAX = 8 * 1024 * 1024
 PROVENANCE_PACK_OBJECTS_MAX = 512
 PROVENANCE_PACK_INDEX_BYTES_MAX = 4 * 1024 * 1024
 PROVENANCE_PACK_INDEX_DOMAIN = b"riverhog-provenance-pack-directory/v1\x00"
@@ -58,6 +56,8 @@ def _path(value: object) -> str:
             raise ValueError("provenance pack logical payload prefix changed")
     elif _METADATA_PATH.fullmatch(value) is None:
         # Root and directory objects deliberately cannot point back into packs.
+        from .provenance_structure import provenance_structure_object_id
+
         provenance_structure_object_id(value)
     return value
 

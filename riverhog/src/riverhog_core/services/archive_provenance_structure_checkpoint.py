@@ -29,7 +29,11 @@ from riverhog_core.catalog_models import (
 )
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
 from riverhog_core.collection_construction import upload_construction, upload_construction_fields
-from riverhog_core.domain.archive import SealedProvenanceObject
+from riverhog_core.domain.archive import (
+    SealedPackedProvenanceObject,
+    SealedProvenanceObject,
+    sealed_provenance_object_from_mapping,
+)
 from riverhog_core.immutable_archive_identity import require_immutable_archive_receipt
 from riverhog_core.ports.archive_objects import ImmutableObjectReceipt
 from riverhog_core.services.archive_write_admission import ArchiveWriteAdmission, Guard, _writer
@@ -276,24 +280,25 @@ class ArchiveProvenanceStructureSource:
         source._require_prepared(prepared)
         return source
 
-    def _projection(self, receipt: SealedProvenanceObject) -> str:
-        expected = self.publication.sealed_receipt(
-            ImmutableObjectReceipt(
-                object_path=self.publication.object_path,
-                revision=receipt.revision,
-                entity_token=None,
-                stored_bytes=receipt.stored_bytes,
-                stored_sha256=receipt.stored_sha256,
-                completed_at=receipt.completed_at,
-            )
-        )
+    def _projection(
+        self, receipt: SealedProvenanceObject, *, session: Session | None = None
+    ) -> str:
+        expected = self.publication.project_receipt(receipt)
+        if isinstance(receipt, SealedPackedProvenanceObject):
+            if session is None:
+                raise Conflict(
+                    "packed provenance receiving requires its exact physical point proof"
+                )
+            from .archive_provenance_pack_checkpoint import require_packed_receipt
+
+            require_packed_receipt(session, self.collection_id, self.publication, receipt)
         if receipt != expected:
             raise Conflict("provenance structure receipt differs from its source")
         return _json(asdict(receipt))
 
     def _receive(self, session: Session, receipt: SealedProvenanceObject, *, apply: bool) -> None:
-        encoded = self._projection(receipt)
         _, row = self._source(session)
+        encoded = self._projection(receipt, session=session)
         if row.receipt_json is not None:
             if row.receipt_json != encoded:
                 raise Conflict("provenance structure original receiving proof changed")
@@ -313,8 +318,8 @@ class ArchiveProvenanceStructureSource:
         _, row = self._source(session)
         if row.receipt_json is None:
             return None
-        receipt = SealedProvenanceObject(**json.loads(row.receipt_json))
-        if self._projection(receipt) != row.receipt_json:
+        receipt = sealed_provenance_object_from_mapping(json.loads(row.receipt_json))
+        if self._projection(receipt, session=session) != row.receipt_json:
             raise Conflict("provenance structure original receiving proof changed")
         return receipt
 

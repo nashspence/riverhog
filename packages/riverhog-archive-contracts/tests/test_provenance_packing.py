@@ -375,3 +375,28 @@ def test_physical_identity_distinguishes_different_partitions_of_identical_bytes
     assert first.sha256 == second.sha256
     assert first.identity != second.identity
     assert first.relative_path != second.relative_path
+
+
+def test_archive_root_identity_binds_the_directory_before_logical_lookup():
+    from riverhog_archive_contracts import ProvenanceRootDocument
+
+    plain = ProvenanceRootDocument(
+        "11" * 32,
+        "22" * 32,
+        "urn:uuid:11111111-1111-4111-8111-111111111111",
+        1,
+        "33" * 32,
+        1,
+        "44" * 32,
+    )
+    page = ProvenancePackIndexPage(0, (_pack(_item(0, b"original"))[0],))
+    identity, _ = _directory([page])
+    packed = replace(plain, packing=identity)
+    assert packed.identity != plain.identity
+    assert ProvenanceRootDocument.from_json_bytes(packed.to_json_bytes()) == packed
+    assert ProvenanceRootDocument.from_json_bytes(plain.to_json_bytes()) == plain
+    assert replace(packed, packing=replace(identity, pages=2)).identity != packed.identity
+    value = packed.to_mapping()
+    value["packing"] = None
+    with pytest.raises(ValueError):
+        ProvenanceRootDocument.from_json_bytes(canonical_json_bytes(value))
