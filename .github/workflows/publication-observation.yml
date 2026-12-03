@@ -8,6 +8,16 @@ name: Production publication and recovery observation
         options: ['1', '4', '16']
         default: '4'
         required: true
+      reference_source:
+        description: Optional exact reference commit for a sequential observation on the same runner.
+        type: string
+        default: ''
+        required: false
+      candidate_source:
+        description: Optional exact candidate commit; defaults to the dispatched source.
+        type: string
+        default: ''
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -25,6 +35,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Install repository toolchain
         uses: jdx/mise-action@9e7f7633ff6f6d6048a9418a68d48f288f50eb14
@@ -32,13 +43,33 @@ jobs:
         uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1
         with:
           version: v29.3.1
+      - name: Observe the exact reference source on this runner
+        if: ${{ inputs.reference_source != '' }}
+        shell: bash
+        env:
+          PROFILE_SOURCE: ${{ inputs.reference_source }}
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/publication-profile-venv
+          PROFILE_OUTPUT: ${{ runner.temp }}/publication-reference
+          RIVERHOG_CI_TIMING_DIR: ${{ runner.temp }}/publication-reference/make-timing
+        run: |
+          [[ "$PROFILE_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$PROFILE_SOURCE^{commit}"
+          git checkout --detach "$PROFILE_SOURCE"
+          test "$(git rev-parse HEAD)" = "$PROFILE_SOURCE"
+          mkdir -p "$PROFILE_OUTPUT"
+          make --silent profile args="--scenario production-publication-and-recovery --workload many-small-files --payload-bytes $((PROFILE_MEMBERS * 65536)) --items $PROFILE_MEMBERS -- python -m scripts.production_publication_profile --members $PROFILE_MEMBERS --output $PROFILE_OUTPUT/raw" > "$PROFILE_OUTPUT/command-profile.json"
       - name: Observe one complete publication and archive-only recovery
         shell: bash
         env:
+          PROFILE_SOURCE: ${{ inputs.candidate_source || github.sha }}
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/publication-profile-venv
           PROFILE_OUTPUT: ${{ runner.temp }}/publication-observation
           RIVERHOG_CI_TIMING_DIR: ${{ runner.temp }}/publication-observation/make-timing
         run: |
+          [[ "$PROFILE_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$PROFILE_SOURCE^{commit}"
+          git checkout --detach "$PROFILE_SOURCE"
+          test "$(git rev-parse HEAD)" = "$PROFILE_SOURCE"
           mkdir -p "$PROFILE_OUTPUT"
           make --silent profile args="--scenario production-publication-and-recovery --workload many-small-files --payload-bytes $((PROFILE_MEMBERS * 65536)) --items $PROFILE_MEMBERS -- python -m scripts.production_publication_profile --members $PROFILE_MEMBERS --output $PROFILE_OUTPUT/raw" > "$PROFILE_OUTPUT/command-profile.json"
       - name: Retain controlled observations and receiving receipts
@@ -51,5 +82,9 @@ jobs:
             ${{ runner.temp }}/publication-observation/raw/*/result.json
             ${{ runner.temp }}/publication-observation/raw/*/phase.json
             ${{ runner.temp }}/publication-observation/make-timing/**/*.json
+            ${{ runner.temp }}/publication-reference/command-profile.json
+            ${{ runner.temp }}/publication-reference/raw/*/result.json
+            ${{ runner.temp }}/publication-reference/raw/*/phase.json
+            ${{ runner.temp }}/publication-reference/make-timing/**/*.json
           if-no-files-found: error
           retention-days: 7
