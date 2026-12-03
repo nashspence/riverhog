@@ -3271,4 +3271,17 @@ CREATE INDEX ix_primary_facts_state_workspace ON primary_facts_jobs (state, work
 
 CREATE UNIQUE INDEX uq_primary_facts_collection ON primary_facts_jobs (collection_id);
 
+CREATE TABLE collection_upload_provenance_pack_publications (
+	collection_id BIGINT NOT NULL,
+	pack_id VARCHAR(64) NOT NULL,
+	source_json TEXT NOT NULL,
+	source_sha256 VARCHAR(64) NOT NULL,
+	receipt_json TEXT,
+	PRIMARY KEY (collection_id, pack_id),
+	FOREIGN KEY(collection_id) REFERENCES collection_uploads (collection_id) ON DELETE CASCADE,
+	CONSTRAINT ck_provenance_pack_publication_source CHECK (length(source_json) > 0),
+	CONSTRAINT ck_sha256_61872b8fb93e2910 CHECK (length(pack_id) = 64 AND lower(pack_id) = pack_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(pack_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
+	CONSTRAINT ck_sha256_a3a882678965f1ec CHECK (length(source_sha256) = 64 AND lower(source_sha256) = source_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(source_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
+);
+
 INSERT INTO state_schema_revision (version_num) VALUES ('v1_0001');

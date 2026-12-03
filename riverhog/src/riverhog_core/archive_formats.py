@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from riverhog_archive_contracts.provenance_packing import PROVENANCE_PACK_FORMAT
+
 PACK_VOLUME_STORAGE_FORMAT = "riverhog-pack-volume/v1"
 RAW_VOLUME_STORAGE_FORMAT = "riverhog-raw-volume/v1"
 ROOT_MANIFEST_STORAGE_FORMAT = "riverhog-collection-root/v1"
@@ -22,6 +24,7 @@ ARCHIVE_OBJECT_STORAGE_FORMATS = {
     "volume-terminal": VOLUME_METADATA_STORAGE_FORMAT,
     "recovery-descriptor": RECOVERY_DESCRIPTOR_STORAGE_FORMAT,
     "provenance-root": PROVENANCE_ROOT_STORAGE_FORMAT,
+    "provenance-pack": PROVENANCE_PACK_FORMAT + "+age",
     "provenance-volume-metadata": PROVENANCE_VOLUME_METADATA_STORAGE_FORMAT,
     "provenance-terminal": PROVENANCE_TERMINAL_STORAGE_FORMAT,
     "provenance-bindings": PROVENANCE_BINDING_SEGMENT_STORAGE_FORMAT,

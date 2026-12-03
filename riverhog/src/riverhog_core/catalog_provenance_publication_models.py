@@ -77,3 +77,22 @@ class CollectionUploadProvenanceAuthorityPublicationRecord(Base):
             name="ck_provenance_authority_source",
         ),
     )
+
+
+class CollectionUploadProvenancePackPublicationRecord(Base):
+    """A bounded original pack plan and its actual physical receiving proof."""
+
+    __tablename__ = "collection_upload_provenance_pack_publications"
+
+    collection_id: Mapped[int] = mapped_column(COLLECTION_ID_TYPE, primary_key=True)
+    pack_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_json: Mapped[str] = mapped_column(Text)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    receipt_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["collection_id"], ["collection_uploads.collection_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint("length(source_json) > 0", name="ck_provenance_pack_publication_source"),
+    )
