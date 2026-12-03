@@ -7,6 +7,7 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
+from riverhog_archive_contracts import format_archive_sequence, parse_archive_sequence
 from riverhog_archive_contracts.provenance_packing import (
     PROVENANCE_PACK_BYTES_MAX,
     PROVENANCE_PACK_FORMAT,
@@ -39,13 +40,16 @@ from riverhog_core.services.archive_provenance_journal_checkpoint import (
 from riverhog_core.services.archive_provenance_structure_checkpoint import (
     ArchiveProvenanceStructureSource as Structure,
 )
+from riverhog_core.services.archive_provenance_volume_checkpoint import (
+    ArchiveProvenanceVolumeSource as Volume,
+)
 from riverhog_core.services.archive_write_admission import Guard, _writer
 from riverhog_core.services.immutable_archive_preparation import (
     ImmutableArchivePreparation,
     PreparedImmutableArchiveObject,
 )
 
-LogicalSource = Journal | Structure
+LogicalSource = Journal | Structure | Volume
 
 
 def _json(value: object) -> str:
@@ -75,11 +79,37 @@ def _reference(source: LogicalSource) -> dict[str, str]:
             "identity": source.publication.plaintext_sha256,
             "context_sha256": _sha(source.source_json),
         }
+    if isinstance(source, Volume):
+        return {
+            "kind": "volume-" + source.role,
+            "identity": format_archive_sequence(source.sequence),
+            "context_sha256": _sha(source.source_json),
+        }
     return {
         "kind": "structure",
         "identity": source.object_id,
         "context_sha256": _sha(source.construction_json),
     }
+
+
+def _current_pair(sources: tuple[LogicalSource, ...]) -> tuple[Journal | Volume, Volume] | None:
+    if not any(isinstance(source, Volume) for source in sources):
+        return None
+    if len(sources) != 2:
+        raise Conflict("provenance volume packing requires one exact current pair")
+    payload, metadata = sources
+    if not isinstance(payload, (Journal, Volume)) or not isinstance(metadata, Volume):
+        raise Conflict("provenance volume packing requires one exact current pair")
+    metadata.require_pair_payload(payload)
+    return payload, metadata
+
+
+def _guard_sources(session: Session, sources: tuple[LogicalSource, ...]) -> None:
+    if pair := _current_pair(sources):
+        pair[1].guard_pair_payload(session, pair[0])
+    else:
+        for source in sources:
+            source.guard(session)
 
 
 def _publication(
@@ -223,8 +253,8 @@ def _physical_receipt(
 class ArchiveProvenancePackSource:
     """One actual physical receipt cannot invent logical source acknowledgements.
 
-    Every contained original must independently authorize fresh forward work.
-    Receiving checks the exact original construction and bytes without renewing
+    Every original requires current permissions; an exact payload/metadata pair
+    checks its dependent roles together. Receiving checks original bytes without renewing
     forward authority. The retained logical owners still own their associations
     and member safe-release decisions.
     """
@@ -250,8 +280,7 @@ class ArchiveProvenancePackSource:
             for source in sources
         ):
             raise Conflict("provenance pack cannot combine archive constructions")
-        for source in sources:
-            source.guard(session)
+        _guard_sources(session, sources)
         upload = _upload(session, collection_id)
         from .archive_provenance_pack_index_checkpoint import require_pack_set_open
 
@@ -348,6 +377,14 @@ class ArchiveProvenancePackSource:
                 source = Structure.load(
                     session, collection_id, reference["identity"], forward_guard=forward_guard
                 )
+            elif reference["kind"] in {"volume-bindings", "volume-metadata"}:
+                source = Volume.load(
+                    session,
+                    collection_id,
+                    parse_archive_sequence(reference["identity"]),
+                    role="bindings" if reference["kind"] == "volume-bindings" else "metadata",
+                    forward_guard=forward_guard,
+                )
             else:
                 raise Conflict("provenance pack source kind changed")
             if (
@@ -359,6 +396,7 @@ class ArchiveProvenancePackSource:
             if _reference(source) != reference:
                 raise Conflict("provenance pack original reference changed")
             sources.append(source)
+        _current_pair(tuple(sources))
         publication, descriptor = _publication(tuple(sources))
         if descriptor.to_mapping() != context["descriptor"] or descriptor.identity != pack_id:
             raise Conflict("provenance pack original logical bytes changed")
@@ -400,8 +438,7 @@ class ArchiveProvenancePackSource:
 
         require_pack_set_open(session, _upload(session, self.collection_id))
         # Do not replace these exact current grants with a previous pack plan.
-        for source in self.sources:
-            source.guard(session)
+        _guard_sources(session, self.sources)
         row = self._source(session)
         if row.receipt_json is not None:
             raise Conflict("provenance pack original physical receipt is already received")
@@ -477,7 +514,13 @@ class ArchiveProvenancePackSource:
         else:
             raise Conflict("provenance pack original receipt is not received")
 
+        pair = _current_pair(self.sources)
         for source, item in zip(self.sources, self.descriptor.objects, strict=True):
+            if pair is not None and source is pair[1] and isinstance(pair[0], Journal):
+                if apply:
+                    pair[1].receive_journal_payload(session)
+                elif pair[1].received_payload(session) is None:
+                    raise Conflict("provenance volume pair original payload is not received")
             logical = source.publication.packed_receipt(self.descriptor, item, projected)
             if apply:
                 source.apply_receipt(session, logical)

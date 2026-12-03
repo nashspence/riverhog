@@ -8,6 +8,7 @@ from tests.integration.finalization_claim_fixtures import (
 from tests.integration.test_collection_upload_custody_concurrency import (
     database_url as database_url,
 )
+from tests.unit.test_archive_provenance_current_pair import _cold_pair_receiving
 from tests.unit.test_archive_provenance_volume_checkpoint import _volume_source
 from tests.unit.test_archive_provenance_volume_finalizer import (
     _cold_and_live,
@@ -53,8 +54,29 @@ def test_postgres_provenance_volume_rechecks_original_claim_after_parent_wait(
         database_url=database_url,
     ) as f:
         claim = _current_claim(f.case)
-        original = _owner(f, forward_guard=claim.guard)
+        original = _owner(f, forward_guard=claim.guard, standalone=True)
         _prior(original.owner, phase)
         calls = dict(f.calls)
         assert_replaced_claim_refused_after_parent_wait(f.case, claim, original.owner.advance)
         assert not original.owner.has_pending and _count(f.case) == 0 and f.calls == calls
+
+
+@pytest.mark.parametrize("kind", ("bindings", "journal"))
+@pytest.mark.parametrize("mode", ("direct", "http"))
+def test_postgres_current_pair_cold_receiving_after_forward_loss(
+    database_url, tmp_path, monkeypatch, kind, mode
+):
+    with _volume_source(tmp_path, monkeypatch, mode, kind, database_url=database_url) as f:
+        _cold_pair_receiving(f)
+
+
+@pytest.mark.parametrize("kind", ("bindings", "journal"))
+def test_postgres_current_pair_refuses_replaced_claim_after_parent_wait(
+    database_url, tmp_path, monkeypatch, kind
+):
+    with _volume_source(tmp_path, monkeypatch, kind=kind, database_url=database_url) as f:
+        claim = _current_claim(f.case)
+        original = _owner(f, forward_guard=claim.guard)
+        assert_replaced_claim_refused_after_parent_wait(f.case, claim, original.owner.advance)
+        assert not original.owner.has_pending and _count(f.case) == 0
+        assert f.calls == {"observe": 0, "execute": 0}

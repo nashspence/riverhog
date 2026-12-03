@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from riverhog_archive_contracts import (
     PROVENANCE_BINDING_PAGE_MEMBERS_MAX,
@@ -38,6 +38,7 @@ from riverhog_core.catalog_provenance_publication_models import (
 from riverhog_core.checkpoint_sha256 import CheckpointSHA256
 from riverhog_core.collection_construction import upload_construction
 from riverhog_core.domain.archive import (
+    SealedPackedProvenanceObject,
     SealedProvenanceObject,
     sealed_provenance_object_from_mapping,
 )
@@ -52,6 +53,10 @@ from riverhog_core.services.immutable_archive_preparation import (
     ImmutableArchivePreparation,
     PreparedImmutableArchiveObject,
 )
+
+if TYPE_CHECKING:
+    from .archive_provenance_pack_checkpoint import ArchiveProvenancePackSource
+
 
 Role = Literal["bindings", "metadata"]
 
@@ -130,7 +135,7 @@ def _context(upload: Upload) -> dict[str, Any]:
 
 @dataclass(frozen=True, slots=True)
 class ArchiveProvenanceVolumeSource:
-    """Each role owns one physical object; receipt data grants no closure or next step."""
+    """Each logical role retains its original proof; receipts grant no next-step authority."""
 
     collection_id: int
     sequence: int
@@ -403,6 +408,75 @@ class ArchiveProvenanceVolumeSource:
             forward_guard=self.guard_journal_payload,
         )
 
+    def require_pair_payload(
+        self, payload: ArchiveProvenanceJournalSource | ArchiveProvenanceVolumeSource
+    ) -> None:
+        """Bind only this volume's exact payload and metadata, without new authority."""
+        if self.role != "metadata" or payload.collection_id != self.collection_id:
+            raise Conflict("provenance volume pair has another logical owner")
+        document = self.document
+        if document.payload.kind == "journal":
+            if not isinstance(payload, ArchiveProvenanceJournalSource):
+                raise Conflict("provenance journal pair requires its original journal source")
+        elif not (
+            isinstance(payload, ArchiveProvenanceVolumeSource)
+            and payload.role == "bindings"
+            and payload.sequence == self.sequence
+            and payload.source_json == self.source_json
+            and payload.document_json == self.document_json
+        ):
+            raise Conflict("provenance binding pair requires its original volume source")
+        try:
+            expected = ArchiveProvenancePublication.from_volume_payload(
+                archive_storage_prefix=self.publication.archive_storage_prefix,
+                document=document,
+                payload=payload.publication.plaintext,
+            )
+        except ValueError as exc:
+            raise Conflict("provenance volume pair payload changed") from exc
+        if payload.publication != expected:
+            raise Conflict("provenance volume pair payload differs from its original")
+
+    def guard_pair_payload(
+        self,
+        session: Session,
+        payload: ArchiveProvenanceJournalSource | ArchiveProvenanceVolumeSource,
+    ) -> None:
+        """Authorize one current pair; its payload receipt is received before metadata."""
+        self.require_pair_payload(payload)
+        payload.guard(session)
+        row = self._forward(session)
+        if row.payload_receipt_json is not None or row.metadata_receipt_json is not None:
+            raise Conflict("provenance volume pair already has original receiving")
+
+    def pack_current_payload(
+        self,
+        session: Session,
+        payload: ArchiveProvenanceJournalSource | ArchiveProvenanceVolumeSource,
+        *,
+        grants: ArchiveWriteGrants,
+    ) -> ArchiveProvenancePackSource | None:
+        """Try one fitting current pair, preserving the standalone large-source path."""
+        from riverhog_archive_contracts.provenance_packing import PROVENANCE_PACK_BYTES_MAX
+
+        from .archive_provenance_pack_checkpoint import ArchiveProvenancePackSource
+
+        # Keep separate headroom for source contexts, logical plaintext and
+        # transient payload verification before ciphertext preparation. This
+        # selects packing only; larger sources retain their standalone path.
+        budget = grants.metadata_preparation_bytes // 8
+        plaintext_bytes = len(payload.publication.plaintext) + len(self.publication.plaintext)
+        source_bytes = (
+            self.reserved_source_bytes + payload.reserved_source_bytes + self.document.payload.bytes
+        )
+        if (
+            grants.metadata_preparation_bytes < 128 * 1024
+            or plaintext_bytes > min(PROVENANCE_PACK_BYTES_MAX, budget)
+            or source_bytes > budget
+        ):
+            return None
+        return ArchiveProvenancePackSource.capture(session, (payload, self), grants=grants)
+
     def guard(self, session: Session) -> None:
         row = self._forward(session)
         if self.role == "metadata":
@@ -477,17 +551,18 @@ class ArchiveProvenanceVolumeSource:
     def _encoded_receipt(self, row: Volume) -> str | None:
         return row.payload_receipt_json if self.role == "bindings" else row.metadata_receipt_json
 
-    def _projection(self, receipt: SealedProvenanceObject) -> str:
-        expected = self.publication.sealed_receipt(
-            ImmutableObjectReceipt(
-                object_path=self.publication.object_path,
-                revision=receipt.revision,
-                entity_token=None,
-                stored_bytes=receipt.stored_bytes,
-                stored_sha256=receipt.stored_sha256,
-                completed_at=receipt.completed_at,
-            )
-        )
+    def _projection(
+        self, receipt: SealedProvenanceObject, *, session: Session | None = None
+    ) -> str:
+        expected = self.publication.project_receipt(receipt)
+        if isinstance(receipt, SealedPackedProvenanceObject):
+            if session is None:
+                raise Conflict(
+                    "packed provenance receiving requires its exact physical point proof"
+                )
+            from .archive_provenance_pack_checkpoint import require_packed_receipt
+
+            require_packed_receipt(session, self.collection_id, self.publication, receipt)
         if receipt != expected:
             raise Conflict("provenance volume receipt differs from its source")
         return _json(asdict(receipt))
@@ -498,7 +573,7 @@ class ArchiveProvenanceVolumeSource:
         receipt = sealed_provenance_object_from_mapping(json.loads(row.payload_receipt_json))
         if self.document.payload.kind == "bindings":
             source = self.load(session, self.collection_id, self.sequence, role="bindings")
-            if source._projection(receipt) != row.payload_receipt_json:
+            if source._projection(receipt, session=session) != row.payload_receipt_json:
                 raise Conflict("provenance volume original payload proof changed")
         else:
             document = self.document
@@ -549,9 +624,15 @@ class ArchiveProvenanceVolumeSource:
         return self._require_payload(session, row)
 
     def _receive(self, session: Session, receipt: SealedProvenanceObject, *, apply: bool) -> None:
-        encoded = self._projection(receipt)
+        encoded = self._projection(receipt, session=session)
         _, row = self._source(session)
         self._receive_current(session, row, encoded, apply=apply)
+
+    def apply_receipt(self, session: Session, receipt: SealedProvenanceObject) -> None:
+        self._receive(session, receipt, apply=True)
+
+    def verify_receipt(self, session: Session, receipt: SealedProvenanceObject) -> None:
+        self._receive(session, receipt, apply=False)
 
     def _receive_current(self, session: Session, row: Volume, encoded: str, *, apply: bool) -> None:
         # The caller freshly locked and validated this point source in this
@@ -580,7 +661,7 @@ class ArchiveProvenanceVolumeSource:
         if encoded is None:
             return None
         receipt = sealed_provenance_object_from_mapping(json.loads(encoded))
-        self._receive_current(session, row, self._projection(receipt), apply=False)
+        self._receive_current(session, row, self._projection(receipt, session=session), apply=False)
         return receipt
 
     def _receive_prepared(

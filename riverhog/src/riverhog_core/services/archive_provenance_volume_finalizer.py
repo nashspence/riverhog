@@ -20,14 +20,17 @@ from riverhog_core.services.archive_finalizer_terminal import (
 from riverhog_core.services.archive_provenance_journal_checkpoint import (
     ArchiveProvenanceJournalSource,
 )
+from riverhog_core.services.archive_provenance_pack_checkpoint import ArchiveProvenancePackSource
 from riverhog_core.services.archive_provenance_volume_checkpoint import (
     ArchiveProvenanceVolumeSource,
 )
 from riverhog_core.services.archive_write_admission import ArchiveWriteAdmission, Guard, _writer
 from riverhog_core.services.immutable_archive_writes import ImmutableArchiveWrites
 
-_Phase = Literal["bindings", "journal", "metadata", "commit"]
-_Source = ArchiveProvenanceVolumeSource | ArchiveProvenanceJournalSource
+_Phase = Literal["bindings", "journal", "metadata", "pair", "commit"]
+_Source = (
+    ArchiveProvenanceVolumeSource | ArchiveProvenanceJournalSource | ArchiveProvenancePackSource
+)
 
 
 class ArchiveProvenanceVolumeFinalizer:
@@ -121,6 +124,16 @@ class ArchiveProvenanceVolumeFinalizer:
                         session, grants=self._config.archive_write
                     )
                     received = source.received(session)
+            if phase in {"bindings", "journal"} and received is None:
+                assert isinstance(
+                    source, (ArchiveProvenanceVolumeSource, ArchiveProvenanceJournalSource)
+                )
+                with session_scope(self._factory) as session:
+                    packed = volume.pack_current_payload(
+                        session, source, grants=self._config.archive_write
+                    )
+                if packed is not None:
+                    phase, source = "pair", packed
             if phase == "commit" or received is not None:
                 self._volume, self._source, self._phase = volume, source, phase
                 return self._advance_original()
