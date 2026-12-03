@@ -570,6 +570,9 @@ class ArchiveProvenanceVolumeSource:
 
     def received(self, session: Session) -> SealedProvenanceObject | None:
         _, row = self._source(session)
+        return self._received_current(session, row)
+
+    def _received_current(self, session: Session, row: Volume) -> SealedProvenanceObject | None:
         encoded = self._encoded_receipt(row)
         if encoded is None:
             return None
@@ -612,8 +615,7 @@ class ArchiveProvenanceVolumeSource:
     def _progress_value(self, session: Session, row: Volume) -> dict[str, Any]:
         if self.role != "metadata":
             raise Conflict("provenance volume progress requires its metadata source")
-        self._require_payload(session, row)
-        if self.received(session) is None:
+        if self._received_current(session, row) is None:
             raise Conflict("provenance volume original metadata is not received")
         original = json.loads(self.source_json)
         before = original["hash_state"]
@@ -680,8 +682,18 @@ class ArchiveProvenanceVolumeSource:
             "hash_state": digest.export_state(),
         }
 
-    def _verify_progress(self, session: Session, upload: Upload, row: Volume) -> None:
-        expected = self._progress_value(session, row)
+    def _verify_progress(
+        self,
+        session: Session,
+        upload: Upload,
+        row: Volume,
+        *,
+        expected: dict[str, Any] | None = None,
+    ) -> None:
+        # A new commit retains the fact built under its current transaction's
+        # locks. Later receiving calls reconstruct it from fresh source checks.
+        if expected is None:
+            expected = self._progress_value(session, row)
         if row.progress_receipt_json != _json(expected):
             raise Conflict("provenance volume original progress proof changed")
         final = session.get(
@@ -758,5 +770,5 @@ class ArchiveProvenanceVolumeSource:
         upload.provenance_archive_hash_state = expected["hash_state"]
         row.progress_receipt_json = _json(expected)
         session.flush()
-        self._verify_progress(session, upload, row)
+        self._verify_progress(session, upload, row, expected=expected)
         return True
