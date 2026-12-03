@@ -18,6 +18,7 @@ from riverhog_provenance import (
     reference,
     validate_journal,
     write_assertion_batches,
+    write_journal,
 )
 from riverhog_provenance import (
     journal as owner,
@@ -27,9 +28,9 @@ from test_sqlite_connection_admission import no_default_connection
 
 from tests.support.sqlite_admission import Capacity, Population
 
-KINDS = ("create", "append", "correction", "batches", "spool", "checkpoint")
-CONNECTIONS = dict(zip(KINDS, (1, 2, 2, 1, 1, 3), strict=True))
-PEAK = dict(zip(KINDS, (1, 2, 2, 1, 1, 3), strict=True))
+KINDS = ("create", "new-spool", "append", "correction", "batches", "spool", "checkpoint")
+CONNECTIONS = dict(zip(KINDS, (1, 1, 2, 2, 1, 1, 3), strict=True))
+PEAK = dict(zip(KINDS, (1, 1, 2, 2, 1, 1, 3), strict=True))
 ENTRY = "urn:uuid:00000000-0000-4000-8000-000000000009"
 ASSERTION = "urn:uuid:00000000-0000-4000-8000-000000000008"
 
@@ -64,6 +65,15 @@ def material(journal, who, catalog, monkeypatch):
     }
 
 
+def initial_options(material):
+    first = owner.parse_journal(material["raw"])[0].document
+    return {
+        "journal_id": material["journal_id"],
+        "entry_id": first["id"],
+        "recorded_at": first["recorded_at"],
+    }
+
+
 def author(kind, material, *, destination=None, batches=None, **ports):
     common = {"recorded_by_agent_id": material["who"], "catalog": material["catalog"], **ports}
     raw = material["raw"]
@@ -87,8 +97,18 @@ def author(kind, material, *, destination=None, batches=None, **ports):
         batches = (material["extra"],)
     if kind == "batches":
         return append_assertion_batches(raw, batches, entry_ids=(ENTRY,), **common)
-    assert kind == "spool"
     destination = BytesIO() if destination is None else destination
+    if kind == "new-spool":
+        with write_journal(
+            destination,
+            material["graph"],
+            batches=batches,
+            entry_ids=(ENTRY,),
+            **initial_options(material),
+            **common,
+        ):
+            return destination.getvalue()
+    assert kind == "spool"
     with write_assertion_batches(destination, raw, batches, entry_ids=(ENTRY,), **common):
         return destination.getvalue()
 
@@ -193,7 +213,7 @@ def test_nested_author_refusal_releases_returned_readers_without_mutating_input(
     shutil.rmtree(paths[-1])
 
 
-@pytest.mark.parametrize("kind", ["create", "spool"])
+@pytest.mark.parametrize("kind", ["create", "new-spool", "spool"])
 @pytest.mark.parametrize("after", [False, True])
 def test_internal_result_handoff_failure_keeps_its_uncertain_close_reachable(
     tmp_path, monkeypatch, material, kind, after
@@ -218,11 +238,12 @@ def test_internal_result_handoff_failure_keeps_its_uncertain_close_reachable(
     assert population.active == 0 and all(not path.exists() for path in paths)
 
 
+@pytest.mark.parametrize("kind", ["new-spool", "spool"])
 @pytest.mark.parametrize("after", [False, True])
 def test_spool_final_rewind_failure_preserves_retryable_reader_and_original_output(
-    tmp_path, monkeypatch, material, after
+    tmp_path, monkeypatch, material, after, kind
 ):
-    expected = author("spool", material)
+    expected = author(kind, material)
     paths = directories_under(tmp_path, monkeypatch)
     population, handles = Population(), []
 
@@ -241,7 +262,7 @@ def test_spool_final_rewind_failure_preserves_retryable_reader_and_original_outp
     destination = Spool()
     with pytest.raises(OSError, match="close unconfirmed"):
         author(
-            "spool",
+            kind,
             material,
             destination=destination,
             connection_factory=population,
@@ -318,7 +339,7 @@ def test_public_validation_retains_final_reader_after_caller_loses_summary(
     assert not paths[0].exists()
 
 
-@pytest.mark.parametrize("kind", ["batches", "spool"])
+@pytest.mark.parametrize("kind", ["batches", "new-spool", "spool"])
 @pytest.mark.parametrize("count", [0, 1, 9])
 def test_batched_authorship_replays_each_written_frame_once(monkeypatch, material, kind, count):
     from riverhog_provenance._entry_replay import EntryReplay
@@ -353,6 +374,16 @@ def test_batched_authorship_replays_each_written_frame_once(monkeypatch, materia
         )
         if kind == "batches":
             actual = append_assertion_batches(material["raw"], batches, **options)
+        elif kind == "new-spool":
+            destination = BytesIO()
+            with write_journal(
+                destination,
+                material["graph"],
+                batches=batches,
+                **initial_options(material),
+                **options,
+            ):
+                actual = destination.getvalue()
         else:
             destination = BytesIO()
             with write_assertion_batches(destination, material["raw"], batches, **options):
@@ -363,10 +394,50 @@ def test_batched_authorship_replays_each_written_frame_once(monkeypatch, materia
         assert actual.startswith(material["raw"])
 
 
-def test_streaming_author_validates_the_written_spool_before_success(material):
+@pytest.mark.parametrize("kind", ["new-spool", "spool"])
+def test_streaming_author_validates_the_written_spool_before_success(material, kind):
     class ChangedSpool(BytesIO):
         def read(self, size=-1):
             return super().read(size).replace(b'"sequence":"0"', b'"sequence":"9"', 1)
 
     with pytest.raises(ValueError):
-        author("spool", material, destination=ChangedSpool())
+        author(kind, material, destination=ChangedSpool())
+
+
+def test_new_journal_spool_preserves_complete_create_and_append_bytes(material):
+    common = {"recorded_by_agent_id": material["who"], "catalog": material["catalog"]}
+    initial = create_journal(material["graph"], **initial_options(material), **common)
+    expected = append_assertion_batches(
+        initial,
+        (material["extra"],),
+        entry_ids=(ENTRY,),
+        recorded_at=initial_options(material)["recorded_at"],
+        **common,
+    )
+    assert author("new-spool", material) == expected
+
+
+def test_new_journal_spool_rejects_initial_prefix_before_later_assertions_repair_it(
+    tmp_path, monkeypatch, material
+):
+    paths = directories_under(tmp_path, monkeypatch)
+    population, handles = Population(limit=1), []
+    incomplete = {key: rows for key, rows in material["graph"].items() if key != "occurrences"}
+    with pytest.raises(ValueError, match="unresolved local identity"):
+        with write_journal(
+            BytesIO(),
+            incomplete,
+            batches=({"occurrences": material["graph"]["occurrences"]},),
+            recorded_by_agent_id=material["who"],
+            catalog=material["catalog"],
+            entry_ids=(ENTRY,),
+            connection_factory=population,
+            on_storage_open=handles.append,
+            **initial_options(material),
+        ):
+            pytest.fail("a repaired final graph cannot accept its invalid initial prefix")
+    assert population.active == 0 and len(population.connections) == 1
+    assert handles and all(
+        handle.cleanup_complete and handle.storage_received for handle in handles
+    )
+    assert all(not path.exists() for path in paths)

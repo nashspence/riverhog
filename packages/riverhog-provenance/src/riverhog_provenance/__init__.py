@@ -86,6 +86,7 @@ from .journal import (
     validate_journal_set,
     validate_journal_set_chunks,
     write_assertion_batches,
+    write_journal,
 )
 from .journal_construction import JournalConstruction
 from .journal_reclamation import (
@@ -191,6 +192,7 @@ __all__ = [
     "RecoveryResult",
     "append_assertion_batches",
     "write_assertion_batches",
+    "write_journal",
     "append_assertions",
     "append_checkpoint",
     "append_correction",

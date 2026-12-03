@@ -119,7 +119,7 @@ def member(publish, material, *, api=None, **ports):
 
 
 @pytest.mark.parametrize("publish", [False, True])
-def test_canonical_member_admits_initial_and_written_journals_before_exact_publication(
+def test_canonical_member_admits_written_journal_before_exact_publication(
     member_material, paths, publish
 ):
     expected = member(publish, member_material, api=Publication())
@@ -133,8 +133,8 @@ def test_canonical_member_admits_initial_and_written_journals_before_exact_publi
         on_storage_open=handles.append,
     )
     assert actual == expected and population.active == 0 and population.peak == 1
-    # Initial authoring and the complete written spool each own one validation connection.
-    assert len(population.connections) == 2 and len(handles) == 4
+    # One complete written-spool validation owns its constructor and final reader leases.
+    assert len(population.connections) == 1 and len(handles) == 2
     assert all(isinstance(handle, JournalStore) for handle in handles)
     assert all(db.close_calls == 1 for db in population.connections)
     assert all(not path.exists() for path in paths)
@@ -143,10 +143,9 @@ def test_canonical_member_admits_initial_and_written_journals_before_exact_publi
         assert api.raw == actual.content and api.binding == actual.binding
 
 
-@pytest.mark.parametrize("stage", [1, 2])
 @pytest.mark.parametrize("after", [False, True])
 def test_member_close_failure_keeps_actual_reader_and_blocks_remote_publication(
-    member_material, paths, stage, after
+    member_material, paths, after
 ):
     population, handles = Population(limit=1), []
     api = Publication(population)
@@ -154,7 +153,7 @@ def test_member_close_failure_keeps_actual_reader_and_blocks_remote_publication(
 
     def retained(store):
         handles.append(store)
-        if len(handles) == 2 * stage:
+        if len(handles) == 2:
             store._storage.connection.close_failures = 1
             store._storage.connection.close_after = after
 
@@ -163,7 +162,7 @@ def test_member_close_failure_keeps_actual_reader_and_blocks_remote_publication(
             True, member_material, api=api, connection_factory=population, on_storage_open=retained
         )
     gc.collect()
-    assert not api.calls and population.active == 1 and len(population.connections) == stage
+    assert not api.calls and population.active == 1 and len(population.connections) == 1
     assert paths[-1].is_dir() and all(not path.exists() for path in paths[:-1])
     assert (
         not handles[-1]._lease.closed and member_material[0]["observation"].graph_json == original
@@ -173,27 +172,21 @@ def test_member_close_failure_keeps_actual_reader_and_blocks_remote_publication(
     assert all(not path.exists() for path in paths)
 
 
-@pytest.mark.parametrize("stage", [1, 2])
-def test_member_connection_refusal_releases_confirmed_work_and_preserves_factory_custody(
-    member_material, paths, stage
-):
+def test_member_connection_refusal_preserves_factory_custody(member_material, paths):
     population, handles = Population(limit=1), []
+    population.refuse = True
     api = Publication(population)
-
-    def admitted(database, **options):
-        population.refuse = len(population.attempts) == stage - 1
-        return population(database, **options)
 
     with pytest.raises(Capacity):
         member(
             True,
             member_material,
             api=api,
-            connection_factory=admitted,
+            connection_factory=population,
             on_storage_open=handles.append,
         )
-    assert not api.calls and population.active == 0 and len(population.connections) == stage - 1
-    assert len(handles) == 2 * (stage - 1) and all(handle._lease.closed for handle in handles)
+    assert not api.calls and population.active == 0 and len(population.attempts) == 1
+    assert not population.connections and not handles
     assert all(not path.exists() for path in paths[:-1])
     assert paths[-1].is_dir() and not list(paths[-1].iterdir())
     shutil.rmtree(paths[-1])
@@ -207,7 +200,7 @@ def test_binding_failure_keeps_the_final_validation_owner_until_close_confirms(
     api = Publication(population)
 
     def rejected(_value):
-        assert population.active == 1 and len(handles) == 4
+        assert population.active == 1 and len(handles) == 2
         if after is not None:
             population.connections[-1].close_failures = 1
             population.connections[-1].close_after = after
@@ -224,7 +217,7 @@ def test_binding_failure_keeps_the_final_validation_owner_until_close_confirms(
             connection_factory=population,
             on_storage_open=handles.append,
         )
-    assert not api.calls and len(population.connections) == 2
+    assert not api.calls and len(population.connections) == 1
     if after is not None:
         assert population.active == 1 and paths[-1].is_dir() and not handles[-1]._lease.closed
         handles[-1].close()

@@ -842,7 +842,7 @@ def _entry(
     return value
 
 
-def create_journal(
+def _initial_journal_bytes(
     assertions: Mapping[str, Any],
     *,
     recorded_by_agent_id: str,
@@ -852,15 +852,8 @@ def create_journal(
     recorded_at: str | None = None,
     entry_id: str | None = None,
     catalog: ContractCatalog | None = None,
-    connection_factory: Callable[..., sqlite3.Connection] | None = None,
-    on_storage_open: Callable[[JournalStore], None] | None = None,
 ) -> bytes:
-    """Author canonical bytes through the maintained complete validation.
-
-    The callback receives constructor storage and each internally owned validated
-    reader before work or cleanup can fail. A supplied connection factory owns
-    connections it does not return, including their received private directories.
-    """
+    """Encode an initial entry; acceptance stays with the validating public owner."""
     identity = journal_id or new_id()
     require_canonical_uuid_urn(identity)
     policy: dict[str, Any] = {
@@ -881,11 +874,87 @@ def create_journal(
         recorded_at=recorded_at,
         entry_id=entry_id,
     )
-    raw = encode_entry(document, catalog=catalog)
+    return encode_entry(document, catalog=catalog)
+
+
+def create_journal(
+    assertions: Mapping[str, Any],
+    *,
+    recorded_by_agent_id: str,
+    journal_id: str | None = None,
+    policy_uri: str = JOURNAL_POLICY,
+    forked_from: Mapping[str, Any] | None = None,
+    recorded_at: str | None = None,
+    entry_id: str | None = None,
+    catalog: ContractCatalog | None = None,
+    connection_factory: Callable[..., sqlite3.Connection] | None = None,
+    on_storage_open: Callable[[JournalStore], None] | None = None,
+) -> bytes:
+    """Author canonical bytes through the maintained complete validation.
+
+    The callback receives constructor storage and each internally owned validated
+    reader before work or cleanup can fail. A supplied connection factory owns
+    connections it does not return, including their received private directories.
+    """
+    raw = _initial_journal_bytes(
+        assertions,
+        recorded_by_agent_id=recorded_by_agent_id,
+        journal_id=journal_id,
+        policy_uri=policy_uri,
+        forked_from=forked_from,
+        recorded_at=recorded_at,
+        entry_id=entry_id,
+        catalog=catalog,
+    )
     validate_journal(
         raw, catalog=catalog, connection_factory=connection_factory, on_storage_open=on_storage_open
     ).close()
     return raw
+
+
+def write_journal(
+    destination: BinaryIO,
+    assertions: Mapping[str, Any],
+    *,
+    recorded_by_agent_id: str,
+    batches: Iterable[Mapping[str, Any]] = (),
+    entry_ids: Iterable[str] | None = None,
+    journal_id: str | None = None,
+    policy_uri: str = JOURNAL_POLICY,
+    forked_from: Mapping[str, Any] | None = None,
+    recorded_at: str | None = None,
+    entry_id: str | None = None,
+    catalog: ContractCatalog | None = None,
+    connection_factory: Callable[..., sqlite3.Connection] | None = None,
+    on_storage_open: Callable[[JournalStore], None] | None = None,
+) -> JournalSummary:
+    """Write a new journal and bounded assertions under one complete validation.
+
+    Every prefix is validated from the actual written spool before acceptance.
+    The returned original reader and uncertain receiving belong to the caller,
+    exactly as for appending bounded assertions to an existing journal.
+    """
+    raw = _initial_journal_bytes(
+        assertions,
+        recorded_by_agent_id=recorded_by_agent_id,
+        journal_id=journal_id,
+        policy_uri=policy_uri,
+        forked_from=forked_from,
+        recorded_at=recorded_at,
+        entry_id=entry_id,
+        catalog=catalog,
+    )
+    return write_assertion_batches(
+        destination,
+        raw,
+        batches,
+        recorded_by_agent_id=recorded_by_agent_id,
+        catalog=catalog,
+        connection_factory=connection_factory,
+        on_storage_open=on_storage_open,
+        recorded_at=recorded_at,
+        entry_ids=entry_ids,
+    )
 
 
 def _append(
