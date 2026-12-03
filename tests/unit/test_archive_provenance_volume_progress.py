@@ -29,7 +29,7 @@ from riverhog_core.services.archive_provenance_volume_checkpoint import (
 )
 from riverhog_core.services.immutable_archive_writes import ImmutableArchiveWrites
 from riverhog_protocol.errors import Conflict
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from tests.unit.test_archive_provenance_journal_checkpoint import _JOURNAL, _stage_journal
 from tests.unit.test_archive_provenance_structure_checkpoint import _admit
@@ -117,6 +117,77 @@ def test_actual_original_pair_advances_corpus_cursor_and_hash_exactly_once(
                     session
                 )
         assert f.calls == {"observe": 2, "execute": 2} and _count(f.case) == 0
+
+
+@pytest.mark.parametrize("kind", ("bindings", "journal"))
+def test_corpus_progress_builds_and_checks_its_current_fact_once_per_call(
+    tmp_path, monkeypatch, kind
+):
+    with _volume_source(tmp_path, monkeypatch, kind=kind) as f:
+        if kind == "bindings":
+            _ready(f)
+        else:
+            _journal_pair(f, f.metadata)
+        original = f.metadata
+        counts = {"source": 0, "payload": 0, "progress": 0}
+
+        def observe(method, label):
+            def counted(owner, *args, **kwargs):
+                if owner is original:
+                    counts[label] += 1
+                return method(owner, *args, **kwargs)
+
+            return counted
+
+        for name, label in (
+            ("_source", "source"),
+            ("_require_payload", "payload"),
+            ("_progress_value", "progress"),
+        ):
+            monkeypatch.setattr(Source, name, observe(getattr(Source, name), label))
+        assert _commit(f)
+        assert counts == {"source": 1, "payload": 1, "progress": 1}
+        first = _snapshot(f)
+        assert not _commit(f) and _snapshot(f) == first
+        assert counts == {"source": 2, "payload": 2, "progress": 2}
+        with session_scope(f.case.factory) as session:
+            original.verify_progress(session)
+        assert counts == {"source": 3, "payload": 3, "progress": 3}
+        with session_scope(f.case.factory) as session:
+            session.get(Volume, (f.case.collection_id, 0)).progress_receipt_json += " "
+        changed = _snapshot(f)
+        with pytest.raises(Conflict, match="original progress proof changed"):
+            _commit(f)
+        assert counts == {"source": 4, "payload": 4, "progress": 4}
+        assert _snapshot(f) == changed and f.calls == {"observe": 2, "execute": 2}
+
+
+@pytest.mark.parametrize("kind", ("bindings", "journal"))
+def test_corpus_progress_still_checks_the_written_final_row_before_commit(
+    tmp_path, monkeypatch, kind
+):
+    with _volume_source(tmp_path, monkeypatch, kind=kind) as f:
+        if kind == "bindings":
+            _ready(f)
+        else:
+            _journal_pair(f, f.metadata)
+        before = _snapshot(f)
+        changed = []
+
+        def change_final(session, _context):
+            result = session.execute(
+                FinalVolume.__table__.update()
+                .where(FinalVolume.collection_id == f.case.collection_id, FinalVolume.sequence == 0)
+                .values(metadata_receipt_json="{}")
+            )
+            changed.append(result.rowcount)
+
+        with pytest.raises(Conflict, match="original final row changed"):
+            with session_scope(f.case.factory) as session:
+                event.listen(session, "after_flush_postexec", change_final, once=True)
+                f.metadata.commit_volume(session)
+        assert changed == [1] and _snapshot(f) == before
+        assert f.calls == {"observe": 2, "execute": 2}
 
 
 @pytest.mark.parametrize("committed", (False, True))
