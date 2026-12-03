@@ -20,7 +20,7 @@ from riverhog_growth_contracts import (
 )
 from riverhog_protocol.errors import Conflict
 from riverhog_provenance import JournalValidationCapacity, StaleCorpusWorkspace
-from sqlalchemy import select, update
+from sqlalchemy import Select, bindparam, select, tuple_, union_all, update
 from state_schema import read_snapshot
 from workspace_reclamation import InvalidWorkspaceFiles, WorkspaceReclamationCapacity
 
@@ -49,6 +49,46 @@ from riverhog_core.services.workspace_retirement_registry import (
 )
 
 _PHASES = ("directory", "memo", "corpus", "allocated", "pinned")
+
+
+def _live_selection(*, after: bool) -> Select[tuple[Job]]:
+    # Each range can produce at most one indexed candidate. The current
+    # process's live interval is never traversed, even with a large backlog.
+    ranges = []
+    for fence in (
+        Job.owner_id < bindparam("retirement_owner"),
+        Job.owner_id > bindparam("retirement_owner"),
+    ):
+        candidate = select(Job.owner_id, Job.workspace_id).where(
+            Job.state == bindparam("retirement_state"),
+            fence,
+            Job.workspace_id.not_in(bindparam("retirement_excluded", expanding=True)),
+        )
+        if after:
+            candidate = candidate.where(
+                tuple_(Job.owner_id, Job.workspace_id)
+                > tuple_(
+                    bindparam("retirement_after_owner"),
+                    bindparam("retirement_after_workspace"),
+                )
+            )
+        ranges.append(
+            select(candidate.order_by(Job.owner_id, Job.workspace_id).limit(1).subquery())
+        )
+    candidates = union_all(*ranges).subquery()
+    selected = (
+        select(candidates.c.workspace_id)
+        .order_by(candidates.c.owner_id, candidates.c.workspace_id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    return select(Job).where(Job.workspace_id == selected)
+
+
+# Immutable SQL structure only; every call binds current owner/seek controls and
+# reads a fresh snapshot. No row, authority or absence result is retained here.
+_LIVE_SELECTION = _live_selection(after=False)
+_LIVE_AFTER_SELECTION = _live_selection(after=True)
 
 
 def _coordination_declaration() -> Declaration:
@@ -219,7 +259,7 @@ class UploadPrimaryFactsRetirement:
         self._metadata_budget, self._receive_limit = metadata_budget, receive_limit
         self._retry_after = retry_after
         self._registry = PrimaryFactsRetirementRegistry(self, execution, retention)
-        self._after: dict[str, str | None] = dict.fromkeys(_PHASES)
+        self._after: dict[str, str | tuple[str, str] | None] = dict.fromkeys(_PHASES)
         self._phase = 0
 
     def close(self) -> None:
@@ -277,21 +317,42 @@ class UploadPrimaryFactsRetirement:
             for distance in range(len(_PHASES)):
                 index = (self._phase + distance) % len(_PHASES)
                 phase = _PHASES[index]
-                query = select(Job).where(Job.state == phase, Job.workspace_id > "")
-                if excluding:
-                    query = query.where(Job.workspace_id.not_in(excluding))
-                query = query.order_by(Job.workspace_id).limit(1)
-                row = None
                 after = self._after[phase]
-                if after is not None:
-                    row = session.scalar(query.where(Job.workspace_id > after))
-                if row is None:
-                    row = session.scalar(query)
+                row = None
+                if phase in jobs.LIVE_STATES:
+                    parameters = {
+                        "retirement_state": phase,
+                        "retirement_owner": self.owner_id,
+                        "retirement_excluded": list(excluding),
+                    }
+                    if after is not None:
+                        assert isinstance(after, tuple)
+                        parameters.update(
+                            retirement_after_owner=after[0],
+                            retirement_after_workspace=after[1],
+                        )
+                        row = session.scalar(_LIVE_AFTER_SELECTION, parameters)
+                    if row is None:
+                        row = session.scalar(_LIVE_SELECTION, parameters)
+                else:
+                    query = select(Job).where(Job.state == phase, Job.workspace_id > "")
+                    if excluding:
+                        query = query.where(Job.workspace_id.not_in(excluding))
+                    query = query.order_by(Job.workspace_id).limit(1)
+                    if after is not None:
+                        assert isinstance(after, str)
+                        row = session.scalar(query.where(Job.workspace_id > after))
+                    if row is None:
+                        row = session.scalar(query)
                 if row is not None:
                     selected = jobs.PrimaryFactsJob.read(row)
                     break
         if selected is not None:
-            self._after[phase] = selected.workspace_id
+            self._after[phase] = (
+                (selected.owner_id, selected.workspace_id)
+                if phase in jobs.LIVE_STATES
+                else selected.workspace_id
+            )
             self._phase = (index + 1) % len(_PHASES)
         return selected
 
