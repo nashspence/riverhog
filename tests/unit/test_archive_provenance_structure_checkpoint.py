@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from riverhog_age import encrypt_age_scrypt
 from riverhog_archive_contracts import provenance_structure_identity
+from riverhog_canonical_json import canonical_json_bytes
 from riverhog_core.archive_provenance import ArchiveProvenancePublisher
 from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import (
@@ -285,6 +286,44 @@ def test_original_structure_receiving_rejects_changed_source_and_keeps_report(
                 session.get(Structure, (f.case.collection_id, f.source.object_id)).receipt_json
                 is None
             )
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+@pytest.mark.parametrize("change", ("content", "identity", "path", "kind", "prefix", "policy"))
+def test_retained_structure_source_rechecks_fresh_locked_bytes_and_construction(
+    tmp_path, monkeypatch, kind, change
+):
+    with _structure_source(tmp_path, monkeypatch, kind) as f:
+        with session_scope(f.case.factory) as retained:
+            # Keep the old ORM identities present while a different transaction
+            # changes the source. A retained publication must not hide that change.
+            old = retained.get(Structure, (f.case.collection_id, f.source.object_id))
+            parent = retained.get(Upload, f.case.collection_id)
+            with session_scope(f.case.factory) as writer:
+                row = writer.get(Structure, (f.case.collection_id, f.source.object_id))
+                upload = writer.get(Upload, f.case.collection_id)
+                if change == "content":
+                    row.content += b" "
+                elif change == "identity":
+                    row.object_id = "provenance-history-" + "f" * 64
+                elif change == "path":
+                    row.relative_path = "provenance/other.json.age"
+                elif change == "kind":
+                    row.kind = "source-proof" if kind != "source-proof" else "history"
+                elif change == "prefix":
+                    upload.archive_storage_prefix += "/other"
+                else:
+                    import json
+
+                    value = json.loads(upload.planner_checkpoint_json)
+                    value["policy"]["pack_source_bytes"] = str(
+                        int(value["policy"]["pack_source_bytes"]) + 1
+                    )
+                    upload.planner_checkpoint_json = canonical_json_bytes(value).decode()
+            assert old is not None and parent is not None
+            with pytest.raises((Conflict, NotFound)):
+                f.source.guard(retained)
+        assert f.calls == {"observe": 0, "execute": 0}
 
 
 def test_missing_structure_parent_cannot_acknowledge_original_live_result(tmp_path, monkeypatch):

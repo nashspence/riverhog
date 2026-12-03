@@ -206,8 +206,17 @@ class ArchiveProvenanceStructureSource:
         ):
             raise Conflict("provenance structure original construction changed")
         row = _structure(session, self.collection_id, self.object_id)
-        if _publication(upload, row) != self.publication:
-            raise Conflict("provenance structure original staged source changed")
+        # Capture validated these exact immutable bytes and their format identity.
+        # A fresh locked source must still match; reparsing cannot add evidence
+        # when both the bytes and their construction are unchanged.
+        if (
+            not isinstance(row.content, bytes)
+            or row.content != self.publication.plaintext
+            or row.object_id != self.publication.object_id
+            or row.kind != self.publication.kind.removeprefix("provenance-")
+            or row.relative_path != self.publication.relative_path
+        ):
+            raise Conflict("provenance structure staged identity changed")
         return upload, row
 
     def guard(self, session: Session) -> None:
