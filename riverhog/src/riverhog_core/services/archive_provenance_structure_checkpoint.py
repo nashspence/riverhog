@@ -216,7 +216,7 @@ class ArchiveProvenanceStructureSource:
             or row.kind != self.publication.kind.removeprefix("provenance-")
             or row.relative_path != self.publication.relative_path
         ):
-            raise Conflict("provenance structure original staged source changed")
+            raise Conflict("provenance structure staged identity changed")
         return upload, row
 
     def guard(self, session: Session) -> None:
