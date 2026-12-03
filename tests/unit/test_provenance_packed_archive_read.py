@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
@@ -15,7 +16,7 @@ from tests.unit.test_provenance_packed_metadata_index import _directory
 @pytest.mark.parametrize("kind", ["server", "independent"])
 @pytest.mark.parametrize("packing", ["structures", "all"])
 def test_maintained_prepared_readers_resolve_exact_logical_bytes_from_root_bound_packs(
-    tmp_path, kind, packing
+    tmp_path, monkeypatch, kind, packing
 ):
     source, logical, journal_id, text = archive_reader_fixture()
     root = source.scan().root
@@ -52,10 +53,26 @@ def test_maintained_prepared_readers_resolve_exact_logical_bytes_from_root_bound
         artifact_set_sha256=root.artifact_set_sha256,
     )
     if kind == "server":
+        from riverhog_core import provenance_archive_read as reader_module
         from riverhog_core.provenance_archive_read import CanonicalProvenanceArchiveReader
 
+        opened = []
+        original_open = reader_module.os.open
+
+        def record_open(path, *args, **kwargs):
+            opened.append(str(path).rsplit("/", 1)[-1])
+            return original_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(reader_module.os, "open", record_open)
         reader = CanonicalProvenanceArchiveReader(read, **kwargs)
-        context = reader.prepared()
+
+        @contextmanager
+        def prepare():
+            with reader.cached() as cached:
+                with cached.prepared() as prepared:
+                    yield prepared
+
+        context = prepare()
     else:
         from a_riverhog_recovery_tool._provenance_reader import CanonicalProvenanceArchiveReader
 
@@ -80,6 +97,13 @@ def test_maintained_prepared_readers_resolve_exact_logical_bytes_from_root_bound
         assert b"".join(reader.iter_journal_range(journal_id)) == text.encode()
     assert all(calls[descriptor.relative_path] == 1 for descriptor, _ in packs)
     assert all(calls[path] == 0 for path, _ in selected)
+    if kind == "server":
+        for descriptor, _ in packs:
+            assert "pack-" + descriptor.identity + ".pending" in opened
+            assert (
+                hashlib.sha256(descriptor.relative_path.encode()).hexdigest() + ".pending"
+                not in opened
+            )
 
 
 @pytest.mark.parametrize("kind", ["server", "independent"])

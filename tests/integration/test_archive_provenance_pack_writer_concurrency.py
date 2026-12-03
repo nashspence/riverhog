@@ -110,3 +110,40 @@ def test_postgres_ready_pack_rechecks_current_parent_after_observed_lock_wait(
             event.remove(engine, "before_cursor_execute", capture)
         assert not owner.has_pending and _count(f.case) == 0
         assert f.calls == {"observe": 0, "execute": 0}
+
+
+def test_postgres_packed_catalog_registers_one_actual_object_for_distinct_logical_receipts(
+    database_url, tmp_path, monkeypatch
+):
+    from riverhog_core.catalog_models import CollectionArchiveObjectRecord
+    from riverhog_core.services.collection_uploads import _catalog_small_archive_object
+    from sqlalchemy import func
+
+    from tests.unit.test_archive_provenance_pack_checkpoint import _publish
+    from tests.unit.test_provenance_packed_catalog import _copy
+
+    with _pack_source(tmp_path, monkeypatch, database_url=database_url) as f:
+        physical = _publish(f)
+        with session_scope(f.case.factory) as session:
+            upload = _copy(session, f)
+            selected = []
+            for ordinal, source in enumerate(f.source.sources):
+                row = _catalog_small_archive_object(
+                    session=session,
+                    upload=upload,
+                    current=source.received(session),
+                    object_order=ordinal,
+                    verified_at=physical.completed_at,
+                )
+                session.add(row)
+                selected.append(row)
+            assert all(row is selected[0] for row in selected)
+            assert selected[0].object_id == physical.object_id
+            assert (
+                session.scalar(
+                    select(func.count())
+                    .select_from(CollectionArchiveObjectRecord)
+                    .where(CollectionArchiveObjectRecord.collection_id == upload.collection_id)
+                )
+                == 1
+            )

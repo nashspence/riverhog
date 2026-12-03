@@ -117,6 +117,11 @@ class CanonicalProvenanceArchiveReader:
             directory = Path(scratch)
 
             def read(path: str) -> Iterator[bytes]:
+                # The metadata owner retains one verified physical snapshot.
+                # Do not also spool that same packed plaintext in this cache.
+                if path.startswith("provenance/packs/"):
+                    yield from self._read_object(path)
+                    return
                 target = directory / hashlib.sha256(path.encode()).hexdigest()
                 if not target.exists():
                     pending = target.with_suffix(".pending")

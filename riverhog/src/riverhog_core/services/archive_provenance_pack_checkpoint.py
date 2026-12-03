@@ -156,6 +156,34 @@ def require_packed_receipt(
 ) -> None:
     """Verify one logical item by point keys, without scanning its container plan."""
     _point(session, collection_id, publication, receipt.pack_id, receipt.pack_offset, create=False)
+    _physical_receipt(session, collection_id, receipt)
+
+
+def received_packed_physical_object(
+    session: Session, collection_id: int, receipt: SealedPackedProvenanceObject
+) -> SealedProvenanceObject:
+    """Resolve one exact logical locator to its actual received physical object."""
+    point = session.get(Point, (collection_id, receipt.object_id))
+    if point is None or (
+        point.pack_id,
+        point.relative_path,
+        point.plaintext_offset,
+        point.plaintext_bytes,
+        point.plaintext_sha256,
+    ) != (
+        receipt.pack_id,
+        receipt.relative_path,
+        receipt.pack_offset,
+        receipt.plaintext_bytes,
+        receipt.plaintext_sha256,
+    ):
+        raise Conflict("packed provenance catalog locator differs from its original point")
+    return _physical_receipt(session, collection_id, receipt)
+
+
+def _physical_receipt(
+    session: Session, collection_id: int, receipt: SealedPackedProvenanceObject
+) -> SealedProvenanceObject:
     encoded = session.scalar(
         select(Pack.receipt_json).where(
             Pack.collection_id == collection_id, Pack.pack_id == receipt.pack_id
@@ -188,6 +216,7 @@ def require_packed_receipt(
         receipt.completed_at,
     ):
         raise Conflict("packed provenance receipt differs from its actual physical proof")
+    return physical
 
 
 @dataclass(frozen=True, slots=True)

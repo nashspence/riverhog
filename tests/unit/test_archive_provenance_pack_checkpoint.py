@@ -472,8 +472,43 @@ def test_actual_batch_receiving_uses_point_proofs_without_per_item_whole_plan_sc
         record_property("physical_pack_whole_plan_selects", queries["full_plan"])
         record_property("physical_pack_point_selects", queries["point"])
         assert 0 < queries["point"] <= 12 * count
+        logical_receipts = []
         with session_scope(f.case.factory) as session:
             for item in sources:
                 logical = item.received(session)
                 assert isinstance(logical, SealedPackedProvenanceObject)
                 assert logical.stored_sha256 == receipt.stored_sha256
+                logical_receipts.append(logical)
+
+        from riverhog_core.services.collection_uploads import _catalog_small_archive_object
+
+        from tests.unit.test_provenance_packed_catalog import _copy
+
+        catalog_selects = []
+
+        def catalog_query(_conn, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().lower().startswith("select"):
+                catalog_selects.append(statement.lower())
+
+        with session_scope(f.case.factory) as session:
+            upload = _copy(session, f)
+            event.listen(engine, "before_cursor_execute", catalog_query)
+            try:
+                rows = []
+                for ordinal, logical in enumerate(logical_receipts):
+                    rows.append(
+                        _catalog_small_archive_object(
+                            session=session,
+                            upload=upload,
+                            current=logical,
+                            object_order=ordinal,
+                            verified_at=receipt.completed_at,
+                        )
+                    )
+                assert all(row is rows[0] for row in rows)
+            finally:
+                event.remove(engine, "before_cursor_execute", catalog_query)
+        assert 0 < len(catalog_selects) <= 3 * count
+        assert not any("source_json" in statement for statement in catalog_selects)
+        record_property("physical_pack_catalog_selects", len(catalog_selects))
+        record_property("physical_pack_catalog_whole_plan_selects", 0)

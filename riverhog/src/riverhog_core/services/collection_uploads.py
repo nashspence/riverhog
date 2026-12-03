@@ -4730,6 +4730,7 @@ class SqlAlchemyCollectionUploadService:
                 ):
                     session.add(
                         _catalog_small_archive_object(
+                            session=session,
                             upload=upload,
                             current=current,
                             object_order=base_order + offset,
@@ -4745,6 +4746,7 @@ class SqlAlchemyCollectionUploadService:
             )
             session.add(
                 _catalog_small_archive_object(
+                    session=session,
                     upload=upload,
                     current=terminal,
                     object_order=2 * total_volumes + 1 + 2 * provenance_count,
@@ -4782,6 +4784,7 @@ class SqlAlchemyCollectionUploadService:
                 current = _parse_sealed_provenance_object(structure_row.receipt_json)
                 session.add(
                     _catalog_small_archive_object(
+                        session=session,
                         upload=upload,
                         current=current,
                         object_order=order,
@@ -4807,6 +4810,7 @@ class SqlAlchemyCollectionUploadService:
             sealed = _sealed_upload_provenance(upload)
             session.add(
                 _catalog_small_archive_object(
+                    session=session,
                     upload=upload,
                     current=sealed.root,
                     object_order=order,
@@ -5988,12 +5992,49 @@ def _catalog_archive_parts_json(parts: Sequence[StoredArchivePart]) -> str:
 
 def _catalog_small_archive_object(
     *,
+    session: Session,
     upload: CollectionUploadRecord,
     current: Any,
     object_order: int,
     verified_at: str,
 ) -> CollectionArchiveObjectRecord:
-    return CollectionArchiveObjectRecord(
+    from riverhog_core.domain.archive import SealedPackedProvenanceObject
+    from riverhog_core.services.archive_provenance_pack_checkpoint import (
+        received_packed_physical_object,
+    )
+
+    packed = isinstance(current, SealedPackedProvenanceObject)
+    if packed:
+        current = received_packed_physical_object(session, upload.collection_id, current)
+        existing = session.get(
+            CollectionArchiveObjectRecord,
+            (upload.collection_id, upload.archive_store, current.object_id),
+        )
+        if existing is not None:
+            expected = (
+                current.kind,
+                f"{upload.archive_storage_prefix}/{current.relative_path}",
+                current.plaintext_bytes,
+                current.stored_bytes,
+                current.plaintext_sha256,
+                current.stored_sha256,
+                current.revision,
+                current.completed_at,
+            )
+            actual = (
+                existing.kind,
+                existing.object_path,
+                existing.plaintext_bytes,
+                existing.stored_bytes,
+                existing.sha256,
+                existing.stored_sha256,
+                existing.revision,
+                existing.uploaded_at,
+            )
+            if actual != expected:
+                raise Conflict("packed provenance catalog differs from its physical receipt")
+            return existing
+    record = CollectionArchiveObjectRecord(
         collection_id=upload.collection_id,
         store=upload.archive_store,
         object_id=str(current.object_id),
@@ -6008,6 +6049,12 @@ def _catalog_small_archive_object(
         uploaded_at=str(current.completed_at),
         verified_at=verified_at,
     )
+    if packed:
+        # Later logical entries may select this same physical object within the
+        # current batch. Autoflush is disabled; receive its keyed row first.
+        session.add(record)
+        session.flush()
+    return record
 
 
 def _advance_catalog_artifact_objects(session: Session, upload: CollectionUploadRecord) -> None:
@@ -8618,8 +8665,21 @@ def _parse_archive_volume_metadata_receipt(
 
 
 def _sealed_provenance_object_json(receipt: Any) -> str:
+    from riverhog_core.domain.archive import SealedPackedProvenanceObject
+
+    packed = (
+        {
+            "pack_id": receipt.pack_id,
+            "pack_bytes": receipt.pack_bytes,
+            "pack_sha256": receipt.pack_sha256,
+            "pack_offset": receipt.pack_offset,
+        }
+        if isinstance(receipt, SealedPackedProvenanceObject)
+        else {}
+    )
     return json.dumps(
         {
+            **packed,
             "object_id": receipt.object_id,
             "kind": receipt.kind,
             "relative_path": receipt.relative_path,
@@ -8636,10 +8696,10 @@ def _sealed_provenance_object_json(receipt: Any) -> str:
 
 
 def _parse_sealed_provenance_object(content: str) -> Any:
-    from riverhog_core.domain.archive import SealedProvenanceObject
+    from riverhog_core.domain.archive import sealed_provenance_object_from_mapping
 
     value = json.loads(content)
-    return SealedProvenanceObject(
+    normalized = dict(
         object_id=str(value["object_id"]),
         kind=str(value["kind"]),
         relative_path=str(value["relative_path"]),
@@ -8652,6 +8712,14 @@ def _parse_sealed_provenance_object(content: str) -> Any:
         revision=str(value["revision"]) if value["revision"] is not None else None,
         completed_at=str(value["completed_at"]),
     )
+    if any(key in value for key in ("pack_id", "pack_bytes", "pack_sha256", "pack_offset")):
+        normalized.update(
+            pack_id=str(value["pack_id"]),
+            pack_bytes=stored_nonnegative_int(value["pack_bytes"], "provenance pack bytes"),
+            pack_sha256=str(value["pack_sha256"]),
+            pack_offset=stored_nonnegative_int(value["pack_offset"], "provenance pack offset"),
+        )
+    return sealed_provenance_object_from_mapping(normalized)
 
 
 def _provenance_custody_object(content: str) -> CollectionUploadProvenanceCustodyObjectDocument:
