@@ -259,6 +259,21 @@ class ArchiveProvenanceVolumeSource:
         role: Role,
         forward_guard: Guard | None = None,
     ) -> ArchiveProvenanceVolumeSource:
+        source, _, _ = cls._load(
+            session, collection_id, sequence, role=role, forward_guard=forward_guard
+        )
+        return source
+
+    @classmethod
+    def _load(
+        cls,
+        session: Session,
+        collection_id: int,
+        sequence: int,
+        *,
+        role: Role,
+        forward_guard: Guard | None = None,
+    ) -> tuple[ArchiveProvenanceVolumeSource, Upload, Volume]:
         upload = _upload(session, collection_id)
         row = session.get(
             Volume, (collection_id, sequence), with_for_update=True, populate_existing=True
@@ -335,7 +350,7 @@ class ArchiveProvenanceVolumeSource:
             )
         else:
             raise Conflict("unsupported provenance volume physical source role")
-        return cls(
+        source = cls(
             collection_id,
             sequence,
             role,
@@ -344,6 +359,7 @@ class ArchiveProvenanceVolumeSource:
             publication,
             forward_guard,
         )
+        return source, upload, row
 
     @property
     def document(self) -> ProvenanceVolumeDocument:
@@ -368,12 +384,11 @@ class ArchiveProvenanceVolumeSource:
         return replace(grants, metadata_preparation_bytes=remaining)
 
     def _source(self, session: Session) -> tuple[Upload, Volume]:
-        current = self.load(session, self.collection_id, self.sequence, role=self.role)
+        current, upload, row = self._load(
+            session, self.collection_id, self.sequence, role=self.role
+        )
         if current != self:
             raise Conflict("provenance volume original source changed")
-        upload = _upload(session, self.collection_id)
-        row = session.get(Volume, (self.collection_id, self.sequence))
-        assert row is not None
         return upload, row
 
     def _forward(self, session: Session) -> Volume:
