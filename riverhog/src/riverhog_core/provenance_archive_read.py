@@ -199,12 +199,23 @@ class CanonicalProvenanceArchiveReader:
                 elif not retained.closing:
                     self.close_prepared()
 
+    def _logical_object(self, path: str) -> Iterator[bytes]:
+        index = self._metadata_index
+        if index is not None and index.packing_selected:
+            content = index.packed_object(path, self._read_object)
+            if content is not None:
+                yield content
+            else:
+                yield from index.original_object(self._read_object, path)
+        else:
+            yield from self._read_object(path)
+
     def _history_pages(self, authority: RecordSetRef) -> Iterator[RecordPage]:
         """Read a bounded set through its mandatory terminal, with no total cap."""
 
         for ordinal in range(authority.record_count + 1):
             raw = _read_bounded(
-                self._read_object(
+                self._logical_object(
                     history_record_page_object_path(authority.records_sha256, ordinal)
                 ),
                 PAGE_BYTES_MAX,
@@ -219,7 +230,7 @@ class CanonicalProvenanceArchiveReader:
 
     def history_store(self) -> MemberHistoryStore:
         return MemberHistoryStore(
-            self._read_object,
+            self._logical_object,
             connection_factory=self._history_verification_connection_factory,
             on_storage_open=self._on_history_verification_storage_open,
         )
@@ -231,7 +242,7 @@ class CanonicalProvenanceArchiveReader:
         # separately verify their complete volume sequence and terminal.
         self._root()
         raw = _read_bounded(
-            self._read_object(provenance_structure_object_path(object_id)), PAGE_BYTES_MAX
+            self._logical_object(provenance_structure_object_path(object_id)), PAGE_BYTES_MAX
         )
         if provenance_structure_identity(raw).object_id != object_id:
             raise ProvenanceArchiveReadError("history structure differs from its identity")
@@ -242,7 +253,7 @@ class CanonicalProvenanceArchiveReader:
         self._root()
         return binding.verify_descriptor(
             _read_bounded(
-                self._read_object(member_history_object_path(binding.history_sha256)),
+                self._logical_object(member_history_object_path(binding.history_sha256)),
                 binding.history_bytes,
             )
         )
@@ -254,7 +265,7 @@ class CanonicalProvenanceArchiveReader:
         self._root()
         page = RecordPage.from_json_bytes(
             _read_bounded(
-                self._read_object(
+                self._logical_object(
                     history_record_page_object_path(authority.records_sha256, ordinal)
                 ),
                 PAGE_BYTES_MAX,
@@ -313,7 +324,7 @@ class CanonicalProvenanceArchiveReader:
     ) -> SourceMemberHistoryBindingProof:
         self._root()
         raw = _read_bounded(
-            self._read_object(
+            self._logical_object(
                 source_binding_proof_object_path(imported.source_binding_proof_sha256)
             ),
             SOURCE_BINDING_PROOF_BYTES_MAX,
@@ -355,6 +366,10 @@ class CanonicalProvenanceArchiveReader:
             or root.artifact_set_sha256 != self._artifact_set_sha256
         ):
             raise ProvenanceArchiveReadError("provenance root names another archive")
+        if self._metadata_index is not None:
+            self._metadata_index.prepare_packs(root.packing, self._read_object)
+        elif root.packing is not None:
+            raise ProvenanceArchiveReadError("packed provenance requires a prepared archive read")
         return root
 
     def _descriptors(
@@ -370,7 +385,7 @@ class CanonicalProvenanceArchiveReader:
         sequence = 0
         while True:
             path = f"provenance/metadata/volume-{format_archive_sequence(sequence)}.json.age"
-            raw = _read_bounded(self._read_object(path), PROVENANCE_METADATA_BYTES_MAX)
+            raw = _read_bounded(self._logical_object(path), PROVENANCE_METADATA_BYTES_MAX)
             value = require_canonical_json(raw)
             if not isinstance(value, dict):
                 raise ProvenanceArchiveReadError("provenance volume is not an object")
@@ -402,7 +417,7 @@ class CanonicalProvenanceArchiveReader:
             root.artifact_set_sha256,
         ):
             raise ProvenanceArchiveReadError("payload descriptor belongs to another archive")
-        raw = _read_bounded(self._read_object(document.payload.path), document.payload.bytes)
+        raw = _read_bounded(self._logical_object(document.payload.path), document.payload.bytes)
         if (
             len(raw) != document.payload.bytes
             or hashlib.sha256(raw).hexdigest() != document.payload.sha256
@@ -419,7 +434,7 @@ class CanonicalProvenanceArchiveReader:
         """
         root = self._root()
         path = f"provenance/metadata/volume-{format_archive_sequence(sequence)}.json.age"
-        raw = _read_bounded(self._read_object(path), PROVENANCE_METADATA_BYTES_MAX)
+        raw = _read_bounded(self._logical_object(path), PROVENANCE_METADATA_BYTES_MAX)
         value = require_canonical_json(raw)
         if not isinstance(value, dict):
             raise ProvenanceArchiveReadError("provenance volume is not an object")
@@ -558,7 +573,7 @@ class CanonicalProvenanceArchiveReader:
             if index is not None:
                 index.require_open()
             content = _read_bounded(
-                self._read_object(document.payload.path), document.payload.bytes
+                self._logical_object(document.payload.path), document.payload.bytes
             )
             if (
                 len(content) != document.payload.bytes

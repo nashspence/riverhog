@@ -41,8 +41,8 @@ from tests.unit.test_archive_volume_metadata_receiving import _count
 
 
 @contextmanager
-def _pack_source(tmp_path, monkeypatch, mode="direct"):
-    with _structure_source(tmp_path, monkeypatch, mode=mode) as f:
+def _pack_source(tmp_path, monkeypatch, mode="direct", *, database_url=None):
+    with _structure_source(tmp_path, monkeypatch, mode=mode, database_url=database_url) as f:
         publication, *_ = _format_case("record-page")
         identity = provenance_structure_identity(publication.plaintext)
         _stage_journal(f, _JOURNAL, b"accepted original journal bytes")

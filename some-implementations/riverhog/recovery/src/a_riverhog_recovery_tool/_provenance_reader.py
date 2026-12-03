@@ -97,13 +97,16 @@ class CanonicalProvenanceArchiveReader:
     def _root(self) -> ProvenanceRootDocument:
         return self._read_root()[1]
 
+    def _logical_object(self, path: str) -> Iterator[bytes]:
+        yield from self._read_object(path)
+
     def _descriptors(
         self, *, journal_id: str | None = None, kind: str | None = None
     ) -> Iterator[ProvenanceVolumeDocument | ProvenanceTerminalDocument]:
         sequence = 0
         while True:
             path = f"provenance/metadata/volume-{format_archive_sequence(sequence)}.json.age"
-            raw = _read_bounded(self._read_object(path), PROVENANCE_METADATA_BYTES_MAX)
+            raw = _read_bounded(self._logical_object(path), PROVENANCE_METADATA_BYTES_MAX)
             value = require_canonical_json(raw)
             if not isinstance(value, dict):
                 raise ProvenanceArchiveReadError("provenance volume is not an object")
@@ -230,7 +233,7 @@ class CanonicalProvenanceArchiveReader:
             if end <= offset or start >= wanted_end:
                 continue
             content = _read_bounded(
-                self._read_object(document.payload.path), document.payload.bytes
+                self._logical_object(document.payload.path), document.payload.bytes
             )
             if (
                 len(content) != document.payload.bytes
@@ -298,7 +301,7 @@ class CanonicalProvenanceArchiveReader:
     def read_structure(self, path: str) -> Iterator[bytes]:
         """Read one content-addressed H, record page or proof without semantic inference."""
         provenance_structure_object_id(path)
-        raw = _read_bounded(self._read_object(path), 4 * 1024 * 1024)
+        raw = _read_bounded(self._logical_object(path), 4 * 1024 * 1024)
         if provenance_structure_identity(raw).relative_path != path:
             raise ProvenanceArchiveReadError("member history structure identity changed")
         yield raw
@@ -320,7 +323,7 @@ class CanonicalProvenanceArchiveReader:
             if document.payload.kind != "bindings":
                 continue
             content = _read_bounded(
-                self._read_object(document.payload.path), document.payload.bytes
+                self._logical_object(document.payload.path), document.payload.bytes
             )
             if (
                 len(content) != document.payload.bytes
@@ -362,7 +365,8 @@ class CanonicalProvenanceArchiveReader:
 class PreparedCanonicalProvenanceArchiveReader(CanonicalProvenanceArchiveReader):
     """A completely verified metadata snapshot for one selected-root attempt.
 
-    Payload and selected-structure access stays fresh and fixity checked. The
+    Selected logical bytes remain fixity checked. Packed containers have one
+    protected, verified snapshot per attempt. The
     captured descriptors do not assert that a source has remained unmodified;
     they bind every subsequent object read to the originally selected root.
     """
@@ -397,6 +401,19 @@ class PreparedCanonicalProvenanceArchiveReader(CanonicalProvenanceArchiveReader)
             raise
         return self
 
+    def _logical_object(self, path: str) -> Iterator[bytes]:
+        index = self._metadata_index
+        if index is None or self._closed:
+            raise RuntimeError("prepared provenance reader is not open")
+        if index.packing_selected:
+            content = index.packed_object(path, self._read_object)
+            if content is not None:
+                yield content
+            else:
+                yield from index.original_object(self._read_object, path)
+        else:
+            yield from self._read_object(path)
+
     def _retain_index(self, index: ProvenanceMetadataIndex) -> None:
         self._metadata_index = index
 
@@ -425,6 +442,8 @@ class PreparedCanonicalProvenanceArchiveReader(CanonicalProvenanceArchiveReader)
             return self.scan().root
         raw, root = self._read_root()
         self._root_bytes = raw
+        assert self._metadata_index is not None
+        self._metadata_index.prepare_packs(root.packing, self._read_object)
         return root
 
     def _descriptors(
