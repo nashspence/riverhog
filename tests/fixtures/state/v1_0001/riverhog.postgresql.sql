@@ -3295,7 +3295,7 @@ CREATE TABLE collection_upload_provenance_packed_objects (
 	PRIMARY KEY (collection_id, object_id),
 	FOREIGN KEY(collection_id, pack_id) REFERENCES collection_upload_provenance_pack_publications (collection_id, pack_id) ON DELETE CASCADE,
 	CONSTRAINT uq_provenance_packed_logical_path UNIQUE (collection_id, relative_path),
-	CONSTRAINT ck_provenance_packed_logical_extent CHECK (plaintext_offset >= 0 AND plaintext_bytes > 0 AND plaintext_offset + plaintext_bytes <= 8388608),
+	CONSTRAINT ck_provenance_packed_logical_extent CHECK (plaintext_offset >= 0 AND plaintext_bytes > 0 AND (plaintext_offset + plaintext_bytes) <= 8388608),
 	CONSTRAINT ck_collection_upload_provenance_packed_objects_pack_id_hex CHECK (length(pack_id) = 64 AND lower(pack_id) = pack_id AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(pack_id, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
 	CONSTRAINT ck_sha256_0a497049c6b76869 CHECK (length(plaintext_sha256) = 64 AND lower(plaintext_sha256) = plaintext_sha256 AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(plaintext_sha256, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 );

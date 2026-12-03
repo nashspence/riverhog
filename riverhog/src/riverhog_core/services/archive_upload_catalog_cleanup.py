@@ -44,6 +44,8 @@ UPLOAD_CHILD_TABLES = (
     "collection_upload_provenance_frames",
     "collection_upload_provenance_journal_chunks",
     "collection_upload_provenance_journal_publications",
+    "collection_upload_provenance_packed_objects",
+    "collection_upload_provenance_pack_publications",
     "collection_upload_provenance_retired_preparations",
     "collection_upload_provenance_structure",
     "collection_upload_provenance_topology_facts",

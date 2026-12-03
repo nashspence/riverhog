@@ -132,7 +132,7 @@ class CollectionUploadProvenancePackedObjectRecord(Base):
         ),
         CheckConstraint(
             "plaintext_offset >= 0 AND plaintext_bytes > 0 "
-            "AND plaintext_offset + plaintext_bytes <= 8388608",
+            "AND (plaintext_offset + plaintext_bytes) <= 8388608",
             name="ck_provenance_packed_logical_extent",
         ),
     )

@@ -137,6 +137,43 @@ def test_upload_child_routes_cover_current_schema_and_reject_unreviewed_cascades
     module.validate_upload_cleanup_routes()
 
 
+def test_packed_locators_retire_before_their_original_physical_plan(tmp_path, monkeypatch):
+    from riverhog_core.catalog_provenance_publication_models import (
+        CollectionUploadProvenancePackedObjectRecord as Point,
+    )
+    from riverhog_core.catalog_provenance_publication_models import (
+        CollectionUploadProvenancePackPublicationRecord as Pack,
+    )
+
+    with _prepared(tmp_path, monkeypatch) as ready:
+        _complete_registration(ready)
+        with session_scope(ready.case.factory) as session:
+            session.add(
+                Pack(
+                    collection_id=ready.case.collection_id,
+                    pack_id="a" * 64,
+                    source_json="{}",
+                    source_sha256="b" * 64,
+                )
+            )
+            session.flush()
+            session.add_all(
+                Point(
+                    collection_id=ready.case.collection_id,
+                    object_id=f"logical-{index}",
+                    pack_id="a" * 64,
+                    relative_path=f"provenance/history/{index}.json.age",
+                    plaintext_offset=index,
+                    plaintext_bytes=1,
+                    plaintext_sha256="c" * 64,
+                )
+                for index in range(5)
+            )
+        assert _counts(ready)[Point.__tablename__] == 5
+        assert _counts(ready)[Pack.__tablename__] == 1
+        _finish_children(ready, expected_extra=6)
+
+
 def test_upload_children_cold_resume_without_parent_or_independent_receipt_retirement(
     tmp_path, monkeypatch
 ):
