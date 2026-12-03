@@ -73,10 +73,41 @@ def test_idle_reaper_activates_committed_work_and_keeps_original_until_join(
                         received.append(outcome)
                 return outcomes
 
+            fresh_admissions = []
+            original_schedule = service._schedule_ready_finalizations
+            original_retire = service._primary_facts_retirement.advance
+            original_due = service._finalization_due.select
+
+            def schedule(**arguments):
+                fresh_admissions.append("readiness")
+                return original_schedule(**arguments)
+
+            def retire(**arguments):
+                if arguments.get("admit", True):
+                    fresh_admissions.append("primary-retirement")
+                return original_retire(**arguments)
+
+            def due(*arguments, **keywords):
+                fresh_admissions.append("due-finalization")
+                return original_due(*arguments, **keywords)
+
+            monkeypatch.setattr(service, "_schedule_ready_finalizations", schedule)
+            monkeypatch.setattr(service._primary_facts_retirement, "advance", retire)
+            monkeypatch.setattr(service._finalization_due, "select", due)
+
             def process(container, *, startup_recovery=False, execution_only=False):
+                before = len(fresh_admissions)
                 progressed = original_process(
                     container, startup_recovery=startup_recovery, execution_only=execution_only
                 )
+                if execution_only:
+                    assert len(fresh_admissions) == before
+                else:
+                    assert set(fresh_admissions[before:]) == {
+                        "readiness",
+                        "primary-retirement",
+                        "due-finalization",
+                    }
                 sweeps.append((startup_recovery, execution_only, progressed))
                 if (
                     hint_sweep_target is not None
@@ -152,7 +183,7 @@ def test_idle_reaper_activates_committed_work_and_keeps_original_until_join(
                 actual_join(timeout)
 
             monkeypatch.setattr(original.worker, "join", joined)
-            assert service.process_due_archive_uploads(limit=1) >= 1
+            assert service.process_due_finalizations(limit=1, admit=False) >= 1
             assert len(received) == 1
             assert received[0]._future is original.future
             assert received[0].result() is original.future.result()

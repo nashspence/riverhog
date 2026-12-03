@@ -133,3 +133,32 @@ def test_due_pages_cross_timestamp_groups_and_wrap_with_bounded_queries(tmp_path
         assert counts == [1, 2, 3]
         record_property("selected_page_sizes", [len(page) for page in pages])
         record_property("bounded_select_counts", counts)
+
+
+@pytest.mark.parametrize("prefix", (0, 32, 1000))
+def test_receiving_polls_do_not_discover_fresh_due_backlogs(
+    tmp_path, monkeypatch, record_property, prefix
+):
+    with _due_catalog(tmp_path, prefix, 7) as (case, expected):
+        service = case.service
+
+        def forbidden(*_args, **_kwargs):
+            pytest.fail("short original receiving poll selected fresh catalog work")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_schedule_ready_finalizations", forbidden)
+            patch.setattr(service._finalization_due, "select", forbidden)
+            patch.setattr(service._primary_facts_retirement, "_select", forbidden)
+            turn = service._primary_facts_cleanup_turn
+            with sqlite_work(service) as work:
+                for _ in range(4):
+                    assert service.process_due_finalizations(limit=1, admit=False) == 0
+            assert service._primary_facts_cleanup_turn is turn
+        # A later ordinary sweep still sees every due parent. Receiving did not
+        # claim, rewrite, discard or consume any of the discovery cursor.
+        assert service._finalization_due.select(_NOW, limit=7) == tuple(expected)
+        assert work["vm_steps"] <= 2000, (prefix, work)
+        record_property("inactive_and_future_parents", 2 * prefix)
+        record_property("due_parents", len(expected))
+        record_property("receiving_polls", 4)
+        record_property("receiving_sqlite_vm_steps", work["vm_steps"])
