@@ -7,6 +7,7 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
+from riverhog_archive_contracts import format_archive_sequence, parse_archive_sequence
 from riverhog_archive_contracts.provenance_packing import (
     PROVENANCE_PACK_BYTES_MAX,
     PROVENANCE_PACK_FORMAT,
@@ -39,13 +40,16 @@ from riverhog_core.services.archive_provenance_journal_checkpoint import (
 from riverhog_core.services.archive_provenance_structure_checkpoint import (
     ArchiveProvenanceStructureSource as Structure,
 )
+from riverhog_core.services.archive_provenance_volume_checkpoint import (
+    ArchiveProvenanceVolumeSource as Volume,
+)
 from riverhog_core.services.archive_write_admission import Guard, _writer
 from riverhog_core.services.immutable_archive_preparation import (
     ImmutableArchivePreparation,
     PreparedImmutableArchiveObject,
 )
 
-LogicalSource = Journal | Structure
+LogicalSource = Journal | Structure | Volume
 
 
 def _json(value: object) -> str:
@@ -75,11 +79,29 @@ def _reference(source: LogicalSource) -> dict[str, str]:
             "identity": source.publication.plaintext_sha256,
             "context_sha256": _sha(source.source_json),
         }
+    if isinstance(source, Volume):
+        return {
+            "kind": "volume-metadata",
+            "identity": format_archive_sequence(source.sequence),
+            "context_sha256": _sha(source.source_json),
+        }
     return {
         "kind": "structure",
         "identity": source.object_id,
         "context_sha256": _sha(source.construction_json),
     }
+
+
+def _guard_sources(session: Session, sources: tuple[LogicalSource, ...]) -> None:
+    if any(isinstance(source, Volume) for source in sources):
+        if not all(isinstance(source, Volume) for source in sources):
+            raise Conflict("corpus metadata group cannot mix independent source cursors")
+        Volume.guard_metadata_group(
+            session, tuple(source for source in sources if isinstance(source, Volume))
+        )
+    else:
+        for source in sources:
+            source.guard(session)
 
 
 def _publication(
@@ -250,8 +272,7 @@ class ArchiveProvenancePackSource:
             for source in sources
         ):
             raise Conflict("provenance pack cannot combine archive constructions")
-        for source in sources:
-            source.guard(session)
+        _guard_sources(session, sources)
         upload = _upload(session, collection_id)
         from .archive_provenance_pack_index_checkpoint import require_pack_set_open
 
@@ -348,6 +369,14 @@ class ArchiveProvenancePackSource:
                 source = Structure.load(
                     session, collection_id, reference["identity"], forward_guard=forward_guard
                 )
+            elif reference["kind"] == "volume-metadata":
+                source = Volume.load(
+                    session,
+                    collection_id,
+                    parse_archive_sequence(reference["identity"]),
+                    role="metadata",
+                    forward_guard=forward_guard,
+                )
             else:
                 raise Conflict("provenance pack source kind changed")
             if (
@@ -386,7 +415,11 @@ class ArchiveProvenancePackSource:
         return (
             len(self.source_json.encode())
             + len(self.publication.plaintext)
-            + sum(source.reserved_source_bytes for source in self.sources)
+            + sum(
+                source.reserved_source_bytes
+                + (source.document.payload.bytes if isinstance(source, Volume) else 0)
+                for source in self.sources
+            )
         )
 
     def write_grants(self, grants: ArchiveWriteGrants) -> ArchiveWriteGrants:
@@ -400,8 +433,7 @@ class ArchiveProvenancePackSource:
 
         require_pack_set_open(session, _upload(session, self.collection_id))
         # Do not replace these exact current grants with a previous pack plan.
-        for source in self.sources:
-            source.guard(session)
+        _guard_sources(session, self.sources)
         row = self._source(session)
         if row.receipt_json is not None:
             raise Conflict("provenance pack original physical receipt is already received")

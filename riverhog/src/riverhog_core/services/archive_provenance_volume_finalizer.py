@@ -20,6 +20,9 @@ from riverhog_core.services.archive_finalizer_terminal import (
 from riverhog_core.services.archive_provenance_journal_checkpoint import (
     ArchiveProvenanceJournalSource,
 )
+from riverhog_core.services.archive_provenance_pack_checkpoint import (
+    ArchiveProvenancePackSource,
+)
 from riverhog_core.services.archive_provenance_volume_checkpoint import (
     ArchiveProvenanceVolumeSource,
 )
@@ -27,7 +30,9 @@ from riverhog_core.services.archive_write_admission import ArchiveWriteAdmission
 from riverhog_core.services.immutable_archive_writes import ImmutableArchiveWrites
 
 _Phase = Literal["bindings", "journal", "metadata", "commit"]
-_Source = ArchiveProvenanceVolumeSource | ArchiveProvenanceJournalSource
+_Source = (
+    ArchiveProvenanceVolumeSource | ArchiveProvenanceJournalSource | ArchiveProvenancePackSource
+)
 
 
 class ArchiveProvenanceVolumeFinalizer:
@@ -97,6 +102,14 @@ class ArchiveProvenanceVolumeFinalizer:
                     phase, source = "commit", volume
                 elif volume.received_payload(session) is not None:
                     phase, source = "metadata", volume
+                    if volume.document.payload.kind == "journal":
+                        metadata_group = volume.stage_ready_metadata_group(
+                            session, grants=self._config.archive_write
+                        )
+                        if metadata_group:
+                            source = ArchiveProvenancePackSource.capture(
+                                session, metadata_group, grants=self._config.archive_write
+                            )
                 elif volume.document.payload.kind == "bindings":
                     phase = "bindings"
                     source = ArchiveProvenanceVolumeSource.load(

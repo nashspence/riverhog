@@ -38,6 +38,7 @@ from riverhog_core.catalog_provenance_publication_models import (
 from riverhog_core.checkpoint_sha256 import CheckpointSHA256
 from riverhog_core.collection_construction import upload_construction
 from riverhog_core.domain.archive import (
+    SealedPackedProvenanceObject,
     SealedProvenanceObject,
     sealed_provenance_object_from_mapping,
 )
@@ -130,7 +131,7 @@ def _context(upload: Upload) -> dict[str, Any]:
 
 @dataclass(frozen=True, slots=True)
 class ArchiveProvenanceVolumeSource:
-    """Each role owns one physical object; receipt data grants no closure or next step."""
+    """Each logical role keeps its original proof; receipts grant no next-step authority."""
 
     collection_id: int
     sequence: int
@@ -201,7 +202,12 @@ class ArchiveProvenanceVolumeSource:
             else:
                 if upload.provenance_archive_next_artifact_order != upload.artifact_count:
                     raise Conflict("provenance volume binding cursor exceeds its construction")
-                journal = volumes.next_provenance_publication_journal(session, upload)
+                journal = volumes.next_provenance_publication_journal(
+                    session,
+                    collection_id,
+                    current_journal_id=upload.provenance_archive_current_journal_id,
+                    last_journal_id=upload.provenance_archive_last_journal_id,
+                )
                 if journal is None:
                     return None
                 selected, payload = ProvenanceJournalRange.capture(
@@ -243,6 +249,147 @@ class ArchiveProvenanceVolumeSource:
             raise Conflict("provenance volume original cursor changed")
         source.write_grants(grants)
         return source
+
+    def stage_ready_metadata_group(
+        self, session: Session, *, grants: ArchiveWriteGrants
+    ) -> tuple[ArchiveProvenanceVolumeSource, ...]:
+        """Select a bounded consecutive prefix whose journal data is received.
+
+        Only hypothetical successor contexts are computed. The upload cursor and
+        commitment remain unchanged until the original physical/logical receipt
+        has been received and each exact progress owner commits in order.
+        """
+        from riverhog_archive_contracts.provenance_packing import (
+            PROVENANCE_PACK_BYTES_MAX,
+            PROVENANCE_PACK_OBJECTS_MAX,
+        )
+
+        _writer(session)
+        self.guard(session)
+        if self.role != "metadata" or self.document.payload.kind != "journal":
+            return ()
+        budget = grants.metadata_preparation_bytes // 8
+        limit = min(PROVENANCE_PACK_OBJECTS_MAX, budget // 2048)
+        if grants.metadata_preparation_bytes < 128 * 1024 or limit < 2:
+            return ()
+        upload = _upload(session, self.collection_id)
+        sources = [self]
+        # Charge transient source verification bytes as well as retained contexts.
+        source_bytes = self.reserved_source_bytes + self.document.payload.bytes
+        plaintext_bytes = len(self.publication.plaintext)
+        if source_bytes > budget or plaintext_bytes > min(PROVENANCE_PACK_BYTES_MAX, budget):
+            return ()
+        while len(sources) < limit:
+            prior = sources[-1]
+            context = prior.successor_context(session)
+            journal = volumes.next_provenance_publication_journal(
+                session,
+                self.collection_id,
+                current_journal_id=context["current_journal_id"],
+                last_journal_id=context["last_journal_id"],
+            )
+            if journal is None:
+                break
+            size = min(
+                PROVENANCE_JOURNAL_SEGMENT_BYTES_MAX,
+                journal.bytes - context["current_journal_offset"],
+            )
+            # Large resources retain their existing standalone path. This is a
+            # group scheduling choice, not a limit on accepted journals.
+            if source_bytes + size > budget:
+                break
+            selected, payload = ProvenanceJournalRange.capture(
+                session,
+                self.collection_id,
+                journal.journal_id,
+                offset=context["current_journal_offset"],
+                size=size,
+            )
+            document = volumes.provenance_volume_document(
+                archive_generation=upload.archive_generation,
+                artifact_set_sha256=context["artifact_set_sha256"],
+                sequence=prior.sequence + 1,
+                payload=payload,
+                journal=journal,
+                journal_offset=selected.offset,
+            )
+            try:
+                original = ArchiveProvenanceJournalSource.load(
+                    session, self.collection_id, document.payload.sha256
+                )
+            except NotFound:
+                break
+            if original.received(session) is None:
+                break
+            source_json = _json(context)
+            row = session.get(Volume, (self.collection_id, document.sequence), with_for_update=True)
+            if row is None:
+                row = Volume(
+                    collection_id=self.collection_id,
+                    sequence=document.sequence,
+                    source_json=source_json,
+                    source_sha256=_sha(source_json),
+                    document_json=document.to_json_bytes().decode(),
+                )
+                session.add(row)
+                session.flush()
+            elif (
+                row.source_json != source_json
+                or row.document_json != document.to_json_bytes().decode()
+            ):
+                raise Conflict("provenance metadata group original cursor changed")
+            source = self.load(
+                session,
+                self.collection_id,
+                document.sequence,
+                role="metadata",
+                forward_guard=self.forward_guard,
+            )
+            if source.received(session) is not None:
+                break
+            reserved = source.reserved_source_bytes + document.payload.bytes
+            if source_bytes + reserved > budget or plaintext_bytes + len(
+                source.publication.plaintext
+            ) > min(PROVENANCE_PACK_BYTES_MAX, budget):
+                break
+            source.receive_journal_payload(session)
+            sources.append(source)
+            source_bytes += reserved
+            plaintext_bytes += len(source.publication.plaintext)
+        return tuple(sources) if len(sources) > 1 else ()
+
+    @classmethod
+    def guard_metadata_group(
+        cls, session: Session, sources: tuple[ArchiveProvenanceVolumeSource, ...]
+    ) -> None:
+        """Check the current first cursor and every exact consecutive successor once."""
+        if not sources:
+            raise Conflict("provenance metadata group is empty")
+        first = sources[0]
+        if first.forward_guard is None:
+            raise Conflict("provenance metadata group requires current forward authority")
+        first.forward_guard(session)
+        upload = _upload(session, first.collection_id)
+        _claim(upload, first.sequence)
+        ArchiveWriteAdmission.require_no_unresolved_calls(session, first.collection_id)
+        expected = _context(upload)
+        for sequence, source in enumerate(sources, first.sequence):
+            if source.forward_guard is None:
+                raise Conflict("provenance metadata group requires current forward authority")
+            source.forward_guard(session)
+            if (
+                source.collection_id != first.collection_id
+                or source.sequence != sequence
+                or source.role != "metadata"
+                or source.document.payload.kind != "journal"
+                or source.source_json != _json(expected)
+            ):
+                raise Conflict("provenance metadata group is not the exact current prefix")
+            _, row = source._source(session)
+            source._require_payload(session, row)
+            if row.metadata_receipt_json is not None:
+                raise Conflict("provenance metadata group source is already received")
+            expected = source.successor_context(session)
 
     @classmethod
     def load(
@@ -477,17 +624,14 @@ class ArchiveProvenanceVolumeSource:
     def _encoded_receipt(self, row: Volume) -> str | None:
         return row.payload_receipt_json if self.role == "bindings" else row.metadata_receipt_json
 
-    def _projection(self, receipt: SealedProvenanceObject) -> str:
-        expected = self.publication.sealed_receipt(
-            ImmutableObjectReceipt(
-                object_path=self.publication.object_path,
-                revision=receipt.revision,
-                entity_token=None,
-                stored_bytes=receipt.stored_bytes,
-                stored_sha256=receipt.stored_sha256,
-                completed_at=receipt.completed_at,
-            )
-        )
+    def _projection(self, receipt: SealedProvenanceObject, *, session: Session) -> str:
+        expected = self.publication.project_receipt(receipt)
+        if isinstance(receipt, SealedPackedProvenanceObject):
+            if self.role != "metadata" or self.document.payload.kind != "journal":
+                raise Conflict("only received journal metadata selects a corpus pack")
+            from .archive_provenance_pack_checkpoint import require_packed_receipt
+
+            require_packed_receipt(session, self.collection_id, self.publication, receipt)
         if receipt != expected:
             raise Conflict("provenance volume receipt differs from its source")
         return _json(asdict(receipt))
@@ -498,7 +642,7 @@ class ArchiveProvenanceVolumeSource:
         receipt = sealed_provenance_object_from_mapping(json.loads(row.payload_receipt_json))
         if self.document.payload.kind == "bindings":
             source = self.load(session, self.collection_id, self.sequence, role="bindings")
-            if source._projection(receipt) != row.payload_receipt_json:
+            if source._projection(receipt, session=session) != row.payload_receipt_json:
                 raise Conflict("provenance volume original payload proof changed")
         else:
             document = self.document
@@ -549,9 +693,15 @@ class ArchiveProvenanceVolumeSource:
         return self._require_payload(session, row)
 
     def _receive(self, session: Session, receipt: SealedProvenanceObject, *, apply: bool) -> None:
-        encoded = self._projection(receipt)
+        encoded = self._projection(receipt, session=session)
         _, row = self._source(session)
         self._receive_current(session, row, encoded, apply=apply)
+
+    def apply_receipt(self, session: Session, receipt: SealedProvenanceObject) -> None:
+        self._receive(session, receipt, apply=True)
+
+    def verify_receipt(self, session: Session, receipt: SealedProvenanceObject) -> None:
+        self._receive(session, receipt, apply=False)
 
     def _receive_current(self, session: Session, row: Volume, encoded: str, *, apply: bool) -> None:
         # The caller freshly locked and validated this point source in this
@@ -580,7 +730,7 @@ class ArchiveProvenanceVolumeSource:
         if encoded is None:
             return None
         receipt = sealed_provenance_object_from_mapping(json.loads(encoded))
-        self._receive_current(session, row, self._projection(receipt), apply=False)
+        self._receive_current(session, row, self._projection(receipt, session=session), apply=False)
         return receipt
 
     def _receive_prepared(
@@ -615,11 +765,8 @@ class ArchiveProvenanceVolumeSource:
     ) -> None:
         self._receive_prepared(session, prepared, receipt, apply=False)
 
-    def _progress_value(self, session: Session, row: Volume) -> dict[str, Any]:
-        if self.role != "metadata":
-            raise Conflict("provenance volume progress requires its metadata source")
-        if self._received_current(session, row) is None:
-            raise Conflict("provenance volume original metadata is not received")
+    def successor_context(self, session: Session) -> dict[str, Any]:
+        """Compute the exact next context without advancing durable progress."""
         original = json.loads(self.source_json)
         before = original["hash_state"]
         try:
@@ -672,6 +819,26 @@ class ArchiveProvenanceVolumeSource:
             else:
                 cursor["current_journal_id"] = document.journal_id
                 cursor["current_journal_offset"] = stop
+        return {**original, **cursor, "hash_state": digest.export_state()}
+
+    def _progress_value(self, session: Session, row: Volume) -> dict[str, Any]:
+        if self.role != "metadata":
+            raise Conflict("provenance volume progress requires its metadata source")
+        if self._received_current(session, row) is None:
+            raise Conflict("provenance volume original metadata is not received")
+        successor = self.successor_context(session)
+        cursor = {
+            name: successor[name]
+            for name in (
+                "after_artifact_id",
+                "next_artifact_order",
+                "last_journal_id",
+                "current_journal_id",
+                "current_journal_offset",
+                "binding_tree_state",
+                "journal_count",
+            )
+        }
         assert row.payload_receipt_json is not None and row.metadata_receipt_json is not None
         return {
             "collection_id": self.collection_id,
@@ -682,7 +849,7 @@ class ArchiveProvenanceVolumeSource:
             "metadata_receipt_sha256": _sha(row.metadata_receipt_json),
             "next_sequence": self.sequence + 1,
             "cursor": cursor,
-            "hash_state": digest.export_state(),
+            "hash_state": successor["hash_state"],
         }
 
     def _verify_progress(
