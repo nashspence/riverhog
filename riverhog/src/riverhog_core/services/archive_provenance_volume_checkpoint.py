@@ -548,6 +548,11 @@ class ArchiveProvenanceVolumeSource:
     def _receive(self, session: Session, receipt: SealedProvenanceObject, *, apply: bool) -> None:
         encoded = self._projection(receipt)
         _, row = self._source(session)
+        self._receive_current(session, row, encoded, apply=apply)
+
+    def _receive_current(self, session: Session, row: Volume, encoded: str, *, apply: bool) -> None:
+        # The caller freshly locked and validated this point source in this
+        # transaction. Keep its row through the remaining receipt checks.
         if self.role == "metadata":
             self._require_payload(session, row)
         existing = self._encoded_receipt(row)
@@ -569,7 +574,7 @@ class ArchiveProvenanceVolumeSource:
         if encoded is None:
             return None
         receipt = SealedProvenanceObject(**json.loads(encoded))
-        self._receive(session, receipt, apply=False)
+        self._receive_current(session, row, self._projection(receipt), apply=False)
         return receipt
 
     def _receive_prepared(

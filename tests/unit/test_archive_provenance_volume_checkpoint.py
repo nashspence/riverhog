@@ -211,6 +211,38 @@ def test_actual_corpus_volume_has_two_independent_original_physical_calls(
             assert staged == f.metadata
 
 
+@pytest.mark.parametrize("role", ("bindings", "metadata"))
+def test_corpus_receipt_reads_its_current_point_source_once_per_call(tmp_path, monkeypatch, role):
+    with _volume_source(tmp_path, monkeypatch) as f:
+        payload = _publish(f, "bindings")
+        receipt = payload if role == "bindings" else _publish(f, "metadata")
+        original = _select(f, role).source
+        source = Source._source
+        reads = 0
+
+        def fresh(owner, session):
+            nonlocal reads
+            if owner is original:
+                reads += 1
+            return source(owner, session)
+
+        monkeypatch.setattr(Source, "_source", fresh)
+        for count in range(1, 4):
+            with session_scope(f.case.factory) as session:
+                assert original.received(session) == receipt
+            assert reads == count
+        with session_scope(f.case.factory) as session:
+            session.get(Volume, (f.case.collection_id, 0)).document_json += " "
+        with session_scope(f.case.factory) as session:
+            with pytest.raises(Conflict, match="original document changed"):
+                original.received(session)
+        assert reads == 4
+        assert f.calls == {
+            "observe": 1 if role == "bindings" else 2,
+            "execute": 1 if role == "bindings" else 2,
+        }
+
+
 def _cold_receiving(f, role):
     if role == "metadata":
         _publish(f, "bindings")
