@@ -175,6 +175,33 @@ def test_actual_original_journal_actor_receives_once_and_never_recreates_dispatc
                 cold.guard(session)
 
 
+def test_journal_receipt_reads_its_current_point_source_once_per_call(tmp_path, monkeypatch):
+    with _journal_source(tmp_path, monkeypatch) as f:
+        receipt = _publish(f)
+        original = f.source
+        source = Source._source
+        reads = 0
+
+        def fresh(owner, session):
+            nonlocal reads
+            if owner is original:
+                reads += 1
+            return source(owner, session)
+
+        monkeypatch.setattr(Source, "_source", fresh)
+        for count in range(1, 4):
+            with session_scope(f.case.factory) as session:
+                assert original.received(session) == receipt
+            assert reads == count
+        with session_scope(f.case.factory) as session:
+            chunk = session.get(Chunk, (f.case.collection_id, _JOURNAL, 0))
+            chunk.content = b"X" + chunk.content[1:]
+        with session_scope(f.case.factory) as session:
+            with pytest.raises(Conflict, match="original source changed"):
+                original.received(session)
+        assert reads == 4 and f.calls == {"observe": 1, "execute": 1}
+
+
 @pytest.mark.parametrize("mode", ("direct", "http"))
 def test_shared_ciphertext_keeps_first_origin_and_receives_other_positions_without_calls(
     tmp_path, monkeypatch, mode

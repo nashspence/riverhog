@@ -380,6 +380,13 @@ class ArchiveProvenanceJournalSource:
     def _receive(self, session: Session, receipt: SealedProvenanceObject, *, apply: bool) -> None:
         encoded = self._projection(receipt)
         _, row = self._source(session)
+        self._receive_current(session, row, encoded, apply=apply)
+
+    def _receive_current(
+        self, session: Session, row: Publication, encoded: str, *, apply: bool
+    ) -> None:
+        # The caller freshly locked and validated this point source in this
+        # transaction. Keep its row through the remaining receipt checks.
         if row.receipt_json is not None:
             if row.receipt_json != encoded:
                 raise Conflict("provenance journal original receiving proof changed")
@@ -401,7 +408,7 @@ class ArchiveProvenanceJournalSource:
         if row.receipt_json is None:
             return None
         receipt = SealedProvenanceObject(**json.loads(row.receipt_json))
-        self._receive(session, receipt, apply=False)
+        self._receive_current(session, row, self._projection(receipt), apply=False)
         return receipt
 
     def received_association(
