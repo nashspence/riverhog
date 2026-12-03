@@ -360,3 +360,45 @@ def test_changed_source_during_readonly_admission_releases_the_untransferred_lea
         assert len(calls) == 2
         with leased_workspace(root, job.workspace_id) as free:
             assert free is not None
+
+
+def test_read_only_snapshot_owns_a_current_result_without_row_locks_or_replay(
+    tmp_path, monkeypatch, *, journal_constructions, upload_result_openings
+):
+    from sqlalchemy.dialects import postgresql
+    from state_schema import read_snapshot
+
+    with sealed(tmp_path, journal_constructions=journal_constructions) as (
+        engine,
+        factory,
+        root,
+        job,
+        raw,
+    ):
+        statements = []
+        execute = source_owner.Session.execute
+
+        def observe(session, statement, *args, **options):
+            statements.append(str(statement.compile(dialect=postgresql.dialect())))
+            return execute(session, statement, *args, **options)
+
+        def forbidden(*args, **options):
+            pytest.fail("read-only retained selection replayed Native validation")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(source_owner.Session, "execute", observe)
+            patch.setattr(JournalValidationSession, "advance", forbidden)
+            with read_snapshot(factory) as session:
+                with result_owner.open_upload_journal_result(
+                    session,
+                    root,
+                    1,
+                    JOURNAL,
+                    catalog=source_owner.admission_provenance_catalog(),
+                    receiver=upload_result_openings.retain(),
+                    for_update=False,
+                ) as summary:
+                    assert summary.journal_id == JOURNAL
+                    assert summary.journal_bytes == len(raw)
+        assert statements and not any("FOR UPDATE" in sql for sql in statements)
+        assert selected(factory) == job and engine.pool.checkedout() == 0

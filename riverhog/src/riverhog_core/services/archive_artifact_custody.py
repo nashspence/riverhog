@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from threading import Lock
 
 from riverhog_protocol.errors import Conflict
+from riverhog_provenance import JournalConstruction
 
 from riverhog_core.archive_store_registry import ArchiveStoreRegistry
 from riverhog_core.catalog_db import SessionFactory
@@ -25,6 +26,7 @@ from riverhog_core.services.archive_provenance_structure_writer import (
     ArchiveProvenanceStructureWriter,
 )
 from riverhog_core.services.archive_write_admission import Guard
+from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +59,8 @@ class ArchiveArtifactCustodyFinalizer:
     """One application-selected dependency or receipt, never global completion.
 
     Selection runs before child construction and performs no provider execution.
+    Its exact Native readers receive before any child can execute; an uncertain
+    close remains with this owner and prevents another selection or effect.
     Once construction starts, the original receiver or its unresolved constructor
     remains owned through retries. A successful turn caches its boolean until the
     containing workflow has acknowledged it; new selection requires a new owner.
@@ -72,6 +76,7 @@ class ArchiveArtifactCustodyFinalizer:
         archive_stores: ArchiveStoreRegistry,
         forward_guard: Guard,
         select_source: Callable[[], ArtifactCustodySelection | None],
+        construction_factory: Callable[[], JournalConstruction],
     ) -> None:
         self._factory = factory
         self._collection_id = collection_id
@@ -91,13 +96,19 @@ class ArchiveArtifactCustodyFinalizer:
         self._result: bool | None = None
         self._lock = Lock()
         self._terminal = ArchiveFinalizerTerminal(factory, collection_id)
+        self.result_resources = UploadJournalResultResources(construction_factory)
 
     @property
     def has_pending(self) -> bool:
-        return self._construction_failure or (self._selection is not None and self._result is None)
+        return (
+            self._construction_failure
+            or (self._selection is not None and self._result is None)
+            or self.result_resources.pending
+        )
 
     def advance(self) -> bool:
         with self._lock:
+            self.result_resources.close()
             self._terminal.require_forward()
             if self._result is not None:
                 return self._result
@@ -106,6 +117,7 @@ class ArchiveArtifactCustodyFinalizer:
             if self._selection is None:
                 selected = self._select_source()
                 if selected is None:
+                    self.result_resources.close()
                     self._result = False
                     return False
                 if (selected.collection_id, selected.artifact_id) != (
@@ -114,6 +126,7 @@ class ArchiveArtifactCustodyFinalizer:
                 ):
                     raise Conflict("artifact custody selection has another member identity")
                 self._selection = selected
+            self.result_resources.close()
             selected = self._selection
             if self._original is None:
                 self._construction_failure = True
@@ -166,6 +179,7 @@ class ArchiveArtifactCustodyFinalizer:
         if not self._lock.acquire(blocking=False):
             return "busy"
         try:
+            self.result_resources.close()
             status = self._terminal.drain_original(operation_id, self._original)
             return "pending" if self._construction_failure else status
         finally:

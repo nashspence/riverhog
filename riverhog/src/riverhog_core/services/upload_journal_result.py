@@ -207,31 +207,38 @@ def prepare_upload_journal_result(
     journal_id: str,
     *,
     catalog: ContractCatalog,
+    for_update: bool = True,
 ) -> SealedJournalResultAdmission:
     """Select and validate immutable sealed metadata without opening Native data.
 
     The caller owns this bounded catalog transaction. After it closes, the
-    admission carries no row cursor, session, lease or file. Native opening
+    admission carries no row cursor, session, lease or file. A pure read-only
+    selection can omit row locks within its repeatable snapshot; forward effects
+    still require their own current authority. Native opening
     requires independent workspace custody and current checks against this exact
     admission; its original binding is never relabeled to another workspace.
     """
+    if type(for_update) is not bool:
+        raise TypeError("sealed source locking selection must be boolean")
     if not session.in_transaction():
         raise RuntimeError("sealed result admission requires the caller's catalog transaction")
     with session.no_autoflush:
-        with session.execute(
-            select(*(getattr(Journal, field) for field in _SOURCE_FIELDS))
-            .where(Journal.collection_id == collection_id, Journal.journal_id == journal_id)
-            .with_for_update()
-        ) as rows:
+        source_query = select(*(getattr(Journal, field) for field in _SOURCE_FIELDS)).where(
+            Journal.collection_id == collection_id, Journal.journal_id == journal_id
+        )
+        if for_update:
+            source_query = source_query.with_for_update()
+        with session.execute(source_query) as rows:
             selected_source = rows.mappings().one_or_none()
         if selected_source is None or selected_source["state"] != "sealed":
             raise KeyError(journal_id)
         source = dict(selected_source)
-        with session.execute(
-            select(*(getattr(Job, field) for field in jobs.ValidationJob.__dataclass_fields__))
-            .where(Job.collection_id == collection_id, Job.journal_id == journal_id)
-            .with_for_update()
-        ) as rows:
+        job_query = select(
+            *(getattr(Job, field) for field in jobs.ValidationJob.__dataclass_fields__)
+        ).where(Job.collection_id == collection_id, Job.journal_id == journal_id)
+        if for_update:
+            job_query = job_query.with_for_update()
+        with session.execute(job_query) as rows:
             selected = rows.mappings().one_or_none()
         if selected is None:
             raise LostJournalValidationWorkspace("sealed journal lost its retained native job")
@@ -433,8 +440,9 @@ def _result_declaration() -> Declaration:
             ),
         ),
         conditions=(
-            "The caller supplies a constructed immutable contract catalog and keeps the selected "
-            "source/job row locks for work requiring current authority.",
+            "The caller supplies a constructed immutable contract catalog and owns a repeatable "
+            "read-only snapshot for pure selection, or keeps selected source/job row locks for "
+            "work requiring current authority.",
             "SQLite uses the maintained catalog indexes and native workspace schema; POSIX flock, "
             "private owner-created custody and a native absolute path without symlinked ancestors "
             "apply.",
@@ -467,11 +475,14 @@ def open_upload_journal_result(
     *,
     catalog: ContractCatalog,
     receiver: UploadJournalResultOpening,
+    for_update: bool = True,
 ) -> JournalSummary:
     """Own one read-only result without a new catalog writer or native worker.
 
     The caller owns the current catalog transaction and keeps its source/job row
-    locks for work requiring current authority. Returned independent readers keep
+    locks for work requiring current authority. Pure selection may instead use
+    its read-only repeatable snapshot with ``for_update=False``; this grants no
+    later effect. Returned independent readers keep
     the exact frozen projection and shared kernel lease until their last close.
     Missing retained state is explicit; this never recreates or revalidates it.
     """
@@ -481,7 +492,7 @@ def open_upload_journal_result(
     resources = receiver.resources
     try:
         admission = prepare_upload_journal_result(
-            session, collection_id, journal_id, catalog=catalog
+            session, collection_id, journal_id, catalog=catalog, for_update=for_update
         )
         job = admission.job
         owned_source = _SealedSource(session, dict(admission._source), job, admission.binding)

@@ -4131,7 +4131,11 @@ class SqlAlchemyCollectionUploadService:
         return progressed
 
     def _select_artifact_custody(
-        self, collection_id: int, artifact_id: str
+        self,
+        collection_id: int,
+        artifact_id: str,
+        *,
+        result_resources: UploadJournalResultResources,
     ) -> ArtifactCustodySelection | None:
         """Verify one member's next dependency or complete receipt without provider IO."""
         pending_segment = None
@@ -4168,8 +4172,37 @@ class SqlAlchemyCollectionUploadService:
                 _provenance_binding_row(binding_row)
             )
             anchor = HistoryJournalAnchor.from_mapping(primary.journal.model_dump(mode="json"))
+            from .upload_journal_result import open_upload_journal_result
+
+            catalog = admission_provenance_catalog()
+
+            def terminal_summary(selected: HistoryJournalAnchor) -> JournalSummary | None:
+                journal = session.get(
+                    CollectionUploadProvenanceJournalRecord, (collection_id, selected.journal_id)
+                )
+                if journal is None or journal.state != "sealed":
+                    raise Conflict("early custody journal is absent or unsealed")
+                if _sealed_journal_history_anchor(journal) != selected:
+                    return None
+                # This read-only snapshot grants no later provider effect. The
+                # closure still hashes current bytes against the exact anchor.
+                return open_upload_journal_result(
+                    session,
+                    self._journal_validation_owner.root,
+                    collection_id,
+                    selected.journal_id,
+                    catalog=catalog,
+                    receiver=result_resources.retain(),
+                    for_update=False,
+                )
+
             with (
-                _staged_history_closure(session, collection_id) as closure,
+                _staged_history_closure(
+                    session,
+                    collection_id,
+                    catalog=catalog,
+                    validated_summary=terminal_summary,
+                ) as closure,
                 ProvenanceCustodySet() as objects,
             ):
                 with closure.summary_at(anchor) as summary:
@@ -4339,15 +4372,19 @@ class SqlAlchemyCollectionUploadService:
     def _artifact_custody_owner(
         self, collection_id: int, artifact_id: str, *, forward_guard: Guard
     ) -> ArchiveArtifactCustodyFinalizer:
-        return ArchiveArtifactCustodyFinalizer(
+        owner = ArchiveArtifactCustodyFinalizer(
             self._session_factory,
             collection_id=collection_id,
             artifact_id=artifact_id,
             config=self._config,
             archive_stores=self._archive_stores,
             forward_guard=forward_guard,
-            select_source=partial(self._select_artifact_custody, collection_id, artifact_id),
+            select_source=lambda: self._select_artifact_custody(
+                collection_id, artifact_id, result_resources=owner.result_resources
+            ),
+            construction_factory=self._journal_storage.journal,
         )
+        return owner
 
     def _advance_catalog_projection(
         self, collection_id: int, *, result_resources: UploadJournalResultResources

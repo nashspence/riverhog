@@ -32,6 +32,7 @@ from riverhog_protocol.collection_completion import (
     CollectionCompletionRequirementDocument,
 )
 from riverhog_protocol.errors import Conflict
+from sqlalchemy import select
 
 from tests.unit.test_archive_artifact_custody_receipt import (
     _counts,
@@ -43,18 +44,18 @@ from tests.unit.test_archive_artifact_custody_receipt import (
 from tests.unit.test_archive_finalizer_registry import _receive
 from tests.unit.test_archive_provenance_journal_writer import _lose_ack
 from tests.unit.test_archive_write_execution import _executor
-from tests.unit.test_canonical_upload_custody import _construction, _seal_payload
+from tests.unit.test_canonical_upload_custody import _construction, _seal_payload, _select_custody
 
 
 @contextmanager
-def _case(tmp_path, monkeypatch, *, mode="direct"):
+def _case(tmp_path, monkeypatch, *, mode="direct", later_checkpoint=False):
     requirement = CollectionCompletionRequirementDocument(
         execution_id="a" * 64,
         execution_envelope_sha256="b" * 64,
         controller_evidence_sha256="c" * 64,
         record_kinds=COMPLETION_REQUIRED_RECORD_KINDS,
     )
-    case = _construction(tmp_path, requirement)
+    case = _construction(tmp_path, requirement, later_checkpoint=later_checkpoint)
     _seal_payload(case)
     inputs = RecordSetCommitment(MEMBER_HISTORY_IMPORTS_SCHEMA).ref()
     case.service.stage_history_structure(1, RecordPage(inputs, 0, (), True).to_json_bytes())
@@ -119,7 +120,7 @@ def _kind(selection):
 
 def _prime(case, kind):
     for _ in range(4):
-        selected = case.service._select_artifact_custody(1, case.member_id)
+        selected = _select_custody(case)
         assert selected is not None
         if _kind(selected) == kind:
             return selected
@@ -137,7 +138,7 @@ def test_verified_member_custody_uses_actual_retained_dependencies_before_the_re
 ):
     with _case(tmp_path, monkeypatch, mode=mode) as case:
         for kind in ("structure", "journal", "receipt"):
-            assert _kind(case.service._select_artifact_custody(1, case.member_id)) == kind
+            assert _kind(_select_custody(case)) == kind
             owner = _owner(case)
             assert not owner.has_pending
             assert owner.advance() is True and not owner.has_pending
@@ -200,8 +201,8 @@ def test_verified_journal_selection_cannot_be_replaced_before_child_execution(
         original = case.service._select_artifact_custody
         selections = []
 
-        def select(*args):
-            selected = original(*args)
+        def select(*args, **options):
+            selected = original(*args, **options)
             selections.append(selected)
             journal = verified.journal_range
             with session_scope(case.factory) as session:
@@ -326,3 +327,98 @@ def test_registry_receives_the_original_custody_turn_without_another_verificatio
         result = completed()
         assert result.selection == "member-custody" and result.progressed
         assert received == [True, True] and case.calls == calls and _counts(case) == (0, 0)
+
+
+def test_custody_reuses_exact_terminal_semantics_but_rereads_current_bytes(tmp_path, monkeypatch):
+    from riverhog_core.services import collection_uploads as source
+    from riverhog_provenance import JournalValidationSession, history
+
+    with _case(tmp_path, monkeypatch) as case:
+        reads = []
+        original = source._iter_upload_journal_chunks
+
+        def read(*args, **options):
+            chunks = tuple(original(*args, **options))
+            reads.append(sum(map(len, chunks)))
+            yield from chunks
+
+        monkeypatch.setattr(source, "_iter_upload_journal_chunks", read)
+        monkeypatch.setattr(history, "validate_journal_chunks", _forbidden)
+        monkeypatch.setattr(JournalValidationSession, "advance", _forbidden)
+        for _ in range(3):
+            owner = _owner(case)
+            assert owner.advance() and not owner.has_pending
+            assert not owner.result_resources.pending
+        assert len(reads) >= 6 and set(reads) == {len(case.primary.content)}
+        assert _counts(case) == (1, 3)
+        assert case.service._journal_storage.status.connections == 0
+
+
+@pytest.mark.parametrize("fault", ("bytes", "job"))
+def test_custody_result_reuse_rejects_changed_current_inputs_before_provider_work(
+    tmp_path, monkeypatch, fault
+):
+    from riverhog_core.catalog_journal_validation_models import JournalValidationJobRecord as Job
+    from riverhog_core.journal_validation_workspace import LostJournalValidationWorkspace
+    from riverhog_provenance import ProvenanceValidationError
+
+    with _case(tmp_path, monkeypatch) as case:
+        with session_scope(case.factory) as session:
+            if fault == "bytes":
+                chunk = session.get(Chunk, (1, case.primary.journal_id, 0))
+                chunk.content = b"!" + chunk.content[1:]
+            else:
+                job = session.scalar(select(Job))
+                job.state = "failed"
+        owner = _owner(case)
+        with pytest.raises(
+            ProvenanceValidationError if fault == "bytes" else LostJournalValidationWorkspace
+        ):
+            owner.advance()
+        assert case.calls == {"observe": 0, "execute": 0}
+        owner.result_resources.close()
+        assert not owner.has_pending
+        assert case.service._journal_storage.status.connections == 0
+
+
+def test_custody_keeps_earlier_prefix_semantics_instead_of_terminal_substitution(
+    tmp_path, monkeypatch
+):
+    from riverhog_provenance import history
+
+    with _case(tmp_path, monkeypatch, later_checkpoint=True) as case:
+        actual, selected = history.validate_journal_chunks, []
+
+        def validate(*args, **options):
+            selected.append(options["expected_anchor"])
+            return actual(*args, **options)
+
+        monkeypatch.setattr(history, "validate_journal_chunks", validate)
+        for _ in range(3):
+            assert _owner(case).advance()
+        expected = case.primary.binding.journal.model_dump(mode="json")
+        assert selected == [expected] * 3
+        assert int(expected["prefix_bytes"]) < len(case.primary.content)
+        assert _counts(case) == (1, 3)
+
+
+def test_unreceived_selection_result_blocks_effects_without_reselecting(tmp_path, monkeypatch):
+    with _case(tmp_path, monkeypatch) as case:
+        owner = _owner(case)
+        original, closes = owner.result_resources.close, []
+
+        def close():
+            closes.append(True)
+            if len(closes) == 2:
+                raise OSError("synthetic unconfirmed selected result receiving")
+            original()
+
+        monkeypatch.setattr(owner.result_resources, "close", close)
+        with pytest.raises(OSError, match="unconfirmed selected result"):
+            owner.advance()
+        selected = owner._selection
+        assert selected is not None and owner.has_pending
+        assert case.calls == {"observe": 0, "execute": 0}
+        owner._select_source = _forbidden
+        assert owner.advance() and not owner.has_pending
+        assert owner._selection is selected and not owner.result_resources.pending
