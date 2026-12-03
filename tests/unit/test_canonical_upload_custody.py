@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -42,6 +43,7 @@ from riverhog_core.services.collection_uploads import (
     _artifact_payload,
     _custody_stats,
     _record_payload_custody_progress,
+    admission_provenance_catalog,
 )
 from riverhog_protocol import (
     ArtifactId,
@@ -53,7 +55,13 @@ from riverhog_protocol.collection_completion import (
     CollectionCompletionRequirementDocument,
 )
 from riverhog_protocol.errors import Conflict
-from riverhog_provenance import BoundedSourceObserver, BytesSource, validate_journal
+from riverhog_provenance import (
+    BoundedSourceObserver,
+    BytesSource,
+    append_checkpoint,
+    parse_journal,
+    validate_journal,
+)
 from sqlalchemy import select
 
 from tests.support.finalization import drive_custody_turn
@@ -66,15 +74,12 @@ def _construction(
     requirement: CollectionCompletionRequirementDocument | None = None,
     *,
     database_url: str | None = None,
+    later_checkpoint: bool = False,
 ) -> SimpleNamespace:
     config = RuntimeConfig.for_testing(
         database_url=database_url or sqlite_url(tmp_path / "custody.db"),
         archive_scrypt_work_factor=1,
-        **(
-            {"journal_validation_workspace": tmp_path / "journal-validation"}
-            if database_url
-            else {}
-        ),
+        journal_validation_workspace=tmp_path / "journal-validation",
     )
     factory = make_session_factory(config.database_url)
     engine = factory.kw["bind"]
@@ -96,6 +101,18 @@ def _construction(
         materialization_hint=None,
         output_id=None if requirement is None else "output:one",
     )
+    if later_checkpoint:
+        primary = replace(
+            primary,
+            content=append_checkpoint(
+                primary.content,
+                recorded_by_agent_id=parse_journal(primary.content)[-1].document[
+                    "recorded_by_agent_id"
+                ],
+                purpose="urn:test:later-custody-checkpoint",
+                catalog=admission_provenance_catalog(),
+            ),
+        )
     summary = validate_journal(primary.content, require_profiles=False)
     with session_scope(factory) as session:
         existing = session.scalar(
@@ -246,6 +263,21 @@ def _construction(
         ArchiveStoreRegistry({"archive": binding}),
         session_factory=factory,
     )
+    from riverhog_core.services.collection_uploads import _begin_upload_journal_capture
+
+    with session_scope(factory) as session:
+        _begin_upload_journal_capture(
+            session, session.get(CollectionUploadProvenanceJournalRecord, (1, primary.journal_id))
+        )
+    for _ in range(256):
+        service._advance_provenance_journal_validation_unit(1, primary.journal_id)
+        state = service.get_provenance_journal(1, primary.journal_id)
+        if state["state"] == "sealed":
+            break
+        assert state["state"] == "validating", state
+    else:
+        pytest.fail("fixture journal did not finish real retained validation")
+    service._journal_validation_owner.release_stale()
     return SimpleNamespace(
         service=service,
         factory=factory,
@@ -256,6 +288,16 @@ def _construction(
         primary=primary,
         member_id=member_id,
     )
+
+
+def _select_custody(case):
+    from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
+
+    resources = UploadJournalResultResources(case.service._journal_storage.journal)
+    try:
+        return case.service._select_artifact_custody(1, case.member_id, result_resources=resources)
+    finally:
+        resources.close()
 
 
 def test_source_custody_precedes_final_roots_and_reuses_encrypted_primary(tmp_path: Path) -> None:
@@ -450,17 +492,17 @@ def test_verified_custody_selection_performs_no_provider_or_receipt_execution(
         else None
     )
     f = _construction(tmp_path, requirement)
-    assert f.service._select_artifact_custody(1, f.member_id) is None
+    assert _select_custody(f) is None
     _seal_payload(f)
     if processing:
-        assert f.service._select_artifact_custody(1, f.member_id) is None
+        assert _select_custody(f) is None
         inputs = RecordSetCommitment(MEMBER_HISTORY_IMPORTS_SCHEMA).ref()
         f.service.stage_history_structure(1, RecordPage(inputs, 0, (), True).to_json_bytes())
         f.service.set_member_history_inputs(1, ArtifactId(f.member_id), inputs)
     expected = ["structure", "journal", "receipt"] if processing else ["journal", "receipt"]
     for kind in expected:
         stored = dict(f.store.objects)
-        selection = f.service._select_artifact_custody(1, f.member_id)
+        selection = _select_custody(f)
         assert selection is not None
         assert selection.collection_id == 1 and selection.artifact_id == f.member_id
         assert (selection.structure_object_id is not None) == (kind == "structure")
@@ -472,6 +514,6 @@ def test_verified_custody_selection_performs_no_provider_or_receipt_execution(
             assert row is not None and row.custody_receipt_json is None
             assert _custody_stats(session, 1) == (0, 0)
         assert drive_custody_turn(f.service)
-    assert f.service._select_artifact_custody(1, f.member_id) is None
+    assert _select_custody(f) is None
     with session_scope(f.factory) as session:
         assert _custody_stats(session, 1) == (1, 3)
