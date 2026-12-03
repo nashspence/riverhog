@@ -760,3 +760,110 @@ def test_same_collection_scopes_cannot_escape_original_target_capacity(owned):
         )
         == "submitted"
     )
+
+
+def test_selected_join_waits_for_actual_worker_exit_and_keeps_its_slot(owned, monkeypatch):
+    published = threading.Event()
+    joining = threading.Event()
+    release = owned.event()
+    actual_thread = threading.Thread
+
+    class RetainedThread(actual_thread):
+        def run(self):
+            super().run()
+            published.set()
+            assert release.wait(10), "fixture failed to release actual worker exit"
+
+    monkeypatch.setattr(source, "Thread", RetainedThread)
+    pool = owned.make(forward_workers=1)
+    receiver, original = object(), object()
+    assert (
+        pool.try_submit(
+            _key(),
+            target_incarnation="target-a",
+            terminal=False,
+            owner=receiver,
+            identity=original,
+            work=lambda: b"original ciphertext",
+        )
+        == "submitted"
+    )
+    assert published.wait(5)
+
+    def join():
+        joining.set()
+        pool.join(_key(), owner=receiver, identity=original)
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        result = worker.submit(join)
+        try:
+            assert joining.wait(5)
+            assert not result.done()
+            assert pool.status(_key()) == "running"
+            assert (
+                _submit(pool, 2, lambda: pytest.fail("original slot must stay charged"))
+                == "capacity"
+            )
+            assert pool.collect(owner=receiver, limit=1) == ()
+        finally:
+            release.set()
+        assert result.result(timeout=5) is None
+    assert pool.status(_key()) == "awaiting-join"
+    assert _submit(pool, 2, lambda: pytest.fail("join does not receive the outcome")) == "capacity"
+    (completion,) = pool.collect(owner=receiver, limit=1)
+    assert completion.result() == b"original ciphertext"
+    assert pool.status(_key()) == "untracked"
+
+
+@pytest.mark.parametrize("changed", ("key", "owner", "identity"))
+def test_selected_join_refuses_other_originals_without_consuming_the_slot(owned, changed):
+    pool = owned.make()
+    receiver, original = object(), object()
+    assert (
+        pool.try_submit(
+            _key(),
+            target_incarnation="target-a",
+            terminal=False,
+            owner=receiver,
+            identity=original,
+            work=lambda: 42,
+        )
+        == "submitted"
+    )
+    with pytest.raises(PhysicalExecutionOccupied, match="exact original"):
+        pool.join(
+            _key(2) if changed == "key" else _key(),
+            owner=object() if changed == "owner" else receiver,
+            identity=object() if changed == "identity" else original,
+        )
+    pool.join(_key(), owner=receiver, identity=original)
+    (completion,) = pool.collect(owner=receiver, limit=1)
+    assert completion.result() == 42
+
+
+def test_selected_join_cannot_wait_for_its_own_worker(owned):
+    pool = owned.make()
+    registered = threading.Event()
+    receiver, original = object(), object()
+
+    def work():
+        assert registered.wait(5)
+        with pytest.raises(RuntimeError, match="own execution"):
+            pool.join(_key(), owner=receiver, identity=original)
+        return 42
+
+    assert (
+        pool.try_submit(
+            _key(),
+            target_incarnation="target-a",
+            terminal=False,
+            owner=receiver,
+            identity=original,
+            work=work,
+        )
+        == "submitted"
+    )
+    registered.set()
+    pool.join(_key(), owner=receiver, identity=original)
+    (completion,) = pool.collect(owner=receiver, limit=1)
+    assert completion.result() == 42

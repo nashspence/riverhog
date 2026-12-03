@@ -295,6 +295,23 @@ class PhysicalExecutionOwner:
         finally:
             self._lock.release()
 
+    def join(self, key: PhysicalExecutionKey, *, owner: object, identity: object) -> None:
+        """Let application work wait for one exact original without receiving it.
+
+        Scheduling and status use nonblocking collect. A worker may wait for its
+        own selected child here; joining never releases a slot, returns an
+        outcome or supplies semantic receiving. The original receiver still
+        collects that outcome after the actual thread has exited.
+        """
+        with self._lock:
+            slot = self._slots.get(key)
+            if slot is None or slot.owner is not owner or slot.identity is not identity:
+                raise PhysicalExecutionOccupied("physical join requires its exact original")
+            worker = slot.worker
+            if worker is current_thread():
+                raise RuntimeError("upload worker cannot join its own execution")
+        worker.join()
+
     def collect(
         self, *, limit: int, owner: object | None
     ) -> tuple[PhysicalExecutionCompletion, ...]:
