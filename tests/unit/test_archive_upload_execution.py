@@ -792,7 +792,7 @@ def test_selected_join_waits_for_actual_worker_exit_and_keeps_its_slot(owned, mo
 
     def join():
         joining.set()
-        pool.join(_key(), owner=receiver, identity=original)
+        return pool.join(_key(), owner=receiver, identity=original)
 
     with ThreadPoolExecutor(max_workers=1) as worker:
         result = worker.submit(join)
@@ -807,7 +807,8 @@ def test_selected_join_waits_for_actual_worker_exit_and_keeps_its_slot(owned, mo
             assert pool.collect(owner=receiver, limit=1) == ()
         finally:
             release.set()
-        assert result.result(timeout=5) is None
+        joined = result.result(timeout=5)
+        assert joined.key == _key() and joined.identity is original
     assert pool.status(_key()) == "awaiting-join"
     assert _submit(pool, 2, lambda: pytest.fail("join does not receive the outcome")) == "capacity"
     (completion,) = pool.collect(owner=receiver, limit=1)

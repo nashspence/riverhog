@@ -139,9 +139,11 @@ class ArchiveConstructionRetention:
         finally:
             self._lock.release()
 
-    def retire(self, original: _Reservation, *, owner: object) -> bool:
-        """Retire one exact original, or defer without losing its charge."""
-        if not self._lock.acquire(blocking=False):
+    def retire(self, original: _Reservation, *, owner: object, wait: bool = False) -> bool:
+        """Retire one exact original; only application work may wait for the lock."""
+        if type(wait) is not bool:
+            raise ValueError("retention retirement wait must be boolean")
+        if not self._lock.acquire(blocking=wait):
             return False
         try:
             if self._reservations.get(id(original)) is not original or original.owner is not owner:

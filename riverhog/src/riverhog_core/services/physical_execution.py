@@ -295,13 +295,15 @@ class PhysicalExecutionOwner:
         finally:
             self._lock.release()
 
-    def join(self, key: PhysicalExecutionKey, *, owner: object, identity: object) -> None:
+    def join(
+        self, key: PhysicalExecutionKey, *, owner: object, identity: object
+    ) -> PhysicalExecutionCompletion:
         """Let application work wait for one exact original without receiving it.
 
         Scheduling and status use nonblocking collect. A worker may wait for its
-        own selected child here; joining never releases a slot, returns an
-        outcome or supplies semantic receiving. The original receiver still
-        collects that outcome after the actual thread has exited.
+        own selected child here. The returned original remains charged until
+        collect receives it. Retain this completion before collecting or
+        processing its outcome; neither step supplies semantic authority.
         """
         with self._lock:
             slot = self._slots.get(key)
@@ -311,11 +313,17 @@ class PhysicalExecutionOwner:
             if worker is current_thread():
                 raise RuntimeError("upload worker cannot join its own execution")
         worker.join()
+        if not slot.future.done():
+            raise Conflict("joined physical execution has no original outcome")
+        return PhysicalExecutionCompletion(
+            key, slot.target_incarnation, slot.terminal, owner, identity, slot.future
+        )
 
     def collect(
-        self, *, limit: int, owner: object | None
+        self, *, limit: int, owner: object | None, wait: bool = False
     ) -> tuple[PhysicalExecutionCompletion, ...]:
-        return self._collect(limit=limit, owner=owner, workspace=False)
+        """Receive joined originals; only application workers may wait for the lock."""
+        return self._collect(limit=limit, owner=owner, workspace=False, wait=wait)
 
     def collect_workspace(
         self, *, limit: int, owner: object
@@ -327,16 +335,16 @@ class PhysicalExecutionOwner:
 
     @overload
     def _collect(
-        self, *, limit: int, owner: object | None, workspace: Literal[False]
+        self, *, limit: int, owner: object | None, workspace: Literal[False], wait: bool = False
     ) -> tuple[PhysicalExecutionCompletion, ...]: ...
 
     @overload
     def _collect(
-        self, *, limit: int, owner: object | None, workspace: Literal[True]
+        self, *, limit: int, owner: object | None, workspace: Literal[True], wait: bool = False
     ) -> tuple[PhysicalWorkspaceExecutionCompletion, ...]: ...
 
     def _collect(
-        self, *, limit: int, owner: object | None, workspace: bool
+        self, *, limit: int, owner: object | None, workspace: bool, wait: bool = False
     ) -> tuple[PhysicalExecutionCompletion, ...] | tuple[PhysicalWorkspaceExecutionCompletion, ...]:
         """Inspect at most limit slots for the exact local receiving owner.
 
@@ -347,7 +355,9 @@ class PhysicalExecutionOwner:
         """
         if type(limit) is not int or limit < 1:
             raise ValueError("upload execution collection limit must be positive")
-        if not self._lock.acquire(blocking=False):
+        if type(wait) is not bool:
+            raise ValueError("physical receiving wait must be boolean")
+        if not self._lock.acquire(blocking=wait):
             return ()
         try:
             completed: list[PhysicalExecutionCompletion] = []
