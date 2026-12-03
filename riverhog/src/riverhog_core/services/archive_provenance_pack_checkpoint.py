@@ -253,6 +253,9 @@ class ArchiveProvenancePackSource:
         for source in sources:
             source.guard(session)
         upload = _upload(session, collection_id)
+        from .archive_provenance_pack_index_checkpoint import require_pack_set_open
+
+        require_pack_set_open(session, upload)
         publication, descriptor = _publication(sources)
         context = _json(
             {
@@ -393,6 +396,9 @@ class ArchiveProvenancePackSource:
         return replace(grants, metadata_preparation_bytes=remaining)
 
     def guard(self, session: Session) -> None:
+        from .archive_provenance_pack_index_checkpoint import require_pack_set_open
+
+        require_pack_set_open(session, _upload(session, self.collection_id))
         # Do not replace these exact current grants with a previous pack plan.
         for source in self.sources:
             source.guard(session)

@@ -3888,6 +3888,7 @@ class SqlAlchemyCollectionUploadService:
         from .archive_initial_description_finalizer import ArchiveInitialDescriptionFinalizer
         from .archive_initial_tag_finalizer import ArchiveInitialTagFinalizer
         from .archive_provenance_authority_finalizer import ArchiveProvenanceAuthorityFinalizer
+        from .archive_provenance_pack_index_finalizer import ArchiveProvenancePackIndexFinalizer
         from .archive_provenance_structure_writer import ArchiveProvenanceStructureWriter
         from .archive_provenance_volume_finalizer import ArchiveProvenanceVolumeFinalizer
         from .archive_volume_metadata_finalizer import ArchiveVolumeMetadataFinalizer
@@ -3949,6 +3950,16 @@ class SqlAlchemyCollectionUploadService:
                     fixed(
                         partial(
                             ArchiveProvenanceVolumeFinalizer,
+                            self._session_factory,
+                            collection_id=claim.collection_id,
+                            config=self._config,
+                            archive_stores=self._archive_stores,
+                            forward_guard=claim.guard,
+                        )
+                    ),
+                    fixed(
+                        partial(
+                            ArchiveProvenancePackIndexFinalizer,
                             self._session_factory,
                             collection_id=claim.collection_id,
                             config=self._config,
@@ -4798,6 +4809,60 @@ class SqlAlchemyCollectionUploadService:
                     {
                         "section": "structure",
                         "after_object_id": rows[-1].object_id,
+                        "next_order": order,
+                    },
+                )
+            else:
+                _set_catalog_cursor(
+                    upload, {"section": "pack-index", "next_sequence": 0, "next_order": order}
+                )
+            return
+        if section == "pack-index":
+            from riverhog_core.catalog_provenance_publication_models import (
+                CollectionUploadProvenancePackIndexPublicationRecord as PackIndexPage,
+            )
+
+            from .archive_provenance_pack_index_checkpoint import (
+                ArchiveProvenancePackIndexSource,
+                completed_pack_directory,
+            )
+
+            completed_pack_directory(session, upload)
+            sequence = _cursor_nonnegative_int(cursor, "next_sequence")
+            page_sequences = list(
+                session.scalars(
+                    select(PackIndexPage.sequence)
+                    .where(
+                        PackIndexPage.collection_id == upload.collection_id,
+                        PackIndexPage.sequence >= sequence,
+                    )
+                    .order_by(PackIndexPage.sequence)
+                    .limit(_FINALIZATION_FILE_BATCH)
+                )
+            )
+            order = _cursor_nonnegative_int(cursor, "next_order")
+            for current_sequence in page_sequences:
+                current = ArchiveProvenancePackIndexSource.load(
+                    session, upload.collection_id, current_sequence
+                ).received(session)
+                if current is None:
+                    raise RuntimeError("catalog provenance directory receipt is unavailable")
+                session.add(
+                    _catalog_small_archive_object(
+                        session=session,
+                        upload=upload,
+                        current=current,
+                        object_order=order,
+                        verified_at=now,
+                    )
+                )
+                order += 1
+            if page_sequences:
+                _set_catalog_cursor(
+                    upload,
+                    {
+                        "section": "pack-index",
+                        "next_sequence": page_sequences[-1] + 1,
                         "next_order": order,
                     },
                 )

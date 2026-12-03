@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import (
     CheckConstraint,
     ForeignKeyConstraint,
+    Index,
     Integer,
     String,
     Text,
@@ -102,6 +103,13 @@ class CollectionUploadProvenancePackPublicationRecord(Base):
             ["collection_id"], ["collection_uploads.collection_id"], ondelete="CASCADE"
         ),
         CheckConstraint("length(source_json) > 0", name="ck_provenance_pack_publication_source"),
+        Index(
+            "ix_provenance_pack_pending",
+            "collection_id",
+            "pack_id",
+            sqlite_where=receipt_json.is_(None),
+            postgresql_where=receipt_json.is_(None),
+        ),
     )
 
 
@@ -134,5 +142,53 @@ class CollectionUploadProvenancePackedObjectRecord(Base):
             "plaintext_offset >= 0 AND plaintext_bytes > 0 "
             "AND (plaintext_offset + plaintext_bytes) <= 8388608",
             name="ck_provenance_packed_logical_extent",
+        ),
+    )
+
+
+class CollectionUploadProvenancePackDirectoryRecord(Base):
+    """Frozen physical pack set and once-only received directory cursor."""
+
+    __tablename__ = "collection_upload_provenance_pack_directories"
+
+    collection_id: Mapped[int] = mapped_column(COLLECTION_ID_TYPE, primary_key=True)
+    source_json: Mapped[str] = mapped_column(Text)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    next_sequence: Mapped[int] = mapped_column(archive_sequence_type())
+    after_pack_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    hash_state: Mapped[str] = mapped_column(Text)
+    last_progress_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    completion_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["collection_id"], ["collection_uploads.collection_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint("length(source_json) > 0", name="ck_provenance_pack_directory_source"),
+    )
+
+
+class CollectionUploadProvenancePackIndexPublicationRecord(Base):
+    """One bounded original directory page with physical and cursor receipts."""
+
+    __tablename__ = "collection_upload_provenance_pack_index_publications"
+
+    collection_id: Mapped[int] = mapped_column(COLLECTION_ID_TYPE, primary_key=True)
+    sequence: Mapped[int] = mapped_column(archive_sequence_type(), primary_key=True)
+    document_json: Mapped[str] = mapped_column(Text)
+    source_json: Mapped[str] = mapped_column(Text)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    receipt_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    progress_receipt_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["collection_id"],
+            ["collection_upload_provenance_pack_directories.collection_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "length(document_json) > 0 AND length(source_json) > 0",
+            name="ck_provenance_pack_index_source",
         ),
     )

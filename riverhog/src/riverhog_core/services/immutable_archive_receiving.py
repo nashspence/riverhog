@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from threading import Lock
 
-from riverhog_archive_contracts.provenance_packing import PROVENANCE_PACK_FORMAT
+from riverhog_archive_contracts.provenance_packing import (
+    PROVENANCE_PACK_FORMAT,
+    PROVENANCE_PACK_INDEX_FORMAT,
+)
 from riverhog_protocol import (
     COLLECTION_DESCRIPTION_DOCUMENT_FORMAT,
     COLLECTION_TAG_HEAD_FORMAT,
@@ -48,6 +51,9 @@ from riverhog_core.services.archive_provenance_journal_checkpoint import (
     ArchiveProvenanceJournalSource,
 )
 from riverhog_core.services.archive_provenance_pack_checkpoint import ArchiveProvenancePackSource
+from riverhog_core.services.archive_provenance_pack_index_checkpoint import (
+    ArchiveProvenancePackIndexSource,
+)
 from riverhog_core.services.archive_provenance_structure_checkpoint import (
     ArchiveProvenanceStructureSource,
 )
@@ -65,6 +71,8 @@ from riverhog_core.services.immutable_archive_writes import ImmutableArchiveSour
 
 def _source(session: Session, prepared: PreparedImmutableArchiveObject) -> ImmutableArchiveSource:
     format_name = prepared.operation.request.required_identity_assertions.get("riverhog-format")
+    if format_name == PROVENANCE_PACK_INDEX_FORMAT + "+age":
+        return ArchiveProvenancePackIndexSource.from_prepared(session, prepared)
     if format_name == PROVENANCE_PACK_FORMAT + "+age":
         return ArchiveProvenancePackSource.from_prepared(session, prepared)
     if format_name == COLLECTION_TAG_NODE_FORMAT:

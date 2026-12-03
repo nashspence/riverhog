@@ -329,7 +329,7 @@ class ProvenancePackIndexPage:
 
 
 class _Hash(Protocol):
-    def update(self, value: bytes) -> None: ...
+    def update(self, value: bytes, /) -> object: ...
 
 
 def update_provenance_pack_index_commitment(digest: _Hash, page: ProvenancePackIndexPage) -> None:
