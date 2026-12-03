@@ -175,3 +175,40 @@ def test_publication_requires_explicit_hint_or_omission_before_network() -> None
         "output",
         "clip.mkv",
     ]
+
+
+@pytest.mark.parametrize("source_context", [{}, {"details": "x" * 70000}])
+def test_member_journal_validates_each_written_frame_once(monkeypatch, source_context):
+    from riverhog_provenance._entry_replay import EntryReplay
+
+    observed = BoundedSourceObserver().observe(BytesSource(b"distinct measured content"))
+    frames, stores = [], []
+    admit = EntryReplay.admit
+
+    def receive_frame(self, frame, budget):
+        frames.append(frame.sha256)
+        return admit(self, frame, budget)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(EntryReplay, "admit", receive_frame)
+        produced = build_member_journal(
+            member=ArtifactMemberIdentityDocument(
+                artifact_id="a3" * 32,
+                bytes=str(len(b"distinct measured content")),
+                sha256=hashlib.sha256(b"distinct measured content").hexdigest(),
+            ),
+            observation=observed,
+            delivery_context_id="urn:uuid:ba123103-fd14-4813-b2d9-b83859e36f31",
+            attribution=ProducerAttribution(
+                "example", "example", "v1", "event-1", "example", source_context, "f2" * 32
+            ),
+            materialization_hint=None,
+            on_storage_open=stores.append,
+        )
+    with validate_journal(
+        produced.content,
+        catalog=observed.catalog.with_contracts((collection_production_contract(),)),
+    ) as summary:
+        assert frames == [frame.sha256 for frame in summary.frames]
+        assert produced.binding.journal.model_dump(mode="json") == summary.anchor
+    assert stores and all(store.cleanup_complete and store.storage_received for store in stores)

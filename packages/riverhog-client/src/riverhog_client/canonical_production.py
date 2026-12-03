@@ -37,12 +37,11 @@ from riverhog_provenance import (
     JournalStore,
     ObservationResult,
     assertion,
-    create_journal,
     evidence,
     new_id,
     reference,
     software_agent_id,
-    write_assertion_batches,
+    write_journal,
 )
 from riverhog_provenance_contracts import ExternalReference, require_canonical_uuid_urn
 
@@ -318,14 +317,6 @@ def build_member_journal(
         )
     )
     catalog = observation.catalog.with_contracts((collection_production_contract(),))
-    raw = create_journal(
-        graph,
-        recorded_by_agent_id=producer_agent_id,
-        journal_id=journal_id,
-        catalog=catalog,
-        connection_factory=connection_factory,
-        on_storage_open=on_storage_open,
-    )
 
     def fragment_batches() -> Iterable[dict[str, Any]]:
         fragment_rows: list[dict[str, Any]] = []
@@ -361,10 +352,11 @@ def build_member_journal(
 
     with (
         io.BytesIO() as destination,
-        write_assertion_batches(
+        write_journal(
             destination,
-            raw,
-            fragment_batches(),
+            graph,
+            batches=fragment_batches(),
+            journal_id=journal_id,
             recorded_by_agent_id=producer_agent_id,
             catalog=catalog,
             connection_factory=connection_factory,

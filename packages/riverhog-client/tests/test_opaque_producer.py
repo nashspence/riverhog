@@ -107,9 +107,9 @@ def test_public_producer_prepares_sql_before_remote_creation_and_cold_replays_na
     )
     assert proof["root_deferred"] >= 1 and proof["member_calls"] >= 1
     assert proof["observations"] == proof["remote_create_calls"] == 1
-    assert proof["provenance_connections"] == proof["provenance_close_calls"] == 2
+    assert proof["provenance_connections"] == proof["provenance_close_calls"] == 1
     assert proof["provenance_connection_peak"] == proof["provenance_connections_released"] == 1
-    assert proof["provenance_handles"] == 4 and proof["provenance_replay_opens"] == 0
+    assert proof["provenance_handles"] == 2 and proof["provenance_replay_opens"] == 0
     record_testsuite_property(
         "producer_provenance_admission",
         json.dumps({key: value for key, value in proof.items() if key.startswith("provenance_")}),
