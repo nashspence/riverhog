@@ -111,7 +111,7 @@ def test_archive_maintenance_sweep_recovers_and_processes_collection_finalizatio
     lifecycle_events.reap_expired_contexts.assert_called_once_with()
 
 
-def test_execution_poll_receives_originals_without_fresh_finalization_admission() -> None:
+def test_execution_poll_uses_receiving_cadence() -> None:
     finalizations = Mock(side_effect=[0, 1])
     container = cast(
         ServiceContainer,
@@ -122,7 +122,7 @@ def test_execution_poll_receives_originals_without_fresh_finalization_admission(
     assert not api_app._process_archive_maintenance(container, execution_only=True)
     assert api_app._process_archive_maintenance(container, execution_only=True)
     assert finalizations.call_count == 2
-    finalizations.assert_called_with(limit=1, admit=False)
+    finalizations.assert_called_with(limit=1, receiving_poll=True)
 
 
 def test_archive_maintenance_drains_bounded_progress_before_idle_interval(monkeypatch) -> None:

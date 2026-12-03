@@ -3571,16 +3571,16 @@ class SqlAlchemyCollectionUploadService:
         """A local poll hint; this grants no provider closure or global quiescence."""
         return self._archive_execution.has_unreceived_work()
 
-    def process_due_finalizations(self, *, limit: int = 1, admit: bool = True) -> int:
+    def process_due_finalizations(self, *, limit: int = 1, receiving_poll: bool = False) -> int:
         if limit < 1:
             return 0
         # Receive joined physical results and original workflow feedback before
         # any fresh candidate can acquire another durable claim.
         progressed = self.process_due_archive_uploads(limit=limit)
-        if not admit:
-            # Short execution polls keep original receiving and terminal work
-            # responsive. Fresh readiness, due selection and primary retirement
-            # admission belong to the ordinary wake or timer sweep.
+        if receiving_poll and not progressed:
+            # Idle polls need no fresh catalog discovery. Actual receiving keeps
+            # finalization's existing next-admission opportunity before another
+            # full sweep can submit early custody for the same construction.
             return progressed
         self._primary_facts_cleanup_turn = not self._primary_facts_cleanup_turn
         cleanup_first = self._primary_facts_cleanup_turn

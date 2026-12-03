@@ -113,7 +113,9 @@ def _process_archive_maintenance(
     execution_only: bool = False,
 ) -> bool:
     if execution_only:
-        return container.collection_uploads.process_due_finalizations(limit=1, admit=False) > 0
+        return (
+            container.collection_uploads.process_due_finalizations(limit=1, receiving_poll=True) > 0
+        )
     progressed = 0
     if startup_recovery:
         requeued_finalizations = (

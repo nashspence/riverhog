@@ -100,7 +100,7 @@ def test_idle_reaper_activates_committed_work_and_keeps_original_until_join(
                 progressed = original_process(
                     container, startup_recovery=startup_recovery, execution_only=execution_only
                 )
-                if execution_only:
+                if execution_only and not progressed:
                     assert len(fresh_admissions) == before
                 else:
                     assert set(fresh_admissions[before:]) == {
@@ -183,7 +183,7 @@ def test_idle_reaper_activates_committed_work_and_keeps_original_until_join(
                 actual_join(timeout)
 
             monkeypatch.setattr(original.worker, "join", joined)
-            assert service.process_due_finalizations(limit=1, admit=False) >= 1
+            assert service.process_due_archive_uploads(limit=1) >= 1
             assert len(received) == 1
             assert received[0]._future is original.future
             assert received[0].result() is original.future.result()

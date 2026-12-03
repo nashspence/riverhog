@@ -152,7 +152,7 @@ def test_receiving_polls_do_not_discover_fresh_due_backlogs(
             turn = service._primary_facts_cleanup_turn
             with sqlite_work(service) as work:
                 for _ in range(4):
-                    assert service.process_due_finalizations(limit=1, admit=False) == 0
+                    assert service.process_due_finalizations(limit=1, receiving_poll=True) == 0
             assert service._primary_facts_cleanup_turn is turn
         # A later ordinary sweep still sees every due parent. Receiving did not
         # claim, rewrite, discard or consume any of the discovery cursor.
@@ -162,3 +162,25 @@ def test_receiving_polls_do_not_discover_fresh_due_backlogs(
         record_property("due_parents", len(expected))
         record_property("receiving_polls", 4)
         record_property("receiving_sqlite_vm_steps", work["vm_steps"])
+
+
+def test_received_progress_keeps_finalization_admission_before_the_next_full_sweep(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from riverhog_core.services.collection_uploads import SqlAlchemyCollectionUploadService
+
+    service = object.__new__(SqlAlchemyCollectionUploadService)
+    service._primary_facts_cleanup_turn = False
+    service._primary_facts_retirement = SimpleNamespace(advance=Mock(return_value=0))
+    service._finalization_due = SimpleNamespace(select=Mock(return_value=()))
+    receive = Mock(return_value=1)
+    schedule = Mock(return_value=0)
+    monkeypatch.setattr(service, "process_due_archive_uploads", receive)
+    monkeypatch.setattr(service, "_schedule_ready_finalizations", schedule)
+    assert service.process_due_finalizations(limit=1, receiving_poll=True) == 1
+    receive.assert_called_once_with(limit=1)
+    schedule.assert_called_once_with(limit=100)
+    service._finalization_due.select.assert_called_once()
+    service._primary_facts_retirement.advance.assert_called_once_with(limit=1)
+    assert service._primary_facts_cleanup_turn is True
