@@ -54,7 +54,7 @@ jobs:
                   "elapsed_seconds": time.monotonic() - started,
                   "original_exit_status": original.returncode,
                   "bytes": size, "sha256": digest,
-                  "http_failures": sorted(set(re.findall(r"\b(?:502|503|504)\b", original.stderr))),
+                  "http_failures": sorted(set(re.findall(r"\b(?:502|503|504)\b", original.stderr + original.stdout))),
                   "complete_response_received": original.returncode == 0 and size > 0,
               }
               if target.exists():
