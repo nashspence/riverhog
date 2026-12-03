@@ -1,55 +1,101 @@
-name: Production publication and recovery observation
+name: Pinned Ubuntu snapshot transport diagnostic
 'on':
   workflow_dispatch:
-    inputs:
-      members:
-        description: Members in one actual collection; this diagnostic supplies no budget verdict.
-        type: choice
-        options: ['1', '4', '16']
-        default: '4'
-        required: true
 permissions:
   contents: read
 concurrency:
-  group: publication-observation-${{ github.ref }}
+  group: snapshot-transport-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  observation:
+  diagnostic:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      PYTHONDONTWRITEBYTECODE: '1'
-      PROFILE_MEMBERS: ${{ inputs.members }}
+    timeout-minutes: 8
     steps:
-      - name: Check out the measured source
+      - name: Check out the exact diagnostic source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Install repository toolchain
-        uses: jdx/mise-action@9e7f7633ff6f6d6048a9418a68d48f288f50eb14
-      - name: Configure Docker engine
-        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1
-        with:
-          version: v29.3.1
-      - name: Observe one complete publication and archive-only recovery
+      - name: Receive bounded full-file transport observations
         shell: bash
         env:
-          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/publication-profile-venv
-          PROFILE_OUTPUT: ${{ runner.temp }}/publication-observation
-          RIVERHOG_CI_TIMING_DIR: ${{ runner.temp }}/publication-observation/make-timing
+          PROBE_RESULT: ${{ runner.temp }}/snapshot-transport.json
         run: |
-          mkdir -p "$PROFILE_OUTPUT"
-          make --silent profile args="--scenario production-publication-and-recovery --workload many-small-files --payload-bytes $((PROFILE_MEMBERS * 65536)) --items $PROFILE_MEMBERS -- python -m scripts.production_publication_profile --members $PROFILE_MEMBERS --output $PROFILE_OUTPUT/raw" > "$PROFILE_OUTPUT/command-profile.json"
-      - name: Retain controlled observations and receiving receipts
+          python3 - <<'PY'
+          import concurrent.futures
+          import hashlib
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import tempfile
+          import time
+          from pathlib import Path
+
+          base = "https://snapshot.ubuntu.com/ubuntu/20260924T160000Z/"
+          objects = {
+              "liberror": ("pool/main/libe/liberror-perl/liberror-perl_0.17029-2_all.deb", 25632),
+              "libopus": ("pool/main/o/opus/libopus0_1.4-1build1_amd64.deb", 208122),
+          }
+          root = Path(tempfile.mkdtemp(prefix="snapshot-transport-", dir=os.environ["RUNNER_TEMP"]))
+          records = []
+
+          def observe(label, key, transport):
+              path, expected = objects[key]
+              target = root / (label + ".deb")
+              url = base + path
+              if transport == "curl":
+                  command = ["curl", "--silent", "--show-error", "--fail", "--location",
+                             "--retry", "0", "--max-filesize", "2097152", "--connect-timeout", "10",
+                             "--max-time", "25", "--output", str(target), "--write-out", "%{http_code}", url]
+              else:
+                  command = ["timeout", "--signal=TERM", "--kill-after=5s", "35s",
+                             "/usr/lib/apt/apt-helper", "-qq", "-o", "Acquire::Retries=0",
+                             "-o", "Acquire::https::Timeout=15", "download-file", url, str(target)]
+              started = time.monotonic()
+              original = subprocess.run(command, capture_output=True, text=True)
+              body = target.read_bytes() if target.exists() else b""
+              result = {
+                  "label": label, "transport": transport, "url": url,
+                  "elapsed_seconds": time.monotonic() - started,
+                  "original_exit_status": original.returncode,
+                  "http_status": original.stdout.strip() if transport == "curl" else None,
+                  "bytes": len(body), "expected_bytes": expected,
+                  "sha256": hashlib.sha256(body).hexdigest() if body else None,
+                  "http_failures": sorted(set(re.findall(r"\b(?:502|503|504)\b", original.stderr))),
+                  "complete_expected_extent": original.returncode == 0 and len(body) == expected,
+              }
+              if target.exists():
+                  target.unlink()
+              return result
+
+          try:
+              for key in objects:
+                  records.append(observe("curl-" + key, key, "curl"))
+                  records.append(observe("apt-" + key, key, "apt"))
+              with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                  futures = [pool.submit(observe, "parallel-apt-" + key, key, "apt") for key in objects]
+                  records.extend(future.result() for future in futures)
+          finally:
+              shutil.rmtree(root)
+          result = {
+              "format": "pinned-snapshot-transport-diagnostic/v1",
+              "source_sha": os.environ["GITHUB_SHA"],
+              "qualified_product": False,
+              "records": records,
+              "pending_originals": [],
+              "workspace_cleanup_received": not root.exists(),
+          }
+          Path(os.environ["PROBE_RESULT"]).write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps({"received_observations": len(records), "qualified_product": False,
+                            "workspace_cleanup_received": result["workspace_cleanup_received"]}))
+          PY
+      - name: Retain sanitized transport receipts
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: publication-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/publication-observation/command-profile.json
-            ${{ runner.temp }}/publication-observation/raw/*/result.json
-            ${{ runner.temp }}/publication-observation/raw/*/phase.json
-            ${{ runner.temp }}/publication-observation/make-timing/**/*.json
+          name: snapshot-transport-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/snapshot-transport.json
           if-no-files-found: error
           retention-days: 7
