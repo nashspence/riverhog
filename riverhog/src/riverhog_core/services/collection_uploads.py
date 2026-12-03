@@ -521,6 +521,9 @@ class SqlAlchemyCollectionUploadService:
         transfer_resources: ArchiveTransferResources | None = None,
     ) -> None:
         self._config = config
+        tuning = throughput_tuning or config.throughput_tuning
+        self._throughput = tuning
+        self._resources = transfer_resources or ArchiveTransferResources.from_tuning(tuning)
         self._archive_stores = archive_stores
         self._retrieval_cache = retrieval_cache
         self._cache_upload_candidates = cache_upload_candidates
@@ -586,6 +589,9 @@ class SqlAlchemyCollectionUploadService:
             self._archive_finalizers,
             config=config,
             archive_stores=archive_stores,
+            execution=self._archive_execution,
+            retention=self._archive_retention,
+            resources=self._resources,
         )
         from .archive_upload_terminal_observation import ArchiveUploadTerminalObservation
 
@@ -661,9 +667,6 @@ class SqlAlchemyCollectionUploadService:
             config,
             session_factory=self._session_factory,
         )
-        tuning = throughput_tuning or config.throughput_tuning
-        self._throughput = tuning
-        self._resources = transfer_resources or ArchiveTransferResources.from_tuning(tuning)
         self._age_sessions = {
             passphrase_id: ResumableAgeSessionCache(
                 passphrase,
@@ -3933,6 +3936,9 @@ class SqlAlchemyCollectionUploadService:
                             config=self._config,
                             archive_stores=self._archive_stores,
                             forward_guard=claim.guard,
+                            execution=self._archive_execution,
+                            retention=self._archive_retention,
+                            resources=self._resources,
                         )
                     ),
                     fixed(partial(self._catalog_finalization_owner, claim, kind="artifact-tree")),

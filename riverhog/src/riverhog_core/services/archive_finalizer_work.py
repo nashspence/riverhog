@@ -19,6 +19,7 @@ from riverhog_core.catalog_db import SessionFactory, catalog_write_contention, s
 from riverhog_core.catalog_models import CollectionUploadRecord
 from riverhog_core.runtime_config import RuntimeConfig
 from riverhog_core.services.archive_authority_finalizer import ArchiveAuthorityFinalizer
+from riverhog_core.services.archive_construction_retention import ArchiveConstructionRetention
 from riverhog_core.services.archive_finalizer_progress import ArchiveFinalizerProgress
 from riverhog_core.services.archive_finalizer_registry import (
     ArchiveFinalizerRegistry,
@@ -41,7 +42,8 @@ from riverhog_core.services.archive_provenance_volume_finalizer import (
 )
 from riverhog_core.services.archive_volume_metadata_finalizer import ArchiveVolumeMetadataFinalizer
 from riverhog_core.services.archive_write_admission import Guard, _writer
-from riverhog_core.services.physical_execution import PhysicalExecutionKey
+from riverhog_core.services.physical_execution import PhysicalExecutionKey, PhysicalExecutionOwner
+from riverhog_core.throughput import ArchiveTransferResources
 
 MetadataFinalizerKind = Literal[
     "archive-volumes",
@@ -94,11 +96,17 @@ class ArchiveFinalizerWork:
         *,
         config: RuntimeConfig,
         archive_stores: ArchiveStoreRegistry,
+        execution: PhysicalExecutionOwner,
+        retention: ArchiveConstructionRetention,
+        resources: ArchiveTransferResources,
     ) -> None:
         self._factory = factory
         self._registry = registry
         self._config = config
         self._archive_stores = archive_stores
+        self._execution = execution
+        self._retention = retention
+        self._resources = resources
 
     def _submit(
         self,
@@ -224,6 +232,9 @@ class ArchiveFinalizerWork:
             config=self._config,
             archive_stores=self._archive_stores,
             forward_guard=forward_guard,
+            execution=self._execution,
+            retention=self._retention,
+            resources=self._resources,
         )
         return self._submit(
             collection_id,

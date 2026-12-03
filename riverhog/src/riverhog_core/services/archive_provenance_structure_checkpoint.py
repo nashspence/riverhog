@@ -145,8 +145,11 @@ class ArchiveProvenanceStructureSource:
         forward_guard: Guard,
         grants: ArchiveWriteGrants,
         selected_object_id: str | None = None,
+        after_object_id: str | None = None,
     ) -> ArchiveProvenanceStructureSource | None:
-        """Select one pending source under the caller's current key or claim."""
+        """Select one indexed pending source under the caller's current key or claim."""
+        if selected_object_id is not None and after_object_id is not None:
+            raise ValueError("exact structural selection cannot also seek a next source")
         _writer(session)
         forward_guard(session)
         upload = _upload(session, collection_id)
@@ -164,6 +167,8 @@ class ArchiveProvenanceStructureSource:
         )
         if selected_object_id is not None:
             statement = statement.where(Structure.object_id == selected_object_id)
+        if after_object_id is not None:
+            statement = statement.where(Structure.object_id > after_object_id)
         row = session.scalar(statement.order_by(Structure.object_id).limit(1).with_for_update())
         if row is None:
             return None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from riverhog_age import encrypt_age_scrypt
@@ -33,6 +34,7 @@ from riverhog_core.archive_formats import (
 )
 from riverhog_core.domain.archive import SealedProvenanceObject
 from riverhog_core.ports.archive_objects import ImmutableArchiveObjectStore, ImmutableObjectReceipt
+from riverhog_core.throughput import TransferConcurrencyGate
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,12 +253,14 @@ class ArchiveProvenancePublisher:
         object_store: ImmutableArchiveObjectStore,
         passphrase: str,
         scrypt_log_n: int,
+        derivation_gate: TransferConcurrencyGate | None = None,
     ) -> None:
         if not passphrase:
             raise ValueError("archive passphrase must not be empty")
         self._object_store = object_store
         self._passphrase = passphrase
         self._scrypt_log_n = scrypt_log_n
+        self._derivation_gate = derivation_gate
 
     def publish_volume(
         self,
@@ -341,9 +345,19 @@ class ArchiveProvenancePublisher:
 
     def publish_object(self, publication: ArchiveProvenancePublication) -> SealedProvenanceObject:
         """Publish exactly one physical object from its format-owned identity."""
-        ciphertext = encrypt_age_scrypt(
-            publication.plaintext, self._passphrase, log_n=self._scrypt_log_n
-        )
+        gate = self._derivation_gate
+        with gate.reserve(measure_timing=False) if gate is not None else nullcontext():
+            ciphertext = encrypt_age_scrypt(
+                publication.plaintext, self._passphrase, log_n=self._scrypt_log_n
+            )
+        return self.publish_encoded(publication, ciphertext)
+
+    def publish_encoded(
+        self, publication: ArchiveProvenancePublication, ciphertext: bytes
+    ) -> SealedProvenanceObject:
+        """Publish original encoded bytes through the same current write authority."""
+        if not isinstance(ciphertext, bytes):
+            raise TypeError("archive provenance ciphertext must be immutable bytes")
         request = publication.request(ciphertext)
         receipt = self._object_store.put_immutable_object(
             object_path=request.object_path,

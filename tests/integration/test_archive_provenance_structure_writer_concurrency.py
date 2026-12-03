@@ -105,3 +105,26 @@ def test_postgres_pending_structure_selection_rechecks_authority_after_observed_
             event.remove(engine, "before_cursor_execute", capture)
         assert not original.owner.has_pending and _count(f.case) == 0
         assert f.calls == {"observe": 0, "execute": 0}
+
+
+@pytest.mark.parametrize("mode", ("direct", "http"))
+def test_postgres_fixed_pair_overlaps_encoding_with_serial_received_effects(
+    database_url, tmp_path, monkeypatch, mode
+):
+    from tests.unit.test_archive_provenance_structure_writer import (
+        test_fixed_pair_overlaps_real_encoding_but_receives_serial_provider_effects as exercise,
+    )
+
+    exercise(tmp_path, monkeypatch, mode, database_url=database_url)
+
+
+@pytest.mark.parametrize("phase", ("report", "retirement"))
+@pytest.mark.parametrize("committed", (False, True))
+def test_postgres_failed_pair_receives_only_its_original_before_new_selection(
+    database_url, tmp_path, monkeypatch, phase, committed
+):
+    from tests.unit.test_archive_provenance_structure_writer import (
+        test_failed_pair_discards_unused_encoding_after_original_receiving as exercise,
+    )
+
+    exercise(tmp_path, monkeypatch, phase, committed, database_url=database_url)
