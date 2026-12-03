@@ -229,13 +229,7 @@ class ArchiveProvenanceAuthoritySource:
             raise Conflict("provenance authority admission is closed")
         if (
             upload.provenance_archive_next_artifact_order != upload.artifact_count
-            or volumes.next_provenance_publication_journal(
-                session,
-                upload.collection_id,
-                current_journal_id=upload.provenance_archive_current_journal_id,
-                last_journal_id=upload.provenance_archive_last_journal_id,
-            )
-            is not None
+            or volumes.next_provenance_publication_journal(session, upload) is not None
         ):
             raise Conflict("provenance authority corpus traversal is incomplete")
         # Initial terminal selection verifies the last actual bounded volume

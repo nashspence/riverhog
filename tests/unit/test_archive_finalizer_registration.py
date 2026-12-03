@@ -167,18 +167,7 @@ def test_closed_gate_resumes_only_original_unacknowledged_workflow_feedback(tmp_
 def test_retired_parent_can_receive_only_its_original_workflow_reply(tmp_path, monkeypatch):
     with _metadata_case(tmp_path, monkeypatch, count=1) as (case, claim):
         service = case.service
-        # Setup observes the actual terminal boundary one useful step at a time;
-        # an ordinary pulse may now complete and retire the parent in one visit.
-        create = service._finalization_owner
-        with monkeypatch.context() as setup:
-
-            def one_step(*args, **kwargs):
-                owner = create(*args, **kwargs)
-                owner._work_limit = 1
-                return owner
-
-            setup.setattr(service, "_finalization_owner", one_step)
-            _until(case, claim, lambda upload: upload.catalog_phase == "terminal")
+        _until(case, claim, lambda upload: upload.catalog_phase == "terminal")
         actual = service._requeue_finalization_step
         received = []
 
