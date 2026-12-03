@@ -980,32 +980,41 @@ def test_mandatory_primary_and_member_history_survive_encrypted_archive_publicat
     )
     assert [item["artifact_id"] for item in listed["artifacts"]] == sorted(contents)
     archive_reader = provenance._archives.reader(collection_id, attribution=None)
-    summary = archive_reader.scan()
-    assert summary.root.identity == finalized["provenance_identity"]
-    for artifact_id, primary in produced.items():
-        shown = provenance.get_artifact(collection_id, ArtifactId(artifact_id), principal=reader)
-        binding = MemberHistoryBinding.from_mapping(shown["history_binding"])
-        assert shown["binding"] == primary.binding.model_dump(mode="json")
-        assert (
-            b"".join(
-                provenance.iter_journal_range(collection_id, primary.journal_id, principal=reader)
+    with archive_reader.prepared():
+        summary = archive_reader.scan()
+        assert summary.root.identity == finalized["provenance_identity"]
+        for artifact_id, primary in produced.items():
+            shown = provenance.get_artifact(
+                collection_id, ArtifactId(artifact_id), principal=reader
             )
-            == primary.content
-        )
-        assert provenance.journal_metadata(collection_id, primary.journal_id, principal=reader) == (
-            len(primary.content),
-            hashlib.sha256(primary.content).hexdigest(),
-        )
-        for extent in (BOUND_HISTORY_EXTENT, RETAINED_HISTORY_EXTENT):
-            with MemberHistoryClosure(
-                archive_reader.history_store(),
-                lambda journal_id, size: archive_reader.iter_journal_range(journal_id, size=size),
-                member_role=COLLECTION_MEMBER_ROLE,
-            ) as closure:
-                closure.resolve(binding, extent=extent)
-                anchors = tuple(closure.journal_anchors())
-                assert len(anchors) == 1 and anchors[0].journal_id == primary.journal_id
-                assert tuple(closure.structure_objects())
+            binding = MemberHistoryBinding.from_mapping(shown["history_binding"])
+            assert shown["binding"] == primary.binding.model_dump(mode="json")
+            assert (
+                b"".join(
+                    provenance.iter_journal_range(
+                        collection_id, primary.journal_id, principal=reader
+                    )
+                )
+                == primary.content
+            )
+            assert provenance.journal_metadata(
+                collection_id, primary.journal_id, principal=reader
+            ) == (
+                len(primary.content),
+                hashlib.sha256(primary.content).hexdigest(),
+            )
+            for extent in (BOUND_HISTORY_EXTENT, RETAINED_HISTORY_EXTENT):
+                with MemberHistoryClosure(
+                    archive_reader.history_store(),
+                    lambda journal_id, size: archive_reader.iter_journal_range(
+                        journal_id, size=size
+                    ),
+                    member_role=COLLECTION_MEMBER_ROLE,
+                ) as closure:
+                    closure.resolve(binding, extent=extent)
+                    anchors = tuple(closure.journal_anchors())
+                    assert len(anchors) == 1 and anchors[0].journal_id == primary.journal_id
+                    assert tuple(closure.structure_objects())
     # Export permission remains distinct from read permission and catalog visibility.
     catalog_only = Principal(
         id="catalog",

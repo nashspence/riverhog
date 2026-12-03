@@ -18,6 +18,12 @@ from riverhog_archive_contracts import (
     provenance_payload_object_path,
     source_binding_proof_object_path,
 )
+from riverhog_archive_contracts.provenance_packing import (
+    PROVENANCE_PACK_BYTES_MAX,
+    PackedProvenanceObject,
+    ProvenancePackDescriptor,
+    provenance_pack_object_path,
+)
 from riverhog_protocol.paths import validate_canonical_relpath
 from riverhog_storage_adapter_protocol import SmallObjectWriteRequest
 
@@ -31,7 +37,7 @@ from riverhog_core.archive_formats import (
     PROVENANCE_TERMINAL_STORAGE_FORMAT,
     PROVENANCE_VOLUME_METADATA_STORAGE_FORMAT,
 )
-from riverhog_core.domain.archive import SealedProvenanceObject
+from riverhog_core.domain.archive import SealedPackedProvenanceObject, SealedProvenanceObject
 from riverhog_core.ports.archive_objects import ImmutableArchiveObjectStore, ImmutableObjectReceipt
 
 
@@ -239,6 +245,92 @@ class ArchiveProvenancePublication:
             stored_sha256=receipt.stored_sha256,
             revision=receipt.revision,
             completed_at=receipt.completed_at,
+        )
+
+    def packed_receipt(
+        self,
+        descriptor: ProvenancePackDescriptor,
+        item: PackedProvenanceObject,
+        physical: SealedProvenanceObject,
+    ) -> SealedPackedProvenanceObject:
+        if (item.relative_path, item.bytes, item.sha256) != (
+            self.relative_path,
+            len(self.plaintext),
+            self.plaintext_sha256,
+        ):
+            raise ValueError("packed provenance locator differs from its logical source")
+        if (
+            physical.object_id,
+            physical.kind,
+            physical.relative_path,
+            physical.plaintext_bytes,
+            physical.plaintext_sha256,
+        ) != (
+            "provenance-pack-" + descriptor.identity,
+            "provenance-pack",
+            descriptor.relative_path,
+            descriptor.bytes,
+            descriptor.sha256,
+        ):
+            raise ValueError("packed provenance physical receipt differs from its exact plan")
+        return SealedPackedProvenanceObject(
+            self.object_id,
+            self.kind,
+            self.relative_path,
+            len(self.plaintext),
+            self.plaintext_sha256,
+            physical.stored_bytes,
+            physical.stored_sha256,
+            physical.revision,
+            physical.completed_at,
+            descriptor.identity,
+            descriptor.bytes,
+            descriptor.sha256,
+            item.offset,
+        )
+
+    def project_receipt(self, receipt: SealedProvenanceObject) -> SealedProvenanceObject:
+        """Validate logical identity without inventing a write at its logical path.
+
+        A packed projection additionally needs the owning catalog's exact point
+        locator and actual physical receipt; this method alone grants no custody.
+        """
+        if isinstance(receipt, SealedPackedProvenanceObject):
+            item = PackedProvenanceObject(
+                self.relative_path, receipt.pack_offset, len(self.plaintext), self.plaintext_sha256
+            )
+            provenance_pack_object_path(receipt.pack_id)
+            provenance_pack_object_path(receipt.pack_sha256)
+            if (
+                type(receipt.pack_bytes) is not int
+                or not item.offset + item.bytes <= receipt.pack_bytes <= PROVENANCE_PACK_BYTES_MAX
+                or receipt.stored_bytes < 1
+            ):
+                raise ValueError("packed provenance receipt extent is invalid")
+            return SealedPackedProvenanceObject(
+                self.object_id,
+                self.kind,
+                self.relative_path,
+                len(self.plaintext),
+                self.plaintext_sha256,
+                receipt.stored_bytes,
+                receipt.stored_sha256,
+                receipt.revision,
+                receipt.completed_at,
+                receipt.pack_id,
+                receipt.pack_bytes,
+                receipt.pack_sha256,
+                receipt.pack_offset,
+            )
+        return self.sealed_receipt(
+            ImmutableObjectReceipt(
+                object_path=self.object_path,
+                revision=receipt.revision,
+                entity_token=None,
+                stored_bytes=receipt.stored_bytes,
+                stored_sha256=receipt.stored_sha256,
+                completed_at=receipt.completed_at,
+            )
         )
 
 

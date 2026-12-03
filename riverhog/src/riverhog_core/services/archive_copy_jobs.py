@@ -15,8 +15,13 @@ from typing import Any
 from http_api_contracts import closed_literal_values
 from riverhog_age import UploadState
 from riverhog_archive_contracts import (
+    parse_archive_sequence,
     provenance_payload_object_path,
     provenance_structure_object_path,
+)
+from riverhog_archive_contracts.provenance_packing import (
+    provenance_pack_index_object_path,
+    provenance_pack_object_path,
 )
 from riverhog_canonical_json import format_scalar
 from riverhog_protocol import ArchiveCopyJobSort, SortOrder
@@ -102,6 +107,8 @@ _COPY_OBJECT_KINDS = frozenset(
         "volume-metadata",
         "volume-terminal",
         "provenance-root",
+        "provenance-pack",
+        "provenance-pack-index",
         "provenance-volume-metadata",
         "provenance-terminal",
         "provenance-bindings",
@@ -1619,6 +1626,8 @@ class SqlAlchemyArchiveCopyJobService:
                 "volume-metadata": "application/vnd.riverhog.collection-volume+age",
                 "volume-terminal": "application/vnd.riverhog.collection-volume+age",
                 "provenance-root": "application/vnd.riverhog-provenance-root.v1.age",
+                "provenance-pack": "application/vnd.riverhog-provenance-pack.v1.age",
+                "provenance-pack-index": "application/vnd.riverhog-provenance-pack-index.v1.age",
                 "provenance-volume-metadata": ("application/vnd.riverhog-provenance-volume.v1.age"),
                 "provenance-terminal": ("application/vnd.riverhog-provenance-terminal.v1.age"),
                 "provenance-bindings": ("application/vnd.riverhog-provenance-bindings.v1.age"),
@@ -2200,6 +2209,16 @@ def _destination_object_path(
     elif source.kind == "volume-terminal":
         sequence = _object_sequence(source.object_id, "volume-terminal-")
         relative = f"metadata/volume-{sequence}.json.age"
+    elif source.kind == "provenance-pack-index":
+        sequence = _object_sequence(source.object_id, "provenance-pack-index-")
+        try:
+            relative = provenance_pack_index_object_path(parse_archive_sequence(sequence))
+        except ValueError as exc:
+            raise Conflict("archive copy provenance directory identity is invalid") from exc
+    elif source.kind == "provenance-pack":
+        relative = provenance_pack_object_path(
+            _object_sequence(source.object_id, "provenance-pack-")
+        )
     elif source.kind == "provenance-root":
         relative = "provenance/root.json.age"
     elif source.kind == "provenance-volume-metadata":

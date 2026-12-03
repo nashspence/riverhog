@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from threading import Lock
 
+from riverhog_archive_contracts.provenance_packing import PROVENANCE_PACK_OBJECTS_MAX
 from riverhog_protocol.errors import Conflict
 from riverhog_provenance import JournalConstruction
 
@@ -21,9 +22,9 @@ from riverhog_core.services.archive_finalizer_terminal import (
     TerminalDrainStatus,
 )
 from riverhog_core.services.archive_provenance_journal_checkpoint import ProvenanceJournalRange
-from riverhog_core.services.archive_provenance_journal_writer import ArchiveProvenanceJournalWriter
-from riverhog_core.services.archive_provenance_structure_writer import (
-    ArchiveProvenanceStructureWriter,
+from riverhog_core.services.archive_provenance_pack_writer import (
+    ArchiveProvenancePackWriter,
+    ProvenancePackSelection,
 )
 from riverhog_core.services.archive_write_admission import Guard
 from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
@@ -35,19 +36,19 @@ class ArtifactCustodySelection:
 
     collection_id: int
     artifact_id: str
-    structure_object_id: str | None = None
-    journal_range: ProvenanceJournalRange | None = None
+    dependencies: tuple[ProvenancePackSelection, ...] = ()
     receipt_source: ArchiveArtifactCustodyReceiptSource | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if (
-            sum(
-                value is not None
-                for value in (self.structure_object_id, self.journal_range, self.receipt_source)
-            )
-            != 1
+            type(self.dependencies) is not tuple
+            or len(self.dependencies) > PROVENANCE_PACK_OBJECTS_MAX
+            or any(not isinstance(item, str | ProvenanceJournalRange) for item in self.dependencies)
+            or bool(self.dependencies) == (self.receipt_source is not None)
         ):
-            raise ValueError("artifact custody selection requires exactly one verified step")
+            raise ValueError(
+                "artifact custody selection requires ready dependencies or one receipt"
+            )
         if self.receipt_source is not None and (
             self.receipt_source.collection_id != self.collection_id
             or self.receipt_source.artifact_id != self.artifact_id
@@ -87,10 +88,7 @@ class ArchiveArtifactCustodyFinalizer:
         self._select_source = select_source
         self._selection: ArtifactCustodySelection | None = None
         self._original: (
-            ArchiveProvenanceStructureWriter
-            | ArchiveProvenanceJournalWriter
-            | ArchiveArtifactCustodyReceiptFinalizer
-            | None
+            ArchiveProvenancePackWriter | ArchiveArtifactCustodyReceiptFinalizer | None
         ) = None
         self._construction_failure = False
         self._result: bool | None = None
@@ -130,16 +128,8 @@ class ArchiveArtifactCustodyFinalizer:
             selected = self._selection
             if self._original is None:
                 self._construction_failure = True
-                if selected.structure_object_id is not None:
-                    self._original = ArchiveProvenanceStructureWriter(
-                        self._factory,
-                        collection_id=self._collection_id,
-                        config=self._config,
-                        archive_stores=self._archive_stores,
-                        forward_guard=self._forward_guard,
-                    )
-                elif selected.journal_range is not None:
-                    self._original = ArchiveProvenanceJournalWriter(
+                if selected.dependencies:
+                    self._original = ArchiveProvenancePackWriter(
                         self._factory,
                         collection_id=self._collection_id,
                         config=self._config,
@@ -157,17 +147,8 @@ class ArchiveArtifactCustodyFinalizer:
                 if self._original is None:
                     raise ValueError("original artifact custody constructor returned no receiver")
                 self._construction_failure = False
-            if isinstance(self._original, ArchiveProvenanceStructureWriter):
-                result = self._original.advance(selected_object_id=selected.structure_object_id)
-            elif isinstance(self._original, ArchiveProvenanceJournalWriter):
-                journal = selected.journal_range
-                assert journal is not None
-                result = self._original.advance(
-                    journal_id=journal.journal_id,
-                    offset=journal.offset,
-                    size=journal.size,
-                    expected_range=journal,
-                )
+            if isinstance(self._original, ArchiveProvenancePackWriter):
+                result = self._original.advance(selected=selected.dependencies)
             else:
                 result = self._original.advance()
             if self._original.has_pending:

@@ -44,6 +44,7 @@ from riverhog_archive_contracts import (
     verify_member_history_sets,
     verify_record_pages,
 )
+from riverhog_archive_contracts.provenance_packing import PROVENANCE_PACK_OBJECTS_MAX
 from riverhog_canonical_json import format_scalar
 from riverhog_growth_contracts import (
     COUNT,
@@ -3888,7 +3889,8 @@ class SqlAlchemyCollectionUploadService:
         from .archive_initial_description_finalizer import ArchiveInitialDescriptionFinalizer
         from .archive_initial_tag_finalizer import ArchiveInitialTagFinalizer
         from .archive_provenance_authority_finalizer import ArchiveProvenanceAuthorityFinalizer
-        from .archive_provenance_structure_writer import ArchiveProvenanceStructureWriter
+        from .archive_provenance_pack_index_finalizer import ArchiveProvenancePackIndexFinalizer
+        from .archive_provenance_pack_writer import ArchiveProvenancePackWriter
         from .archive_provenance_volume_finalizer import ArchiveProvenanceVolumeFinalizer
         from .archive_volume_metadata_finalizer import ArchiveVolumeMetadataFinalizer
         from .immutable_archive_receiving import OriginalImmutableArchiveReport
@@ -3927,7 +3929,7 @@ class SqlAlchemyCollectionUploadService:
                     ),
                     fixed(
                         partial(
-                            ArchiveProvenanceStructureWriter,
+                            ArchiveProvenancePackWriter,
                             self._session_factory,
                             collection_id=claim.collection_id,
                             config=self._config,
@@ -3949,6 +3951,16 @@ class SqlAlchemyCollectionUploadService:
                     fixed(
                         partial(
                             ArchiveProvenanceVolumeFinalizer,
+                            self._session_factory,
+                            collection_id=claim.collection_id,
+                            config=self._config,
+                            archive_stores=self._archive_stores,
+                            forward_guard=claim.guard,
+                        )
+                    ),
+                    fixed(
+                        partial(
+                            ArchiveProvenancePackIndexFinalizer,
                             self._session_factory,
                             collection_id=claim.collection_id,
                             config=self._config,
@@ -4138,8 +4150,15 @@ class SqlAlchemyCollectionUploadService:
         result_resources: UploadJournalResultResources,
     ) -> ArtifactCustodySelection | None:
         """Verify one member's next dependency or complete receipt without provider IO."""
-        pending_segment = None
-        pending_structure = None
+        dependencies: dict[str | ProvenanceJournalRange, None] = {}
+        waiting_for_source = False
+        count_limit = max(
+            1,
+            min(
+                PROVENANCE_PACK_OBJECTS_MAX,
+                self._config.archive_write.metadata_preparation_bytes // 2048,
+            ),
+        )
         receipt = None
         receipt_source = None
         with read_snapshot(self._session_factory) as session:
@@ -4245,26 +4264,34 @@ class SqlAlchemyCollectionUploadService:
                                 provenance_structure_identity(page.to_json_bytes()).object_id,
                             ),
                         )
-                        if structure is None or structure.receipt_json is None:
-                            pending_structure = provenance_structure_identity(
-                                page.to_json_bytes()
-                            ).object_id
+                        if structure is None:
+                            waiting_for_source = True
                             break
-                        objects.add(_provenance_custody_object(structure.receipt_json))
+                        if structure.receipt_json is None:
+                            dependencies.setdefault(structure.object_id, None)
+                        else:
+                            objects.add(_provenance_custody_object(structure.receipt_json))
                         for row in page.records:
                             closure.resolve_import(MemberHistoryImport.from_mapping(row["value"]))
-                if pending_structure is None:
+                        if len(dependencies) >= count_limit:
+                            break
+                if not waiting_for_source and len(dependencies) < count_limit:
                     for content in closure.structure_objects():
                         identity = provenance_structure_identity(content)
                         structure = session.get(
                             CollectionUploadProvenanceStructureRecord,
                             (collection_id, identity.object_id),
                         )
-                        if structure is None or structure.receipt_json is None:
-                            pending_structure = identity.object_id
+                        if structure is None:
+                            waiting_for_source = True
                             break
-                        objects.add(_provenance_custody_object(structure.receipt_json))
-                if pending_structure is None:
+                        if structure.receipt_json is None:
+                            dependencies.setdefault(identity.object_id, None)
+                            if len(dependencies) >= count_limit:
+                                break
+                        else:
+                            objects.add(_provenance_custody_object(structure.receipt_json))
+                if not waiting_for_source and len(dependencies) < count_limit:
                     for selected in closure.journal_anchors():
                         journal = session.get(
                             CollectionUploadProvenanceJournalRecord,
@@ -4295,11 +4322,14 @@ class SqlAlchemyCollectionUploadService:
                                     size,
                                     segment_sha256,
                                 )
-                                break
-                            objects.add(_provenance_custody_object(sealed.receipt_json))
-                        if pending_segment is not None:
+                                dependencies.setdefault(pending_segment, None)
+                                if len(dependencies) >= count_limit:
+                                    break
+                            else:
+                                objects.add(_provenance_custody_object(sealed.receipt_json))
+                        if len(dependencies) >= count_limit:
                             break
-                if pending_structure is None and pending_segment is None:
+                if not waiting_for_source and not dependencies:
 
                     def archive_objects() -> Iterator[CollectionUploadCustodyObjectDocument]:
                         for volume in session.scalars(
@@ -4359,13 +4389,12 @@ class SqlAlchemyCollectionUploadService:
                         completion_output_id=output_id,
                         grants=self._config.archive_write,
                     )
-        if pending_structure is None and pending_segment is None and receipt_source is None:
+        if not dependencies and receipt_source is None:
             return None
         return ArtifactCustodySelection(
             collection_id=collection_id,
             artifact_id=artifact_id,
-            structure_object_id=pending_structure,
-            journal_range=pending_segment,
+            dependencies=tuple(dependencies),
             receipt_source=receipt_source,
         )
 
@@ -4730,6 +4759,7 @@ class SqlAlchemyCollectionUploadService:
                 ):
                     session.add(
                         _catalog_small_archive_object(
+                            session=session,
                             upload=upload,
                             current=current,
                             object_order=base_order + offset,
@@ -4745,6 +4775,7 @@ class SqlAlchemyCollectionUploadService:
             )
             session.add(
                 _catalog_small_archive_object(
+                    session=session,
                     upload=upload,
                     current=terminal,
                     object_order=2 * total_volumes + 1 + 2 * provenance_count,
@@ -4782,6 +4813,7 @@ class SqlAlchemyCollectionUploadService:
                 current = _parse_sealed_provenance_object(structure_row.receipt_json)
                 session.add(
                     _catalog_small_archive_object(
+                        session=session,
                         upload=upload,
                         current=current,
                         object_order=order,
@@ -4799,6 +4831,60 @@ class SqlAlchemyCollectionUploadService:
                     },
                 )
             else:
+                _set_catalog_cursor(
+                    upload, {"section": "pack-index", "next_sequence": 0, "next_order": order}
+                )
+            return
+        if section == "pack-index":
+            from riverhog_core.catalog_provenance_publication_models import (
+                CollectionUploadProvenancePackIndexPublicationRecord as PackIndexPage,
+            )
+
+            from .archive_provenance_pack_index_checkpoint import (
+                ArchiveProvenancePackIndexSource,
+                completed_pack_directory,
+            )
+
+            completed_pack_directory(session, upload)
+            sequence = _cursor_nonnegative_int(cursor, "next_sequence")
+            page_sequences = list(
+                session.scalars(
+                    select(PackIndexPage.sequence)
+                    .where(
+                        PackIndexPage.collection_id == upload.collection_id,
+                        PackIndexPage.sequence >= sequence,
+                    )
+                    .order_by(PackIndexPage.sequence)
+                    .limit(_FINALIZATION_FILE_BATCH)
+                )
+            )
+            order = _cursor_nonnegative_int(cursor, "next_order")
+            for current_sequence in page_sequences:
+                current = ArchiveProvenancePackIndexSource.load(
+                    session, upload.collection_id, current_sequence
+                ).received(session)
+                if current is None:
+                    raise RuntimeError("catalog provenance directory receipt is unavailable")
+                session.add(
+                    _catalog_small_archive_object(
+                        session=session,
+                        upload=upload,
+                        current=current,
+                        object_order=order,
+                        verified_at=now,
+                    )
+                )
+                order += 1
+            if page_sequences:
+                _set_catalog_cursor(
+                    upload,
+                    {
+                        "section": "pack-index",
+                        "next_sequence": page_sequences[-1] + 1,
+                        "next_order": order,
+                    },
+                )
+            else:
                 _set_catalog_cursor(upload, {"section": "roots", "next_order": order})
             return
         if section == "roots":
@@ -4807,6 +4893,7 @@ class SqlAlchemyCollectionUploadService:
             sealed = _sealed_upload_provenance(upload)
             session.add(
                 _catalog_small_archive_object(
+                    session=session,
                     upload=upload,
                     current=sealed.root,
                     object_order=order,
@@ -5988,12 +6075,49 @@ def _catalog_archive_parts_json(parts: Sequence[StoredArchivePart]) -> str:
 
 def _catalog_small_archive_object(
     *,
+    session: Session,
     upload: CollectionUploadRecord,
     current: Any,
     object_order: int,
     verified_at: str,
 ) -> CollectionArchiveObjectRecord:
-    return CollectionArchiveObjectRecord(
+    from riverhog_core.domain.archive import SealedPackedProvenanceObject
+    from riverhog_core.services.archive_provenance_pack_checkpoint import (
+        received_packed_physical_object,
+    )
+
+    packed = isinstance(current, SealedPackedProvenanceObject)
+    if packed:
+        current = received_packed_physical_object(session, upload.collection_id, current)
+        existing = session.get(
+            CollectionArchiveObjectRecord,
+            (upload.collection_id, upload.archive_store, current.object_id),
+        )
+        if existing is not None:
+            expected = (
+                current.kind,
+                f"{upload.archive_storage_prefix}/{current.relative_path}",
+                current.plaintext_bytes,
+                current.stored_bytes,
+                current.plaintext_sha256,
+                current.stored_sha256,
+                current.revision,
+                current.completed_at,
+            )
+            actual = (
+                existing.kind,
+                existing.object_path,
+                existing.plaintext_bytes,
+                existing.stored_bytes,
+                existing.sha256,
+                existing.stored_sha256,
+                existing.revision,
+                existing.uploaded_at,
+            )
+            if actual != expected:
+                raise Conflict("packed provenance catalog differs from its physical receipt")
+            return existing
+    record = CollectionArchiveObjectRecord(
         collection_id=upload.collection_id,
         store=upload.archive_store,
         object_id=str(current.object_id),
@@ -6008,6 +6132,12 @@ def _catalog_small_archive_object(
         uploaded_at=str(current.completed_at),
         verified_at=verified_at,
     )
+    if packed:
+        # Later logical entries may select this same physical object within the
+        # current batch. Autoflush is disabled; receive its keyed row first.
+        session.add(record)
+        session.flush()
+    return record
 
 
 def _advance_catalog_artifact_objects(session: Session, upload: CollectionUploadRecord) -> None:
@@ -8618,8 +8748,21 @@ def _parse_archive_volume_metadata_receipt(
 
 
 def _sealed_provenance_object_json(receipt: Any) -> str:
+    from riverhog_core.domain.archive import SealedPackedProvenanceObject
+
+    packed = (
+        {
+            "pack_id": receipt.pack_id,
+            "pack_bytes": receipt.pack_bytes,
+            "pack_sha256": receipt.pack_sha256,
+            "pack_offset": receipt.pack_offset,
+        }
+        if isinstance(receipt, SealedPackedProvenanceObject)
+        else {}
+    )
     return json.dumps(
         {
+            **packed,
             "object_id": receipt.object_id,
             "kind": receipt.kind,
             "relative_path": receipt.relative_path,
@@ -8636,10 +8779,10 @@ def _sealed_provenance_object_json(receipt: Any) -> str:
 
 
 def _parse_sealed_provenance_object(content: str) -> Any:
-    from riverhog_core.domain.archive import SealedProvenanceObject
+    from riverhog_core.domain.archive import sealed_provenance_object_from_mapping
 
     value = json.loads(content)
-    return SealedProvenanceObject(
+    normalized = dict(
         object_id=str(value["object_id"]),
         kind=str(value["kind"]),
         relative_path=str(value["relative_path"]),
@@ -8652,6 +8795,14 @@ def _parse_sealed_provenance_object(content: str) -> Any:
         revision=str(value["revision"]) if value["revision"] is not None else None,
         completed_at=str(value["completed_at"]),
     )
+    if any(key in value for key in ("pack_id", "pack_bytes", "pack_sha256", "pack_offset")):
+        normalized.update(
+            pack_id=str(value["pack_id"]),
+            pack_bytes=stored_nonnegative_int(value["pack_bytes"], "provenance pack bytes"),
+            pack_sha256=str(value["pack_sha256"]),
+            pack_offset=stored_nonnegative_int(value["pack_offset"], "provenance pack offset"),
+        )
+    return sealed_provenance_object_from_mapping(normalized)
 
 
 def _provenance_custody_object(content: str) -> CollectionUploadProvenanceCustodyObjectDocument:

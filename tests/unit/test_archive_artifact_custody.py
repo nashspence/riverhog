@@ -42,7 +42,7 @@ from tests.unit.test_archive_artifact_custody_receipt import (
     _lose_reply as _lose_receipt_reply,
 )
 from tests.unit.test_archive_finalizer_registry import _receive
-from tests.unit.test_archive_provenance_journal_writer import _lose_ack
+from tests.unit.test_archive_provenance_pack_writer import _lose_ack
 from tests.unit.test_archive_write_execution import _executor
 from tests.unit.test_canonical_upload_custody import _construction, _seal_payload, _select_custody
 
@@ -113,16 +113,23 @@ def _owner(case):
 
 
 def _kind(selection):
-    if selection.structure_object_id is not None:
-        return "structure"
-    return "journal" if selection.journal_range is not None else "receipt"
+    return "dependencies" if selection.dependencies else "receipt"
 
 
 def _prime(case, kind):
     for _ in range(4):
         selected = _select_custody(case)
         assert selected is not None
-        if _kind(selected) == kind:
+        if (
+            (kind == "receipt" and selected.receipt_source is not None)
+            or (
+                kind == "structure" and any(isinstance(item, str) for item in selected.dependencies)
+            )
+            or (
+                kind == "journal"
+                and any(not isinstance(item, str) for item in selected.dependencies)
+            )
+        ):
             return selected
         assert _owner(case).advance()
     pytest.fail("the verified custody stage was not reached")
@@ -137,7 +144,7 @@ def test_verified_member_custody_uses_actual_retained_dependencies_before_the_re
     tmp_path, monkeypatch, mode
 ):
     with _case(tmp_path, monkeypatch, mode=mode) as case:
-        for kind in ("structure", "journal", "receipt"):
+        for kind in ("dependencies", "receipt"):
             assert _kind(_select_custody(case)) == kind
             owner = _owner(case)
             assert not owner.has_pending
@@ -150,7 +157,7 @@ def test_verified_member_custody_uses_actual_retained_dependencies_before_the_re
         assert empty.advance() is False and not empty.has_pending
         empty._select_source = _forbidden
         assert empty.advance() is False
-        assert case.calls == {"observe": 2, "execute": 2}
+        assert case.calls == {"observe": 1, "execute": 1}
 
 
 @pytest.mark.parametrize(
@@ -204,7 +211,7 @@ def test_verified_journal_selection_cannot_be_replaced_before_child_execution(
         def select(*args, **options):
             selected = original(*args, **options)
             selections.append(selected)
-            journal = verified.journal_range
+            journal = next(item for item in verified.dependencies if not isinstance(item, str))
             with session_scope(case.factory) as session:
                 if change == "sha256":
                     session.get(Journal, (1, journal.journal_id)).sha256 = "f" * 64
@@ -240,7 +247,7 @@ def test_unconfirmed_custody_child_constructor_cannot_be_replayed_or_drained_as_
             raise OSError("synthetic unconfirmed custody constructor")
 
         with monkeypatch.context() as patch:
-            patch.setattr(module, "ArchiveProvenanceStructureWriter", unknown)
+            patch.setattr(module, "ArchiveProvenancePackWriter", unknown)
             with pytest.raises(ValueError if returned else OSError):
                 owner.advance()
         owner._select_source = _forbidden
@@ -345,11 +352,11 @@ def test_custody_reuses_exact_terminal_semantics_but_rereads_current_bytes(tmp_p
         monkeypatch.setattr(source, "_iter_upload_journal_chunks", read)
         monkeypatch.setattr(history, "validate_journal_chunks", _forbidden)
         monkeypatch.setattr(JournalValidationSession, "advance", _forbidden)
-        for _ in range(3):
+        for _ in range(2):
             owner = _owner(case)
             assert owner.advance() and not owner.has_pending
             assert not owner.result_resources.pending
-        assert len(reads) >= 6 and set(reads) == {len(case.primary.content)}
+        assert len(reads) >= 4 and set(reads) == {len(case.primary.content)}
         assert _counts(case) == (1, 3)
         assert case.service._journal_storage.status.connections == 0
 
@@ -394,10 +401,10 @@ def test_custody_keeps_earlier_prefix_semantics_instead_of_terminal_substitution
             return actual(*args, **options)
 
         monkeypatch.setattr(history, "validate_journal_chunks", validate)
-        for _ in range(3):
+        for _ in range(2):
             assert _owner(case).advance()
         expected = case.primary.binding.journal.model_dump(mode="json")
-        assert selected == [expected] * 3
+        assert selected == [expected] * 2
         assert int(expected["prefix_bytes"]) < len(case.primary.content)
         assert _counts(case) == (1, 3)
 
@@ -422,3 +429,27 @@ def test_unreceived_selection_result_blocks_effects_without_reselecting(tmp_path
         owner._select_source = _forbidden
         assert owner.advance() and not owner.has_pending
         assert owner._selection is selected and not owner.result_resources.pending
+
+
+@pytest.mark.parametrize("quantum", [1, 2])
+def test_ready_dependency_quantum_limits_one_turn_without_limiting_complete_member(
+    tmp_path, monkeypatch, quantum
+):
+    from riverhog_core.services import collection_uploads
+
+    monkeypatch.setattr(collection_uploads, "PROVENANCE_PACK_OBJECTS_MAX", quantum)
+    with _case(tmp_path, monkeypatch) as case:
+        completed = False
+        for _ in range(5):
+            selected = _select_custody(case)
+            assert selected is not None
+            assert len(selected.dependencies) <= quantum
+            assert _owner(case).advance()
+            assert case.service._journal_storage.status.connections == 0
+            if selected.receipt_source is not None:
+                completed = True
+                break
+        assert completed and _select_custody(case) is None
+        assert _counts(case) == (1, 3)
+        physical = 2 if quantum == 1 else 1
+        assert case.calls == {"observe": physical, "execute": physical}

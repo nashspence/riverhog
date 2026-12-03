@@ -12,6 +12,7 @@ from riverhog_archive_contracts import (
     ProvenanceTerminalDocument,
     update_provenance_commitment,
 )
+from riverhog_archive_contracts.provenance_packing import ProvenancePackIndexIdentity
 from riverhog_protocol.errors import Conflict, NotFound
 from riverhog_storage_adapter_protocol import ImmutableObjectReceipt as AdapterReceipt
 from riverhog_storage_adapter_protocol import PutObjectOperation
@@ -33,6 +34,7 @@ from riverhog_core.collection_construction import upload_construction
 from riverhog_core.domain.archive import SealedProvenanceObject
 from riverhog_core.immutable_archive_identity import require_immutable_archive_receipt
 from riverhog_core.ports.archive_objects import ImmutableObjectReceipt
+from riverhog_core.services.archive_provenance_pack_index_checkpoint import completed_pack_directory
 from riverhog_core.services.archive_provenance_volume_checkpoint import (
     ArchiveProvenanceVolumeSource,
 )
@@ -123,6 +125,7 @@ def _prior_progress_sha(session: Session, collection_id: int, role: Role) -> str
 
 def _context(session: Session, upload: Upload, role: Role) -> dict[str, Any]:
     return {
+        **({"packing": completed_pack_directory(session, upload)} if role == "root" else {}),
         **_basis(upload),
         "prior_progress_sha256": _prior_progress_sha(session, upload.collection_id, role),
         "last_progress_sha256": _tail_sha(
@@ -180,6 +183,11 @@ def _publication(role: Role, original: dict[str, Any]) -> ArchiveProvenancePubli
             binding_tree_sha256=checkpoint.root_sha256,
             journal_count=original["journal_count"],
             ordered_volume_sha256=original["ordered_sha256"],
+            packing=(
+                ProvenancePackIndexIdentity.from_mapping(original["packing"]["identity"])
+                if original["packing"] is not None
+                else None
+            ),
         ),
     )
 
@@ -235,6 +243,7 @@ class ArchiveProvenanceAuthoritySource:
         else:
             cls.load(session, collection_id, role="terminal").verify_progress(session)
             role = "root"
+        completed_pack_directory(session, upload)
         original = _context(session, upload, role)
         publication = _publication(role, original)
         row = session.get(Authority, (collection_id, role), with_for_update=True)
@@ -283,7 +292,10 @@ class ArchiveProvenanceAuthoritySource:
                 "delivery_context_id",
             )
             if (
-                set(original) != set(current) | {"last_progress_sha256", "prior_progress_sha256"}
+                set(original)
+                != set(current)
+                | {"last_progress_sha256", "prior_progress_sha256"}
+                | ({"packing"} if role == "root" else set())
                 or _json(original) != row.source_json
                 or row.source_sha256 != _sha(row.source_json)
                 or any(original[k] != current[k] for k in immutable)
@@ -302,6 +314,7 @@ class ArchiveProvenanceAuthoritySource:
                     **json.loads(terminal.source_json),
                     **progress["projection"],
                     "prior_progress_sha256": _sha(terminal_row.progress_receipt_json or ""),
+                    "packing": completed_pack_directory(session, upload),
                 }:
                     raise Conflict("provenance root original terminal progress changed")
             publication = _publication(role, original)

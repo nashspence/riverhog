@@ -79,6 +79,8 @@ default_tests=(
   tests/integration/test_archive_provenance_structure_writer_concurrency.py
   tests/integration/test_archive_provenance_journal_checkpoint_concurrency.py
   tests/integration/test_archive_provenance_journal_writer_concurrency.py
+  tests/integration/test_archive_provenance_pack_index_concurrency.py
+  tests/integration/test_archive_provenance_pack_writer_concurrency.py
   tests/integration/test_archive_provenance_volume_checkpoint_concurrency.py
   tests/integration/test_archive_provenance_volume_progress_concurrency.py
   tests/integration/test_archive_provenance_volume_finalizer_concurrency.py

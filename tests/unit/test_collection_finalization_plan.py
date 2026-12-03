@@ -88,6 +88,9 @@ def _until(case, claim, ready):
             if ready(upload):
                 return
         owner = case.service._finalization_owner(claim)
+        # Setup observes exact stage boundaries; production pulses may receive
+        # several useful steps before returning to their workflow owner.
+        owner._work_limit = 1
         assert owner.advance() is True and not owner.has_pending
     pytest.fail("the fixed metadata pipeline did not reach the selected state")
 

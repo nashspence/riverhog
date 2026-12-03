@@ -1,0 +1,514 @@
+"""Exact multi-source plans and original receiving for physical provenance packs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field, replace
+from typing import Any
+
+from riverhog_archive_contracts.provenance_packing import (
+    PROVENANCE_PACK_BYTES_MAX,
+    PROVENANCE_PACK_FORMAT,
+    PROVENANCE_PACK_OBJECTS_MAX,
+    ProvenancePackDescriptor,
+    pack_provenance_objects,
+)
+from riverhog_protocol.errors import Conflict, NotFound
+from riverhog_storage_adapter_protocol import ImmutableObjectReceipt as AdapterReceipt
+from riverhog_storage_adapter_protocol import PutObjectOperation
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from riverhog_core.archive_provenance import ArchiveProvenancePublication
+from riverhog_core.archive_write_grants import ArchiveWriteGrants
+from riverhog_core.catalog_models import CollectionUploadRecord as Upload
+from riverhog_core.catalog_provenance_publication_models import (
+    CollectionUploadProvenancePackedObjectRecord as Point,
+)
+from riverhog_core.catalog_provenance_publication_models import (
+    CollectionUploadProvenancePackPublicationRecord as Pack,
+)
+from riverhog_core.collection_construction import upload_construction
+from riverhog_core.domain.archive import SealedPackedProvenanceObject, SealedProvenanceObject
+from riverhog_core.immutable_archive_identity import require_immutable_archive_receipt
+from riverhog_core.ports.archive_objects import ImmutableObjectReceipt
+from riverhog_core.services.archive_provenance_journal_checkpoint import (
+    ArchiveProvenanceJournalSource as Journal,
+)
+from riverhog_core.services.archive_provenance_structure_checkpoint import (
+    ArchiveProvenanceStructureSource as Structure,
+)
+from riverhog_core.services.archive_write_admission import Guard, _writer
+from riverhog_core.services.immutable_archive_preparation import (
+    ImmutableArchivePreparation,
+    PreparedImmutableArchiveObject,
+)
+
+LogicalSource = Journal | Structure
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _sha(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _upload(session: Session, collection_id: int) -> Upload:
+    upload = session.scalar(
+        select(Upload)
+        .where(Upload.collection_id == collection_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if upload is None:
+        raise NotFound("provenance pack original construction is unavailable")
+    return upload
+
+
+def _reference(source: LogicalSource) -> dict[str, str]:
+    if isinstance(source, Journal):
+        return {
+            "kind": "journal",
+            "identity": source.publication.plaintext_sha256,
+            "context_sha256": _sha(source.source_json),
+        }
+    return {
+        "kind": "structure",
+        "identity": source.object_id,
+        "context_sha256": _sha(source.construction_json),
+    }
+
+
+def _publication(
+    sources: tuple[LogicalSource, ...],
+) -> tuple[ArchiveProvenancePublication, ProvenancePackDescriptor]:
+    if sum(len(source.publication.plaintext) for source in sources) > PROVENANCE_PACK_BYTES_MAX:
+        raise Conflict("physical provenance source exceeds one container byte bound")
+    packs = list(
+        pack_provenance_objects(
+            (source.publication.relative_path, source.publication.plaintext) for source in sources
+        )
+    )
+    if len(packs) != 1:
+        raise Conflict("physical provenance source must select one bounded container")
+    descriptor, content = packs[0]
+    return ArchiveProvenancePublication(
+        sources[0].publication.archive_storage_prefix,
+        "provenance-pack-" + descriptor.identity,
+        "provenance-pack",
+        descriptor.relative_path,
+        content,
+        PROVENANCE_PACK_FORMAT + "+age",
+    ), descriptor
+
+
+def _point(
+    session: Session,
+    collection_id: int,
+    publication: ArchiveProvenancePublication,
+    pack_id: str,
+    offset: int,
+    *,
+    create: bool,
+) -> None:
+    row = session.get(
+        Point, (collection_id, publication.object_id), with_for_update=True, populate_existing=True
+    )
+    expected = (
+        pack_id,
+        publication.relative_path,
+        offset,
+        len(publication.plaintext),
+        publication.plaintext_sha256,
+    )
+    if row is None:
+        if not create:
+            raise Conflict("provenance pack original point locator is unavailable")
+        session.add(
+            Point(
+                collection_id=collection_id,
+                object_id=publication.object_id,
+                pack_id=pack_id,
+                relative_path=publication.relative_path,
+                plaintext_offset=offset,
+                plaintext_bytes=len(publication.plaintext),
+                plaintext_sha256=publication.plaintext_sha256,
+            )
+        )
+    elif (
+        row.pack_id,
+        row.relative_path,
+        row.plaintext_offset,
+        row.plaintext_bytes,
+        row.plaintext_sha256,
+    ) != expected:
+        raise Conflict("provenance pack original point locator changed")
+
+
+def require_packed_receipt(
+    session: Session,
+    collection_id: int,
+    publication: ArchiveProvenancePublication,
+    receipt: SealedPackedProvenanceObject,
+) -> None:
+    """Verify one logical item by point keys, without scanning its container plan."""
+    _point(session, collection_id, publication, receipt.pack_id, receipt.pack_offset, create=False)
+    _physical_receipt(session, collection_id, receipt)
+
+
+def received_packed_physical_object(
+    session: Session, collection_id: int, receipt: SealedPackedProvenanceObject
+) -> SealedProvenanceObject:
+    """Resolve one exact logical locator to its actual received physical object."""
+    point = session.get(Point, (collection_id, receipt.object_id))
+    if point is None or (
+        point.pack_id,
+        point.relative_path,
+        point.plaintext_offset,
+        point.plaintext_bytes,
+        point.plaintext_sha256,
+    ) != (
+        receipt.pack_id,
+        receipt.relative_path,
+        receipt.pack_offset,
+        receipt.plaintext_bytes,
+        receipt.plaintext_sha256,
+    ):
+        raise Conflict("packed provenance catalog locator differs from its original point")
+    return _physical_receipt(session, collection_id, receipt)
+
+
+def _physical_receipt(
+    session: Session, collection_id: int, receipt: SealedPackedProvenanceObject
+) -> SealedProvenanceObject:
+    encoded = session.scalar(
+        select(Pack.receipt_json).where(
+            Pack.collection_id == collection_id, Pack.pack_id == receipt.pack_id
+        )
+    )
+    if encoded is None:
+        raise Conflict("packed provenance has no actual physical receiving proof")
+    physical = SealedProvenanceObject(**json.loads(encoded))
+    from riverhog_archive_contracts.provenance_packing import provenance_pack_object_path
+
+    if (
+        physical.object_id,
+        physical.kind,
+        physical.relative_path,
+        physical.plaintext_bytes,
+        physical.plaintext_sha256,
+        physical.stored_bytes,
+        physical.stored_sha256,
+        physical.revision,
+        physical.completed_at,
+    ) != (
+        "provenance-pack-" + receipt.pack_id,
+        "provenance-pack",
+        provenance_pack_object_path(receipt.pack_id),
+        receipt.pack_bytes,
+        receipt.pack_sha256,
+        receipt.stored_bytes,
+        receipt.stored_sha256,
+        receipt.revision,
+        receipt.completed_at,
+    ):
+        raise Conflict("packed provenance receipt differs from its actual physical proof")
+    return physical
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveProvenancePackSource:
+    """One actual physical receipt cannot invent logical source acknowledgements.
+
+    Every contained original must independently authorize fresh forward work.
+    Receiving checks the exact original construction and bytes without renewing
+    forward authority. The retained logical owners still own their associations
+    and member safe-release decisions.
+    """
+
+    collection_id: int
+    source_json: str = field(repr=False)
+    sources: tuple[LogicalSource, ...] = field(repr=False)
+    publication: ArchiveProvenancePublication = field(repr=False)
+    descriptor: ProvenancePackDescriptor
+
+    @classmethod
+    def capture(
+        cls, session: Session, sources: tuple[LogicalSource, ...], *, grants: ArchiveWriteGrants
+    ) -> ArchiveProvenancePackSource:
+        _writer(session)
+        if type(sources) is not tuple or not 1 <= len(sources) <= PROVENANCE_PACK_OBJECTS_MAX:
+            raise Conflict("provenance pack source exceeds its bounded object grant")
+        collection_id = sources[0].collection_id
+        prefix = sources[0].publication.archive_storage_prefix
+        if any(
+            source.collection_id != collection_id
+            or source.publication.archive_storage_prefix != prefix
+            for source in sources
+        ):
+            raise Conflict("provenance pack cannot combine archive constructions")
+        for source in sources:
+            source.guard(session)
+        upload = _upload(session, collection_id)
+        from .archive_provenance_pack_index_checkpoint import require_pack_set_open
+
+        require_pack_set_open(session, upload)
+        publication, descriptor = _publication(sources)
+        context = _json(
+            {
+                "construction_sha256": _sha(upload_construction(upload)),
+                "archive_incarnation_id": upload.archive_incarnation_id,
+                "descriptor": descriptor.to_mapping(),
+                "sources": [_reference(source) for source in sources],
+            }
+        )
+        original = cls(collection_id, context, sources, publication, descriptor)
+        original.write_grants(grants)
+        row = session.get(
+            Pack, (collection_id, descriptor.identity), with_for_update=True, populate_existing=True
+        )
+        if row is None:
+            session.add(
+                Pack(
+                    collection_id=collection_id,
+                    pack_id=descriptor.identity,
+                    source_json=context,
+                    source_sha256=_sha(context),
+                )
+            )
+            session.flush()
+        elif row.source_json != context or row.source_sha256 != _sha(context):
+            raise Conflict("provenance pack original plan changed")
+        for source, item in zip(sources, descriptor.objects, strict=True):
+            _point(
+                session,
+                collection_id,
+                source.publication,
+                descriptor.identity,
+                item.offset,
+                create=True,
+            )
+        session.flush()
+        return original
+
+    @classmethod
+    def load(
+        cls,
+        session: Session,
+        collection_id: int,
+        pack_id: str,
+        *,
+        forward_guard: Guard | None = None,
+    ) -> ArchiveProvenancePackSource:
+        upload = _upload(session, collection_id)
+        row = session.get(
+            Pack, (collection_id, pack_id), with_for_update=True, populate_existing=True
+        )
+        if row is None:
+            raise NotFound("provenance pack original plan is unavailable")
+        context: dict[str, Any] = json.loads(row.source_json)
+        if (
+            set(context)
+            != {"construction_sha256", "archive_incarnation_id", "descriptor", "sources"}
+            or row.source_sha256 != _sha(row.source_json)
+            or _json(context) != row.source_json
+        ):
+            raise Conflict("provenance pack original plan changed")
+        if (
+            context["construction_sha256"] != _sha(upload_construction(upload))
+            or context["archive_incarnation_id"] != upload.archive_incarnation_id
+        ):
+            raise Conflict("provenance pack original construction changed")
+        references = context["sources"]
+        if (
+            not isinstance(references, list)
+            or not 1 <= len(references) <= PROVENANCE_PACK_OBJECTS_MAX
+        ):
+            raise Conflict("provenance pack source count changed")
+        expected = ProvenancePackDescriptor.from_mapping(context["descriptor"])
+        if len(references) != len(expected.objects):
+            raise Conflict("provenance pack original logical coverage changed")
+        sources: list[LogicalSource] = []
+        for reference, item in zip(references, expected.objects, strict=True):
+            if not isinstance(reference, dict) or set(reference) != {
+                "kind",
+                "identity",
+                "context_sha256",
+            }:
+                raise Conflict("provenance pack original reference changed")
+            source: LogicalSource
+            if reference["kind"] == "journal":
+                source = Journal.load(
+                    session, collection_id, reference["identity"], forward_guard=forward_guard
+                )
+            elif reference["kind"] == "structure":
+                source = Structure.load(
+                    session, collection_id, reference["identity"], forward_guard=forward_guard
+                )
+            else:
+                raise Conflict("provenance pack source kind changed")
+            if (
+                source.publication.relative_path,
+                len(source.publication.plaintext),
+                source.publication.plaintext_sha256,
+            ) != (item.relative_path, item.bytes, item.sha256):
+                raise Conflict("provenance pack original logical bytes changed")
+            if _reference(source) != reference:
+                raise Conflict("provenance pack original reference changed")
+            sources.append(source)
+        publication, descriptor = _publication(tuple(sources))
+        if descriptor.to_mapping() != context["descriptor"] or descriptor.identity != pack_id:
+            raise Conflict("provenance pack original logical bytes changed")
+        for source, item in zip(sources, descriptor.objects, strict=True):
+            _point(
+                session,
+                collection_id,
+                source.publication,
+                descriptor.identity,
+                item.offset,
+                create=False,
+            )
+        return cls(collection_id, row.source_json, tuple(sources), publication, descriptor)
+
+    def _source(self, session: Session) -> Pack:
+        current = self.load(session, self.collection_id, self.descriptor.identity)
+        if current != self:
+            raise Conflict("provenance pack original source changed")
+        row = session.get(Pack, (self.collection_id, self.descriptor.identity))
+        assert row is not None
+        return row
+
+    @property
+    def reserved_source_bytes(self) -> int:
+        return (
+            len(self.source_json.encode())
+            + len(self.publication.plaintext)
+            + sum(source.reserved_source_bytes for source in self.sources)
+        )
+
+    def write_grants(self, grants: ArchiveWriteGrants) -> ArchiveWriteGrants:
+        remaining = grants.metadata_preparation_bytes - self.reserved_source_bytes
+        if remaining < 1:
+            raise Conflict("provenance pack source exceeds its preparation grant")
+        return replace(grants, metadata_preparation_bytes=remaining)
+
+    def guard(self, session: Session) -> None:
+        from .archive_provenance_pack_index_checkpoint import require_pack_set_open
+
+        require_pack_set_open(session, _upload(session, self.collection_id))
+        # Do not replace these exact current grants with a previous pack plan.
+        for source in self.sources:
+            source.guard(session)
+        row = self._source(session)
+        if row.receipt_json is not None:
+            raise Conflict("provenance pack original physical receipt is already received")
+
+    def validate_metadata(
+        self, session: Session, upload: Upload, operation: PutObjectOperation
+    ) -> None:
+        if upload.collection_id != self.collection_id:
+            raise Conflict("provenance pack belongs to another construction")
+        self._source(session)
+        try:
+            self.publication.require_request(operation.request)
+        except ValueError as exc:
+            raise Conflict("provenance pack request differs from its source") from exc
+
+    def _require_prepared(self, prepared: PreparedImmutableArchiveObject) -> None:
+        value = prepared._value()
+        original = json.loads(self.source_json)
+        if (
+            prepared.collection_id != self.collection_id
+            or prepared.object_id
+            != ImmutableArchivePreparation.object_id(self.publication.object_path)
+            or value["construction_sha256"] != original["construction_sha256"]
+            or value["target_incarnation"] != original["archive_incarnation_id"]
+        ):
+            raise Conflict("provenance pack preparation belongs to another original source")
+        try:
+            self.publication.require_request(prepared.operation.request)
+        except ValueError as exc:
+            raise Conflict("provenance pack request differs from its source") from exc
+
+    @classmethod
+    def from_prepared(
+        cls, session: Session, prepared: PreparedImmutableArchiveObject
+    ) -> ArchiveProvenancePackSource:
+        path = prepared.operation.request.object_path
+        try:
+            pack_id = path.rsplit("/", 1)[1].removesuffix(".bin.age")
+        except IndexError as exc:
+            raise Conflict("provenance pack original path is invalid") from exc
+        source = cls.load(session, prepared.collection_id, pack_id)
+        source._require_prepared(prepared)
+        return source
+
+    def _receive(
+        self,
+        session: Session,
+        prepared: PreparedImmutableArchiveObject,
+        receipt: AdapterReceipt,
+        *,
+        apply: bool,
+    ) -> None:
+        self._require_prepared(prepared)
+        require_immutable_archive_receipt(prepared.operation.request, receipt)
+        row = self._source(session)
+        projected = self.publication.sealed_receipt(
+            ImmutableObjectReceipt(
+                object_path=receipt.object_path,
+                revision=receipt.revision,
+                entity_token=receipt.entity_token,
+                stored_bytes=receipt.stored_bytes,
+                stored_sha256=receipt.stored_sha256,
+                completed_at=receipt.completed_at,
+            )
+        )
+        encoded = _json(asdict(projected))
+        if row.receipt_json is not None:
+            if row.receipt_json != encoded:
+                raise Conflict("provenance pack original receiving proof changed")
+        elif apply:
+            row.receipt_json = encoded
+            session.flush()
+        else:
+            raise Conflict("provenance pack original receipt is not received")
+
+        for source, item in zip(self.sources, self.descriptor.objects, strict=True):
+            logical = source.publication.packed_receipt(self.descriptor, item, projected)
+            if apply:
+                source.apply_receipt(session, logical)
+            else:
+                source.verify_receipt(session, logical)
+
+    def apply_prepared_receipt(
+        self, session: Session, prepared: PreparedImmutableArchiveObject, receipt: AdapterReceipt
+    ) -> None:
+        self._receive(session, prepared, receipt, apply=True)
+
+    def verify_prepared_receipt(
+        self, session: Session, prepared: PreparedImmutableArchiveObject, receipt: AdapterReceipt
+    ) -> None:
+        self._receive(session, prepared, receipt, apply=False)
+
+    def received(self, session: Session) -> SealedProvenanceObject | None:
+        row = self._source(session)
+        if row.receipt_json is None:
+            return None
+        receipt = SealedProvenanceObject(**json.loads(row.receipt_json))
+        expected = self.publication.sealed_receipt(
+            ImmutableObjectReceipt(
+                object_path=self.publication.object_path,
+                revision=receipt.revision,
+                entity_token=None,
+                stored_bytes=receipt.stored_bytes,
+                stored_sha256=receipt.stored_sha256,
+                completed_at=receipt.completed_at,
+            )
+        )
+        if expected != receipt or _json(asdict(receipt)) != row.receipt_json:
+            raise Conflict("provenance pack original receiving proof changed")
+        return receipt
