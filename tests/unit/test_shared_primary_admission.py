@@ -912,6 +912,30 @@ def test_real_member_turns_share_primary_admission_with_independent_record_exten
     assert not (storage.connections or storage.cursors or storage.blobs or storage.operations)
 
 
+def test_primary_turn_confirms_its_exact_sealed_metadata_once(tmp_path, monkeypatch):
+    from riverhog_core.services import upload_journal_result as result_owner
+
+    with shared_primary_finalization(tmp_path, monkeypatch, members=2, fanout=2) as case:
+        confirmed = result_owner._confirmed
+        confirmations = []
+
+        def observe(source, job):
+            confirmations.append((source["journal_id"], job.workspace_id))
+            return confirmed(source, job)
+
+        preparation = case.service._primary_facts
+        before = dict(preparation.metrics)
+        with monkeypatch.context() as patch:
+            patch.setattr(result_owner, "_confirmed", observe)
+            for _ in range(case.members):
+                _next_member(case)
+        openings = preparation.metrics["native_openings"] - before["native_openings"]
+        admissions = preparation.metrics["source_admissions"] - before["source_admissions"]
+        assert openings > case.members and len(confirmations) == admissions == openings
+        assert len(set(confirmations)) == 1 and _state(case) == (2, False, None)
+        _finish(case)
+
+
 @pytest.mark.parametrize("hint", [None, ("exact", "selected-name")])
 def test_shared_primary_uses_the_selected_prefix_before_a_later_delivery_correction(
     tmp_path, monkeypatch, hint

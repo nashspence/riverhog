@@ -90,7 +90,9 @@ class _SealedSource:
     def binding(self) -> JournalReplayBinding:
         return self._binding
 
-    def verify_current(self) -> bool:
+    def verify_current(self, *, for_update: bool = False) -> bool:
+        if type(for_update) is not bool:
+            raise TypeError("sealed source locking selection must be boolean")
         if not self.session.in_transaction():
             return False
         query = (
@@ -104,6 +106,8 @@ class _SealedSource:
             )
             .where(*self.conditions)
         )
+        if for_update:
+            query = query.with_for_update()
         with self.session.no_autoflush, self.session.execute(query) as rows:
             return rows.one_or_none() is not None
 
@@ -196,9 +200,11 @@ class SealedJournalResultAdmission:
             "prefix_bytes": self.binding.source_bytes,
         }
 
-    def verify_current(self, session: Session) -> bool:
-        """Point-check the exact immutable source/job in this short transaction."""
-        return _SealedSource(session, dict(self._source), self.job, self.binding).verify_current()
+    def verify_current(self, session: Session, *, for_update: bool = False) -> bool:
+        """Point-check and optionally lock the exact immutable source/job."""
+        return _SealedSource(session, dict(self._source), self.job, self.binding).verify_current(
+            for_update=for_update
+        )
 
 
 def prepare_upload_journal_result(
@@ -332,14 +338,14 @@ def _result_declaration() -> Declaration:
             Bound(
                 "catalog_statements",
                 COUNT,
-                "equal",
+                "upper",
                 count(4),
-                "Two row selections and two current-authority probes.",
+                "Two row selections or one exact admission probe, then two Native current probes.",
             ),
             Bound(
                 "catalog_returned_rows",
                 COUNT,
-                "equal",
+                "upper",
                 count(4),
                 "One row per catalog point query.",
             ),
@@ -476,13 +482,16 @@ def open_upload_journal_result(
     catalog: ContractCatalog,
     receiver: UploadJournalResultOpening,
     for_update: bool = True,
+    admission: SealedJournalResultAdmission | None = None,
 ) -> JournalSummary:
     """Own one read-only result without a new catalog writer or native worker.
 
     The caller owns the current catalog transaction and keeps its source/job row
     locks for work requiring current authority. Pure selection may instead use
     its read-only repeatable snapshot with ``for_update=False``; this grants no
-    later effect. Returned independent readers keep
+    later effect. An already confirmed admission replaces repeated metadata
+    decoding only after a fresh exact source/job check with that same lock policy.
+    Returned independent readers keep
     the exact frozen projection and shared kernel lease until their last close.
     Missing retained state is explicit; this never recreates or revalidates it.
     """
@@ -491,9 +500,28 @@ def open_upload_journal_result(
     receiver.started = True
     resources = receiver.resources
     try:
-        admission = prepare_upload_journal_result(
-            session, collection_id, journal_id, catalog=catalog, for_update=for_update
-        )
+        if type(for_update) is not bool:
+            raise TypeError("sealed source locking selection must be boolean")
+        if admission is None:
+            admission = prepare_upload_journal_result(
+                session, collection_id, journal_id, catalog=catalog, for_update=for_update
+            )
+        else:
+            if not isinstance(admission, SealedJournalResultAdmission):
+                raise TypeError("sealed result requires its original metadata admission")
+            source = dict(admission._source)
+            if (
+                source["collection_id"] != collection_id
+                or source["journal_id"] != journal_id
+                or admission.job.collection_id != collection_id
+                or admission.job.journal_id != journal_id
+                or admission.binding.journal_id != journal_id
+                or admission.binding.catalog_sha256 != catalog.checkpoint_sha256()
+                or not admission.verify_current(session, for_update=for_update)
+            ):
+                raise LostJournalValidationWorkspace(
+                    "sealed result admission differs from its current source or catalog"
+                )
         job = admission.job
         owned_source = _SealedSource(session, dict(admission._source), job, admission.binding)
         directory = resources.enter_context(

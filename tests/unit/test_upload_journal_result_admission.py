@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 
 import pytest
+from riverhog_core.journal_validation_workspace import LostJournalValidationWorkspace
 from riverhog_core.services import upload_journal_result as owner
 from riverhog_provenance import JournalValidationSession, open_retained_journal_result
-from sqlalchemy import update
+from sqlalchemy import delete, update
+from sqlalchemy.dialects import postgresql
 
 from tests.support.validation_workspace import leased_workspace
 from tests.unit.test_upload_journal_result import JOURNAL, Job, Journal, sealed, source_owner
@@ -152,3 +154,119 @@ def test_prepare_requires_the_callers_current_catalog_transaction(
         with factory() as session:
             with pytest.raises(RuntimeError, match="transaction"):
                 prepare(session)
+
+
+@pytest.mark.parametrize("for_update", [False, True])
+def test_prepared_opening_rechecks_current_rows_with_its_selected_lock_policy(
+    tmp_path, monkeypatch, for_update, *, journal_constructions, upload_result_openings
+):
+    with sealed(tmp_path, journal_constructions=journal_constructions) as (
+        engine,
+        factory,
+        root,
+        _job,
+        _raw,
+    ):
+        with factory() as session, session.begin():
+            admitted = prepare(session)
+        # The earlier transaction contributes no lock or current authority.
+        assert engine.pool.checkedout() == 0
+        with factory() as session, session.begin():
+            execute = session.execute
+            probes = []
+
+            def observed(statement, *args, **kwargs):
+                sql = str(statement.compile(dialect=postgresql.dialect()))
+                assert "JOIN" in sql
+                probes.append("FOR UPDATE" in sql)
+                return execute(statement, *args, **kwargs)
+
+            def forbidden(*args, **kwargs):
+                pytest.fail("opening decoded the already confirmed sealed metadata again")
+
+            pending = Job(
+                workspace_id="invalid pending caller fixture",
+                attempt_id="not selected",
+                source_binding_json="{}",
+                certificate_binding_json="{}",
+                version="0" * 64,
+                state="opening",
+            )
+            session.add(pending)
+            original = upload_result_openings.retain()
+            with monkeypatch.context() as patch:
+                patch.setattr(session, "execute", observed)
+                patch.setattr(owner, "prepare_upload_journal_result", forbidden)
+                patch.setattr(owner, "_confirmed", forbidden)
+                with owner.open_upload_journal_result(
+                    session,
+                    root,
+                    1,
+                    JOURNAL,
+                    catalog=source_owner.admission_provenance_catalog(),
+                    receiver=original,
+                    for_update=for_update,
+                    admission=admitted,
+                ) as result:
+                    assert result.anchor == admitted.anchor
+            assert probes == [for_update, False, False]
+            assert pending in session.new
+            session.expunge(pending)
+            upload_result_openings.close()
+            assert not upload_result_openings.originals
+        assert engine.pool.checkedout() == 0
+
+
+@pytest.mark.parametrize(
+    "changed", ["source", "job", "missing", "collection", "journal", "catalog"]
+)
+def test_prepared_opening_refuses_changed_authority_before_workspace_effects(
+    tmp_path, monkeypatch, changed, *, journal_constructions, upload_result_openings
+):
+    with sealed(tmp_path, journal_constructions=journal_constructions) as (
+        _,
+        factory,
+        root,
+        job,
+        _raw,
+    ):
+        with factory() as session, session.begin():
+            admitted = prepare(session)
+        with factory() as session, session.begin():
+            if changed == "source":
+                session.execute(
+                    update(Journal).where(Journal.collection_id == 1).values(capture_version=0)
+                )
+            elif changed == "job":
+                session.execute(
+                    update(Job).where(Job.workspace_id == job.workspace_id).values(version="e" * 64)
+                )
+            elif changed == "missing":
+                session.execute(delete(Job).where(Job.workspace_id == job.workspace_id))
+        if changed == "catalog":
+            admitted = replace(admitted, binding=replace(admitted.binding, catalog_sha256="f" * 64))
+
+        def forbidden(*args, **kwargs):
+            pytest.fail(
+                "stale metadata admission acquired workspace custody or opened Native storage"
+            )
+
+        with factory() as session, session.begin(), monkeypatch.context() as patch:
+            patch.setattr(owner, "lease_journal_validation_workspace", forbidden)
+            patch.setattr(owner, "open_retained_journal_result", forbidden)
+            original = upload_result_openings.retain()
+            with pytest.raises(LostJournalValidationWorkspace):
+                owner.open_upload_journal_result(
+                    session,
+                    root,
+                    2 if changed == "collection" else 1,
+                    "urn:uuid:00000000-0000-4000-8000-000000000001"
+                    if changed == "journal"
+                    else JOURNAL,
+                    catalog=source_owner.admission_provenance_catalog(),
+                    receiver=original,
+                    admission=admitted,
+                )
+            assert original.started and not original.transferred and original.native is None
+            upload_result_openings.close()
+            assert not upload_result_openings.originals

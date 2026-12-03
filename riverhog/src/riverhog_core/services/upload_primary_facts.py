@@ -601,6 +601,7 @@ class UploadPrimaryFactsOwner:
                 binding.journal.journal_id,
                 catalog=catalog,
                 receiver=original,
+                admission=admission,
             )
             self.metrics["native_openings"] += 1
             anchor = HistoryJournalAnchor.from_mapping(binding.journal.model_dump(mode="json"))

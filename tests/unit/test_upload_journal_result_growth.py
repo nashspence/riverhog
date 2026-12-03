@@ -21,7 +21,7 @@ from scripts.validation_numeric import numeric_policy_from_environment
 from tests.support.sqlite_observation import observe_admitted_scope
 from tests.unit.test_journal_summary_consumers import source
 from tests.unit.test_staged_journal_range import JOURNAL, Journal
-from tests.unit.test_upload_journal_result import open_result, sealed
+from tests.unit.test_upload_journal_result import sealed
 
 
 def octets(value):
@@ -153,10 +153,12 @@ def sample(binding, projection, dimensions, metrics, delegates):
     gates=("unit", "unit-unit", "check-in", "linux-qualification"),
     operation="riverhog_core.services.upload_journal_result.open_upload_journal_result",
 )
+@pytest.mark.parametrize("prepared", [False, True])
 def test_sealed_result_admission_records_catalog_native_and_lease_work(
     tmp_path,
     monkeypatch,
     record_property,
+    prepared,
     *,
     journal_constructions,
     upload_result_openings,
@@ -243,6 +245,11 @@ def test_sealed_result_admission_records_catalog_native_and_lease_work(
                 }
                 assert dimensions["catalog_journals"] == journals
                 assert dimensions["catalog_jobs"] == job_count
+                admitted = (
+                    owner.prepare_upload_journal_result(session, 1, JOURNAL, catalog=catalog)
+                    if prepared
+                    else None
+                )
                 metrics = {
                     key: 0
                     for key in (
@@ -316,9 +323,10 @@ def test_sealed_result_admission_records_catalog_native_and_lease_work(
                     seen.append(result)
                     return CatalogResult(result, observations)
 
-                def current(self, actual=verify, observations=native_metrics):
-                    observations["source_probes"] += 1
-                    return actual(self)
+                def current(self, *, for_update=False, actual=verify, observations=native_metrics):
+                    if not for_update:
+                        observations["source_probes"] += 1
+                    return actual(self, for_update=for_update)
 
                 def initialize_connection(
                     connection, *, observations=native_metrics, opened=connections
@@ -497,8 +505,14 @@ def test_sealed_result_admission_records_catalog_native_and_lease_work(
                         patch.setattr(
                             fcntl, "flock", observer(fcntl.flock, "lease_lock_calls", is_lock=True)
                         )
-                        result = open_result(
-                            session, root, upload_result_openings=upload_result_openings
+                        result = owner.open_upload_journal_result(
+                            session,
+                            root,
+                            1,
+                            JOURNAL,
+                            catalog=catalog,
+                            receiver=upload_result_openings.retain(),
+                            admission=admitted,
                         )
                 finally:
                     event.remove(engine, "before_cursor_execute", statement)
@@ -543,6 +557,12 @@ def test_sealed_result_admission_records_catalog_native_and_lease_work(
                                 assert "SCAN CONSTANT ROW" in plan and "TEMP B-TREE" not in plan
                             else:
                                 assert "SCAN " not in plan and "TEMP B-TREE" not in plan, plan
+                assert (
+                    metrics["catalog_statements"]
+                    == metrics["catalog_returned_rows"]
+                    == (3 if prepared else 4)
+                )
+                assert native_metrics["source_probes"] == 2
                 with result:
                     assert result.journal_sha256 == hashlib.sha256(raw).hexdigest()
                     assert result.anchor["through"]["sequence"] == str(frames - 1)

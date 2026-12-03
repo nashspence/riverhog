@@ -7,7 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
+from riverhog_core.services import collection_uploads as source_owner
+from riverhog_core.services import upload_journal_result as result_owner
 from sqlalchemy import event, select, text
+from sqlalchemy.exc import DBAPIError
 
 from tests.integration.test_collection_upload_custody_concurrency import (
     database_url as database_url,
@@ -22,6 +25,11 @@ from tests.unit.test_finalization_terminal_admission import (
     _closed_catalog_stage,
     _closed_claim,
     _closed_readiness,
+)
+from tests.unit.test_shared_primary_admission import (
+    _finish,
+    _next_member,
+    shared_primary_finalization,
 )
 
 pytestmark = pytest.mark.integration
@@ -262,3 +270,57 @@ def test_postgres_exact_catalog_publication_survives_commit_reply_loss(
     from tests.unit.test_archive_catalog_publication_receiving import _assert_publication_reply
 
     _assert_publication_reply(tmp_path, monkeypatch, phase, committed, database_url=database_url)
+
+
+@pytest.mark.parametrize("for_update", [False, True])
+def test_postgres_prepared_primary_opening_reacquires_source_and_job_authority(
+    database_url, tmp_path, monkeypatch, for_update, *, upload_result_openings
+):
+    with (
+        _case(tmp_path, "segment", artifact_count=1, database_url=database_url) as case,
+        shared_primary_finalization(tmp_path, monkeypatch, members=1, fanout=1, existing_case=case),
+    ):
+        journal_id = case.material.anchor.journal_id
+        catalog = source_owner.admission_provenance_catalog()
+        with case.factory() as session, session.begin():
+            admitted = result_owner.prepare_upload_journal_result(
+                session, case.collection_id, journal_id, catalog=catalog
+            )
+        # Its original catalog transaction has released both locks.
+        with case.factory() as session, session.begin():
+            original = upload_result_openings.retain()
+            with result_owner.open_upload_journal_result(
+                session,
+                case.service._journal_validation_owner.root,
+                case.collection_id,
+                journal_id,
+                catalog=catalog,
+                receiver=original,
+                admission=admitted,
+                for_update=for_update,
+            ) as summary:
+                assert summary.anchor == admitted.anchor
+                for query in (
+                    select(result_owner.Journal.collection_id).where(
+                        result_owner.Journal.collection_id == case.collection_id,
+                        result_owner.Journal.journal_id == journal_id,
+                    ),
+                    select(result_owner.Job.collection_id).where(
+                        result_owner.Job.workspace_id == admitted.job.workspace_id
+                    ),
+                ):
+                    if for_update:
+                        with pytest.raises(DBAPIError) as refused:
+                            with case.factory() as contender, contender.begin():
+                                contender.scalar(query.with_for_update(nowait=True))
+                        assert refused.value.orig.sqlstate == "55P03"
+                    else:
+                        with case.factory() as contender, contender.begin():
+                            assert (
+                                contender.scalar(query.with_for_update(nowait=True))
+                                == case.collection_id
+                            )
+            upload_result_openings.close()
+            assert not upload_result_openings.originals
+        _next_member(case)
+        _finish(case)
