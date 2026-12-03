@@ -1318,38 +1318,41 @@ def test_riverhog_official_client_positive_disposable_lifecycle(
         )["journals"]
     }
     archive_reader = container.provenance._archives.reader(output_collection_id, attribution=None)
-    history_binding = MemberHistoryBinding.from_mapping(final_output["history_binding"])
-    history_store = archive_reader.history_store()
-    selected_roots = tuple(history_store.roots(history_binding, extent=BOUND_HISTORY_EXTENT))
-    assert len(selected_roots) == 2
-    completion_anchor = next(
-        root.journal
-        for root in selected_roots
-        if root.journal.journal_id != primary.journal.journal_id
-    )
-    completion_journal_id = completion_anchor.journal_id
-    assert archived_journal_ids == {
-        journal_summary.journal_id,
-        primary.journal.journal_id,
-        completion_journal_id,
-    }
-    with MemberHistoryClosure(
-        history_store,
-        lambda journal_id, size: archive_reader.iter_journal_range(journal_id, size=size),
-        member_role=COLLECTION_MEMBER_ROLE,
-    ) as closure:
-        closure.resolve(history_binding, extent=BOUND_HISTORY_EXTENT)
-        assert {anchor.journal_id for anchor in closure.journal_anchors()} == archived_journal_ids
-        completion = closure.summary_at(completion_anchor)
-        assert completion.graph["activities"][0]["kind"] == "recording"
-        assert not completion.graph.get("relations")
-        with CollectionRecordPreimages(
-            completion.graph["extensions"],
-            subject=reference(completion.graph["activities"][0]["id"], "activity"),
-        ) as retained:
-            retained.validate(expected_kinds=resumed_writer.requirement.record_kinds)
-            for kind, raw in preimages.items():
-                assert b"".join(retained.chunks(kind)) == raw
+    with archive_reader.prepared():
+        history_binding = MemberHistoryBinding.from_mapping(final_output["history_binding"])
+        history_store = archive_reader.history_store()
+        selected_roots = tuple(history_store.roots(history_binding, extent=BOUND_HISTORY_EXTENT))
+        assert len(selected_roots) == 2
+        completion_anchor = next(
+            root.journal
+            for root in selected_roots
+            if root.journal.journal_id != primary.journal.journal_id
+        )
+        completion_journal_id = completion_anchor.journal_id
+        assert archived_journal_ids == {
+            journal_summary.journal_id,
+            primary.journal.journal_id,
+            completion_journal_id,
+        }
+        with MemberHistoryClosure(
+            history_store,
+            lambda journal_id, size: archive_reader.iter_journal_range(journal_id, size=size),
+            member_role=COLLECTION_MEMBER_ROLE,
+        ) as closure:
+            closure.resolve(history_binding, extent=BOUND_HISTORY_EXTENT)
+            assert {
+                anchor.journal_id for anchor in closure.journal_anchors()
+            } == archived_journal_ids
+            completion = closure.summary_at(completion_anchor)
+            assert completion.graph["activities"][0]["kind"] == "recording"
+            assert not completion.graph.get("relations")
+            with CollectionRecordPreimages(
+                completion.graph["extensions"],
+                subject=reference(completion.graph["activities"][0]["id"], "activity"),
+            ) as retained:
+                retained.validate(expected_kinds=resumed_writer.requirement.record_kinds)
+                for kind, raw in preimages.items():
+                    assert b"".join(retained.chunks(kind)) == raw
     recovery_archive = tmp_path / "offline-completed-operation" / "archive"
     recovery_archive.mkdir(parents=True)
     with session_scope(container.session_factory) as session:
