@@ -93,7 +93,13 @@ def _reference(source: LogicalSource) -> dict[str, str]:
 
 
 def _current_pair(sources: tuple[LogicalSource, ...]) -> tuple[Journal | Volume, Volume] | None:
-    if not any(isinstance(source, Volume) for source in sources):
+    if len(sources) == 2 and isinstance(sources[0], Journal) and isinstance(sources[1], Volume):
+        sources[1].require_pair_payload(sources[0])
+        return sources[0], sources[1]
+    if not any(
+        isinstance(source, Volume) and source.document.payload.kind == "bindings"
+        for source in sources
+    ):
         return None
     if len(sources) != 2:
         raise Conflict("provenance volume packing requires one exact current pair")
@@ -104,9 +110,67 @@ def _current_pair(sources: tuple[LogicalSource, ...]) -> tuple[Journal | Volume,
     return payload, metadata
 
 
+def _journal_volumes(session: Session, sources: tuple[LogicalSource, ...]) -> tuple[Volume, ...]:
+    if not any(isinstance(source, Volume) for source in sources) or _current_pair(sources):
+        return ()
+    volumes: list[Volume] = []
+    journals: dict[str, Journal] = {}
+    referenced: set[str] = set()
+    earlier: set[str] = set()
+    expected: dict[str, Any] | None = None
+    for source in sources:
+        if isinstance(source, Journal):
+            if source.publication.plaintext_sha256 in journals:
+                raise Conflict("provenance cohort journal source occurs more than once")
+            if source.publication.plaintext_sha256 in earlier:
+                raise Conflict("provenance cohort payload follows its metadata")
+            journals[source.publication.plaintext_sha256] = source
+            continue
+        if not (
+            isinstance(source, Volume)
+            and source.role == "metadata"
+            and source.document.payload.kind == "journal"
+        ):
+            raise Conflict("provenance cohort requires contiguous journal metadata")
+        if volumes and (
+            source.sequence != volumes[-1].sequence + 1 or source.source_json != _json(expected)
+        ):
+            raise Conflict("provenance cohort original cursor chain changed")
+        volumes.append(source)
+        digest = source.document.payload.sha256
+        referenced.add(digest)
+        if payload := journals.get(digest):
+            source.require_pair_payload(payload)
+        else:
+            earlier.add(digest)
+        expected = source._next_context(session)
+    if not volumes or journals.keys() - referenced:
+        raise Conflict("provenance cohort has unrelated logical sources")
+    return tuple(volumes)
+
+
 def _guard_sources(session: Session, sources: tuple[LogicalSource, ...]) -> None:
     if pair := _current_pair(sources):
         pair[1].guard_pair_payload(session, pair[0])
+    elif volumes := _journal_volumes(session, sources):
+        # Future documents are only bounded immutable preparation. The actual
+        # initial claim/cursor and every selected source are checked under this
+        # transaction's locks; individual progress still uses its current cursor.
+        volumes[0].guard_cohort_anchor(session)
+        payloads = {
+            source.publication.plaintext_sha256 for source in sources if isinstance(source, Journal)
+        }
+        for source in sources:
+            if isinstance(source, Journal):
+                source.guard(session)
+        for volume in volumes:
+            if volume.forward_guard is not None:
+                volume.forward_guard(session)
+            _, row = volume._source(session)
+            if row.metadata_receipt_json is not None:
+                raise Conflict("provenance cohort metadata is already received")
+            if volume.document.payload.sha256 not in payloads:
+                volume._require_payload(session, row)
     else:
         for source in sources:
             source.guard(session)
@@ -409,6 +473,7 @@ class ArchiveProvenancePackSource:
                 raise Conflict("provenance pack original reference changed")
             sources.append(source)
         _current_pair(tuple(sources))
+        _journal_volumes(session, tuple(sources))
         publication, descriptor = _publication(tuple(sources))
         if descriptor.to_mapping() != context["descriptor"] or descriptor.identity != pack_id:
             raise Conflict("provenance pack original logical bytes changed")
@@ -525,12 +590,11 @@ class ArchiveProvenancePackSource:
         else:
             raise Conflict("provenance pack original receipt is not received")
 
-        pair = _current_pair(self.sources)
         for source, item in zip(self.sources, self.descriptor.objects, strict=True):
-            if pair is not None and source is pair[1] and isinstance(pair[0], Journal):
+            if isinstance(source, Volume) and source.document.payload.kind == "journal":
                 if apply:
-                    pair[1].receive_journal_payload(session)
-                elif pair[1].received_payload(session) is None:
+                    source.receive_journal_payload(session)
+                elif source.received_payload(session) is None:
                     raise Conflict("provenance volume pair original payload is not received")
             logical = source.publication.packed_receipt(self.descriptor, item, projected)
             if apply:
