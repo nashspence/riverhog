@@ -84,19 +84,33 @@ def next_provenance_publication_journal(
     session: Session,
     upload: CollectionUploadRecord,
 ) -> CollectionUploadProvenanceJournalRecord | None:
-    if upload.provenance_archive_current_journal_id is not None:
+    return provenance_publication_journal(
+        session,
+        collection_id=upload.collection_id,
+        current_journal_id=upload.provenance_archive_current_journal_id,
+        last_journal_id=upload.provenance_archive_last_journal_id,
+    )
+
+
+def provenance_publication_journal(
+    session: Session,
+    *,
+    collection_id: int,
+    current_journal_id: str | None,
+    last_journal_id: str | None,
+) -> CollectionUploadProvenanceJournalRecord | None:
+    """Select the exact sealed journal following an explicit traversal cursor."""
+    if current_journal_id is not None:
         journal = session.get(
-            CollectionUploadProvenanceJournalRecord,
-            (upload.collection_id, upload.provenance_archive_current_journal_id),
+            CollectionUploadProvenanceJournalRecord, (collection_id, current_journal_id)
         )
     else:
         statement = select(CollectionUploadProvenanceJournalRecord).where(
-            CollectionUploadProvenanceJournalRecord.collection_id == upload.collection_id
+            CollectionUploadProvenanceJournalRecord.collection_id == collection_id
         )
-        if upload.provenance_archive_last_journal_id is not None:
+        if last_journal_id is not None:
             statement = statement.where(
-                CollectionUploadProvenanceJournalRecord.journal_id
-                > upload.provenance_archive_last_journal_id
+                CollectionUploadProvenanceJournalRecord.journal_id > last_journal_id
             )
         journal = session.scalar(
             statement.order_by(CollectionUploadProvenanceJournalRecord.journal_id).limit(1)

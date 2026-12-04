@@ -287,10 +287,15 @@ def test_pair_rechecks_original_claim_after_both_sources_were_selected(
 
 
 @pytest.mark.parametrize("count", (1, 8, 32))
-def test_complete_current_pair_traversal_has_linear_physical_and_point_work(
-    tmp_path, monkeypatch, count, record_property
+@pytest.mark.parametrize("metadata_grant", (128 * 1024, None))
+def test_complete_volume_traversal_has_linear_physical_and_point_work(
+    tmp_path, monkeypatch, count, metadata_grant, record_property
 ):
     with _volume_source(tmp_path, monkeypatch) as f:
+        if metadata_grant is not None:
+            f.original_grants = replace(
+                f.original_grants, metadata_preparation_bytes=metadata_grant
+            )
         for index in range(count):
             _stage_journal(f, UUID(int=index + 1).urn, f"accepted journal {index}".encode())
         owner = _owner(f).owner
@@ -309,21 +314,30 @@ def test_complete_current_pair_traversal_has_linear_physical_and_point_work(
         volumes = count + 1
         event.listen(engine, "before_cursor_execute", capture)
         try:
-            for _ in range(2 * volumes):
-                assert owner.advance() and not owner.has_pending
-            assert not owner.advance()
+            steps = 0
+            while owner.advance():
+                assert not owner.has_pending
+                steps += 1
+                assert steps <= 2 * volumes
         finally:
             event.remove(engine, "before_cursor_execute", capture)
-        assert f.calls == {"observe": volumes, "execute": volumes}
+        assert f.calls["observe"] == f.calls["execute"]
+        if metadata_grant is None:
+            assert f.calls["execute"] == 2
+        else:
+            assert 2 <= f.calls["execute"] <= volumes
+            if count > 1:
+                assert f.calls["execute"] < volumes
         assert _count(f.case) == 0
         with session_scope(f.case.factory) as session:
             assert (
                 session.get(Upload, f.case.collection_id).provenance_archive_next_sequence
                 == volumes
             )
-        assert 0 < queries["full_plan"] <= 16 * volumes
+        assert 0 < queries["full_plan"] <= 16 * f.calls["execute"]
         assert 0 < queries["point"] <= 40 * volumes
         assert queries["all"] <= 1000 * volumes
         for name, value in queries.items():
             record_property("current_pair_" + name, value)
         record_property("current_pair_volumes", volumes)
+        record_property("physical_publications", f.calls["execute"])

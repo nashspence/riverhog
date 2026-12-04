@@ -116,6 +116,11 @@ class ArchiveProvenanceVolumeFinalizer:
                 name = upload.archive_store
                 incarnation = upload.archive_incarnation_id
                 passphrase_id = upload.passphrase_id
+            if phase in {"journal", "metadata"} and volume.document.payload.kind == "journal":
+                with session_scope(self._factory) as session:
+                    packed = volume.pack_journal_cohort(session, grants=self._config.archive_write)
+                if packed is not None:
+                    phase, source = "pair", packed
             if phase == "journal":
                 # Each staging owner acquires the SQLite writer before reads;
                 # the original volume guard is rechecked in this transaction.
