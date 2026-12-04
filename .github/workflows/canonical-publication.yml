@@ -1,0 +1,162 @@
+name: Canonical Native publication cohort
+'on':
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Exact reviewed candidate commit to measure
+        type: string
+        required: true
+      configuration:
+        description: Core observations first, or the complete declared inventory
+        type: choice
+        options:
+          - core
+          - complete
+        default: core
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: canonical-native-publication-main
+  cancel-in-progress: false
+jobs:
+  publication:
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      SHARED_REVISION: 61cc3c0baa73395e650ce0cd71f50c3c2866b230
+      APPROVED_AUTHORITY_REVISION: 8bf7bacc02f9fd849cf5c1f39f3becf631cd44be
+      CANDIDATE_REVISION: ${{ inputs.candidate }}
+      COHORT_CONFIGURATION: ${{ inputs.configuration }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Require independently selected exact source and authority
+        shell: bash
+        run: |
+          [[ "$CANDIDATE_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$APPROVED_AUTHORITY_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SHARED_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -m 700 "$RUNNER_TEMP/canonical-publication-reports"
+          printf 'CONTROL=%s\nPARENT_PYTHON=%s\n' \
+            "$RUNNER_TEMP/canonical-publication-reports" \
+            "$RUNNER_TEMP/canonical-publication/bin/python" >> "$GITHUB_ENV"
+      - name: Check out trusted workflow controls
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check out independently approved contract
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.APPROVED_AUTHORITY_REVISION }}
+          path: authority
+          persist-credentials: false
+      - name: Check out measured candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.candidate }}
+          path: candidate
+          persist-credentials: false
+      - name: Check out fixed shared runtime
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nashspence/all
+          ref: ${{ env.SHARED_REVISION }}
+          path: shared
+          persist-credentials: false
+      - name: Install exact measurement interpreter
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.16'
+          check-latest: false
+      - name: Install normal repository tools
+        uses: jdx/mise-action@9e7f7633ff6f6d6048a9418a68d48f288f50eb14
+      - name: Configure disposable worker Docker engine
+        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1
+        with:
+          version: v29.3.1
+      - name: Install locked noneditable product and fixed shared parent
+        shell: bash
+        env:
+          BASE_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$BASE_PYTHON" -I -B -c 'import sys; assert sys.version_info[:3] == (3,12,16)'
+          UV_PROJECT_ENVIRONMENT="${PARENT_PYTHON%/bin/python}" mise x -- uv sync --directory "$GITHUB_WORKSPACE/candidate" --locked --no-editable --all-packages --group dev --python "$BASE_PYTHON" --no-python-downloads
+          mise x -- uv pip install --python "$PARENT_PYTHON" --no-deps "$GITHUB_WORKSPACE/shared"
+          "$PARENT_PYTHON" -I -B "$GITHUB_WORKSPACE/scripts/publication_workflow_control.py" installation "$GITHUB_WORKSPACE/candidate" > "$CONTROL/installation-before.json"
+          sudo chown -R --no-dereference root:root "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/authority"
+      - name: Prepare protected paired native storage
+        shell: bash
+        run: |
+          sudo --preserve-env=HOME,PATH,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,RUNNER_ARCH,ImageOS,ImageVersion,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_SHA,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_EVENT_NAME,RUNNER_NAME "$PARENT_PYTHON" -I -B -m all_policy.performance.prepared_storage setup --repository nashspence/riverhog --allowed-ref refs/heads/main --worker "$GITHUB_JOB" --report "$CONTROL/preparation.json" > "$CONTROL/resource-paths.json"
+      - name: Run the selected original publication cohort
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          root_a="$("$PARENT_PYTHON" -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_loop_a"])' "$CONTROL/resource-paths.json")"
+          selected=()
+          case "$COHORT_CONFIGURATION" in
+            core) selected=(--operation publish16_p1_warm_core --operation publish16_p1_cold_core) ;;
+            complete) ;;
+            *) exit 2 ;;
+          esac
+          set +e
+          sudo --preserve-env=HOME,PATH,GH_TOKEN,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,RUNNER_ARCH,ImageOS,ImageVersion,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_SHA,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_EVENT_NAME,RUNNER_NAME "$PARENT_PYTHON" -I -B -m all_policy performance --authority "$GITHUB_WORKSPACE/authority" --approved-revision "$APPROVED_AUTHORITY_REVISION" --repository nashspence/riverhog --subject "$GITHUB_WORKSPACE/candidate" --storage "public-linux-x64-4cpu-prepared-ext4-v2=$root_a" "${selected[@]}" > "$CONTROL/performance.json"
+          original_status=$?
+          printf '{"exit_code":%s}\n' "$original_status" > "$CONTROL/performance-exit.json"
+          exit "$original_status"
+      - name: Receive original allocations and release protected storage
+        if: always()
+        shell: bash
+        run: |
+          if [[ ! -x "$PARENT_PYTHON" || ! -f "$CONTROL/preparation.json" ]]; then
+            exit 0
+          fi
+          sudo --preserve-env=HOME,PATH,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,RUNNER_ARCH,ImageOS,ImageVersion,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_SHA,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_EVENT_NAME,RUNNER_NAME bash -s -- "$PARENT_PYTHON" "$CONTROL" "$GITHUB_WORKSPACE/scripts/publication_workflow_control.py" "$GITHUB_WORKSPACE/candidate" <<'ROOT'
+          set -uo pipefail
+          parent=$1
+          control=$2
+          helper=$3
+          candidate=$4
+          if ! "$parent" -I -B -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d.get("manifest") and d.get("root_loop_a")' "$control/resource-paths.json"; then
+            "$parent" -I -B -m all_policy.performance.prepared_storage cleanup --repository nashspence/riverhog --allowed-ref refs/heads/main --partial-report "$control/preparation.json" --report "$control/cleanup.json"
+            exit $?
+          fi
+          root_a="$("$parent" -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_loop_a"])' "$control/resource-paths.json")"
+          manifest="$("$parent" -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest"])' "$control/resource-paths.json")"
+          "$parent" -I -B "$helper" receive-databases "$root_a" > "$control/database-receiving.json"
+          received_status=$?
+          copy_status=0
+          if [[ -d "$root_a/publication-case-evidence" ]]; then
+            cp -a -- "$root_a/publication-case-evidence" "$control/fixture-evidence"
+            copy_status=$?
+          fi
+          if ! "$parent" -I -B -c 'import json,sys; assert json.load(open(sys.argv[1]))["all_received"] is True' "$control/database-receiving.json"; then
+            exit 1
+          fi
+          "$parent" -I -B "$helper" installation "$candidate" > "$control/installation-after.json"
+          installation_status=$?
+          "$parent" -I -B -m all_policy.performance.prepared_storage verify --repository nashspence/riverhog --allowed-ref refs/heads/main --manifest "$manifest" --report "$control/postflight.json"
+          verify_status=$?
+          "$parent" -I -B -m all_policy.performance.prepared_storage cleanup --repository nashspence/riverhog --allowed-ref refs/heads/main --manifest "$manifest" --report "$control/cleanup.json"
+          cleanup_status=$?
+          (( received_status == 0 && copy_status == 0 && installation_status == 0 && verify_status == 0 && cleanup_status == 0 ))
+          ROOT
+      - name: Make original reports readable to artifact uploader
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d "$CONTROL" ]]; then
+            sudo chown -R --no-dereference "$(id -u):$(id -g)" "$CONTROL"
+          fi
+      - name: Retain original results including failures and partial coverage
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: canonical-publication-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/canonical-publication-reports/
+          if-no-files-found: error
+          retention-days: 30
