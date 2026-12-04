@@ -9,12 +9,12 @@
     "publish16_p1_warm_core": {
       "features": [],
       "approved_files": {
-        "scripts/publication_performance_case.py": "3cda4c303117f7b88089e041aaa3da5221d7c84510be1d5532fb8eed43769707",
+        "scripts/publication_performance_case.py": "139900b734bc4c80b44e5ae724030de76de6c476d837d558a796e64c4131eb1e",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
       "mode": "request",
-      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. The request begins with the common database provisioned and services ready; every repeat creates a new collection. Common deployment/schema/key bootstrap, source fixture bytes, readiness for the next request and final disposable-database removal are reported as excluded fixture costs.",
+      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. The request begins with the common database provisioned and services ready; every repeat creates a new collection. Common deployment/schema/key bootstrap, source fixture bytes, readiness for the next request and final disposable-database removal are reported as excluded fixture costs. The disposable filesystem adapter uses an explicit 16 MiB free-space reserve within the prepared resource, with physical capacity admission enabled.",
       "completion": "Source enumeration, stat and hashing; new primary allocation; Native observation and journals; real upload, finish and complete durable custody; producer, primary and API close; original server and store exit with no remaining service process group. Excluded verification removes source/upload scratch, independently recovers exact archived payloads and producer history, and supplies no publication or receiving work.",
       "adapter": "scripts/publication_performance_case.py",
       "cold_operation": "publish16_p1_cold_core"
@@ -22,12 +22,12 @@
     "publish16_p1_cold_core": {
       "features": [],
       "approved_files": {
-        "scripts/publication_performance_case.py": "3cda4c303117f7b88089e041aaa3da5221d7c84510be1d5532fb8eed43769707",
+        "scripts/publication_performance_case.py": "139900b734bc4c80b44e5ae724030de76de6c476d837d558a796e64c4131eb1e",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
       "mode": "command",
-      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. One fresh foreground Python process includes imports, context restoration and original server/store startup before the same complete publication. Common database/schema/key bootstrap and source fixture bytes are separate preparation; this is the full-process public-producer operation, not CLI acceptance.",
+      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. One fresh foreground Python process includes imports, context restoration and original server/store startup before the same complete publication. Common database/schema/key bootstrap and source fixture bytes are separate preparation; this is the full-process public-producer operation, not CLI acceptance. The disposable filesystem adapter uses an explicit 16 MiB free-space reserve within the prepared resource, with physical capacity admission enabled.",
       "completion": "Source enumeration, stat and hashing; new primary allocation; Native observation and journals; real upload, finish and complete durable custody; producer, primary and API close; original server and store exit with no remaining service process group. Excluded verification removes source/upload scratch, independently recovers exact archived payloads and producer history, and supplies no publication or receiving work.",
       "prepare": [
         "{python}",
@@ -65,12 +65,12 @@
         "progress"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "3cda4c303117f7b88089e041aaa3da5221d7c84510be1d5532fb8eed43769707",
+        "scripts/publication_performance_case.py": "139900b734bc4c80b44e5ae724030de76de6c476d837d558a796e64c4131eb1e",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
       "mode": "request",
-      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. The request begins with the common database provisioned and services ready; every repeat creates a new collection. Common deployment/schema/key bootstrap, source fixture bytes, readiness for the next request and final disposable-database removal are reported as excluded fixture costs.",
+      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. The request begins with the common database provisioned and services ready; every repeat creates a new collection. Common deployment/schema/key bootstrap, source fixture bytes, readiness for the next request and final disposable-database removal are reported as excluded fixture costs. The disposable filesystem adapter uses an explicit 16 MiB free-space reserve within the prepared resource, with physical capacity admission enabled.",
       "completion": "Source enumeration, stat and hashing; new primary allocation; Native observation and journals; real upload, finish and complete durable custody; producer, primary and API close; original server and store exit with no remaining service process group. Excluded verification removes source/upload scratch, independently recovers exact archived payloads and producer history, and supplies no publication or receiving work.",
       "adapter": "scripts/publication_performance_case.py",
       "cold_operation": "publish16_p1_cold_progress"
@@ -80,12 +80,12 @@
         "progress"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "3cda4c303117f7b88089e041aaa3da5221d7c84510be1d5532fb8eed43769707",
+        "scripts/publication_performance_case.py": "139900b734bc4c80b44e5ae724030de76de6c476d837d558a796e64c4131eb1e",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
       "mode": "command",
-      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. One fresh foreground Python process includes imports, context restoration and original server/store startup before the same complete publication. Common database/schema/key bootstrap and source fixture bytes are separate preparation; this is the full-process public-producer operation, not CLI acceptance.",
+      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. One fresh foreground Python process includes imports, context restoration and original server/store startup before the same complete publication. Common database/schema/key bootstrap and source fixture bytes are separate preparation; this is the full-process public-producer operation, not CLI acceptance. The disposable filesystem adapter uses an explicit 16 MiB free-space reserve within the prepared resource, with physical capacity admission enabled.",
       "completion": "Source enumeration, stat and hashing; new primary allocation; Native observation and journals; real upload, finish and complete durable custody; producer, primary and API close; original server and store exit with no remaining service process group. Excluded verification removes source/upload scratch, independently recovers exact archived payloads and producer history, and supplies no publication or receiving work.",
       "prepare": [
         "{python}",
@@ -123,12 +123,12 @@
         "logging"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "3cda4c303117f7b88089e041aaa3da5221d7c84510be1d5532fb8eed43769707",
+        "scripts/publication_performance_case.py": "139900b734bc4c80b44e5ae724030de76de6c476d837d558a796e64c4131eb1e",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
       "mode": "request",
-      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. The request begins with the common database provisioned and services ready; every repeat creates a new collection. Common deployment/schema/key bootstrap, source fixture bytes, readiness for the next request and final disposable-database removal are reported as excluded fixture costs.",
+      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. The request begins with the common database provisioned and services ready; every repeat creates a new collection. Common deployment/schema/key bootstrap, source fixture bytes, readiness for the next request and final disposable-database removal are reported as excluded fixture costs. The disposable filesystem adapter uses an explicit 16 MiB free-space reserve within the prepared resource, with physical capacity admission enabled.",
       "completion": "Source enumeration, stat and hashing; new primary allocation; Native observation and journals; real upload, finish and complete durable custody; producer, primary and API close; original server and store exit with no remaining service process group. Excluded verification removes source/upload scratch, independently recovers exact archived payloads and producer history, and supplies no publication or receiving work.",
       "adapter": "scripts/publication_performance_case.py",
       "cold_operation": "publish16_p1_cold_logging"
@@ -138,12 +138,12 @@
         "logging"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "3cda4c303117f7b88089e041aaa3da5221d7c84510be1d5532fb8eed43769707",
+        "scripts/publication_performance_case.py": "139900b734bc4c80b44e5ae724030de76de6c476d837d558a796e64c4131eb1e",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
       "mode": "command",
-      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. One fresh foreground Python process includes imports, context restoration and original server/store startup before the same complete publication. Common database/schema/key bootstrap and source fixture bytes are separate preparation; this is the full-process public-producer operation, not CLI acceptance.",
+      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. One fresh foreground Python process includes imports, context restoration and original server/store startup before the same complete publication. Common database/schema/key bootstrap and source fixture bytes are separate preparation; this is the full-process public-producer operation, not CLI acceptance. The disposable filesystem adapter uses an explicit 16 MiB free-space reserve within the prepared resource, with physical capacity admission enabled.",
       "completion": "Source enumeration, stat and hashing; new primary allocation; Native observation and journals; real upload, finish and complete durable custody; producer, primary and API close; original server and store exit with no remaining service process group. Excluded verification removes source/upload scratch, independently recovers exact archived payloads and producer history, and supplies no publication or receiving work.",
       "prepare": [
         "{python}",
@@ -182,12 +182,12 @@
         "logging"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "3cda4c303117f7b88089e041aaa3da5221d7c84510be1d5532fb8eed43769707",
+        "scripts/publication_performance_case.py": "139900b734bc4c80b44e5ae724030de76de6c476d837d558a796e64c4131eb1e",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
       "mode": "request",
-      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. The request begins with the common database provisioned and services ready; every repeat creates a new collection. Common deployment/schema/key bootstrap, source fixture bytes, readiness for the next request and final disposable-database removal are reported as excluded fixture costs.",
+      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. The request begins with the common database provisioned and services ready; every repeat creates a new collection. Common deployment/schema/key bootstrap, source fixture bytes, readiness for the next request and final disposable-database removal are reported as excluded fixture costs. The disposable filesystem adapter uses an explicit 16 MiB free-space reserve within the prepared resource, with physical capacity admission enabled.",
       "completion": "Source enumeration, stat and hashing; new primary allocation; Native observation and journals; real upload, finish and complete durable custody; producer, primary and API close; original server and store exit with no remaining service process group. Excluded verification removes source/upload scratch, independently recovers exact archived payloads and producer history, and supplies no publication or receiving work.",
       "adapter": "scripts/publication_performance_case.py",
       "cold_operation": "publish16_p1_cold_all"
@@ -198,12 +198,12 @@
         "logging"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "3cda4c303117f7b88089e041aaa3da5221d7c84510be1d5532fb8eed43769707",
+        "scripts/publication_performance_case.py": "139900b734bc4c80b44e5ae724030de76de6c476d837d558a796e64c4131eb1e",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
       "mode": "command",
-      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. One fresh foreground Python process includes imports, context restoration and original server/store startup before the same complete publication. Common database/schema/key bootstrap and source fixture bytes are separate preparation; this is the full-process public-producer operation, not CLI acceptance.",
+      "unit": "Sixteen new 65,536-byte files through the real public Native CollectionProducer with p1 transfer and archive execution, production KDF18, ordinary polling and exact producer history. Sources, primaries, archive and scratch use root_loop_a; PostgreSQL files use root_loop_b. One fresh foreground Python process includes imports, context restoration and original server/store startup before the same complete publication. Common database/schema/key bootstrap and source fixture bytes are separate preparation; this is the full-process public-producer operation, not CLI acceptance. The disposable filesystem adapter uses an explicit 16 MiB free-space reserve within the prepared resource, with physical capacity admission enabled.",
       "completion": "Source enumeration, stat and hashing; new primary allocation; Native observation and journals; real upload, finish and complete durable custody; producer, primary and API close; original server and store exit with no remaining service process group. Excluded verification removes source/upload scratch, independently recovers exact archived payloads and producer history, and supplies no publication or receiving work.",
       "prepare": [
         "{python}",
