@@ -455,10 +455,20 @@ class ArchiveProvenanceVolumeSource:
         ):
             return None
         _writer(session)
-        self._forward(session)
-        upload, _ = self._source(session)
         budget = grants.metadata_preparation_bytes // 8
         byte_limit = min(PROVENANCE_PACK_BYTES_MAX, budget)
+        if self.document.payload.bytes + len(self.publication.plaintext) > byte_limit:
+            # This is only a route to the existing standalone path. Do not
+            # reread a large unreceived payload to discover that it cannot fit.
+            received = session.scalar(
+                select(Volume.payload_receipt_json).where(
+                    Volume.collection_id == self.collection_id, Volume.sequence == self.sequence
+                )
+            )
+            if received is None:
+                return None
+        self._forward(session)
+        upload, _ = self._source(session)
         count_limit = min(PROVENANCE_PACK_OBJECTS_MAX, budget // 2048)
         sources: dict[str, ArchiveProvenanceJournalSource | ArchiveProvenanceVolumeSource] = {}
         plaintext_bytes = source_bytes = 0

@@ -93,6 +93,9 @@ def _reference(source: LogicalSource) -> dict[str, str]:
 
 
 def _current_pair(sources: tuple[LogicalSource, ...]) -> tuple[Journal | Volume, Volume] | None:
+    if len(sources) == 2 and isinstance(sources[0], Journal) and isinstance(sources[1], Volume):
+        sources[1].require_pair_payload(sources[0])
+        return sources[0], sources[1]
     if not any(
         isinstance(source, Volume) and source.document.payload.kind == "bindings"
         for source in sources

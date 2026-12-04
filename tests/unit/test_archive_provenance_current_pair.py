@@ -228,6 +228,13 @@ def test_nonfitting_pair_keeps_standalone_path_before_any_encryption(tmp_path, m
         if reason == "grant":
             grants = replace(grants, metadata_preparation_bytes=64 * 1024)
         with session_scope(f.case.factory) as session:
+
+            def forbidden(*args, **kwargs):
+                raise AssertionError("nonfitting route must not revalidate a large cohort payload")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(VolumeSource, "_forward", forbidden)
+                assert f.metadata.pack_journal_cohort(session, grants=grants) is None
             payload = f.metadata.stage_journal_payload(session, grants=grants)
             assert f.metadata.pack_current_payload(session, payload, grants=grants) is None
         assert f.calls == {"observe": 0, "execute": 0}
