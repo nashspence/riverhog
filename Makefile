@@ -266,6 +266,7 @@ compose-shard:
 	@./scripts/test_compose_smoke.sh "$(COMPOSE_LANE)"
 
 filesystem-recovery-qualification:
+	$(call UV_CMD,python -m pytest -q $(UNIT_REPORT_ARGS) tests/integration/test_publication_performance_case.py)
 	@./scripts/test_filesystem_recovery_qualification.sh
 
 stove0-scale-qualification:

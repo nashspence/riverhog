@@ -32,6 +32,8 @@ class WitnessApiClient(ApiClient):
         super().__init__(*args, **kwargs)
         self.journals: dict[str, dict[str, Any]] = {}
         self.primaries: dict[str, dict[str, Any]] = {}
+        self.nonterminal_statuses = 0
+        self.progress_fields = 0
 
     def upload_collection_upload_session_provenance_journal(
         self,
@@ -106,9 +108,25 @@ class WitnessApiClient(ApiClient):
             self.primaries[str(primary.artifact_id)]["received"] = True
         return response
 
+    def get_collection_upload_session(self, collection_id: CollectionId) -> dict[str, Any]:
+        result = super().get_collection_upload_session(collection_id)
+        if result["state"] != "finalized":
+            self.nonterminal_statuses += 1
+            self.progress_fields += sum(
+                result[key] is not None
+                for key in (
+                    "archive_uploaded_bytes",
+                    "archive_uploaded_units",
+                    "archive_total_units",
+                )
+            )
+        return dict(result)
+
     def witness(self) -> dict[str, Any]:
         """Copy facts before deleting original source and upload scratch."""
-        return json.loads(json.dumps({"journals": self.journals, "primaries": self.primaries}))
+        return dict(
+            json.loads(json.dumps({"journals": self.journals, "primaries": self.primaries}))
+        )
 
 
 def _regular(root: Path, components: list[str]) -> Path:

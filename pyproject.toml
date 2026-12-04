@@ -151,6 +151,8 @@ color_output = false
 support_paths = [
   "scripts/transfer_profile.py",
   "scripts/production_publication_profile.py",
+  "scripts/publication_performance_case.py",
+  "scripts/publication_history_witness.py",
   "scripts/operation_qualification.py",
   "scripts/contract_atlas",
   "scripts/documentation.py",
