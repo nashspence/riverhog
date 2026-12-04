@@ -332,6 +332,18 @@ class ArchiveProvenancePackSource:
         *,
         forward_guard: Guard | None = None,
     ) -> ArchiveProvenancePackSource:
+        source, _ = cls._load(session, collection_id, pack_id, forward_guard=forward_guard)
+        return source
+
+    @classmethod
+    def _load(
+        cls,
+        session: Session,
+        collection_id: int,
+        pack_id: str,
+        *,
+        forward_guard: Guard | None = None,
+    ) -> tuple[ArchiveProvenancePackSource, Pack]:
         upload = _upload(session, collection_id)
         row = session.get(
             Pack, (collection_id, pack_id), with_for_update=True, populate_existing=True
@@ -409,14 +421,13 @@ class ArchiveProvenancePackSource:
                 item.offset,
                 create=False,
             )
-        return cls(collection_id, row.source_json, tuple(sources), publication, descriptor)
+        original = cls(collection_id, row.source_json, tuple(sources), publication, descriptor)
+        return original, row
 
     def _source(self, session: Session) -> Pack:
-        current = self.load(session, self.collection_id, self.descriptor.identity)
+        current, row = self._load(session, self.collection_id, self.descriptor.identity)
         if current != self:
             raise Conflict("provenance pack original source changed")
-        row = session.get(Pack, (self.collection_id, self.descriptor.identity))
-        assert row is not None
         return row
 
     @property

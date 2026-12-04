@@ -135,6 +135,13 @@ class ArchiveInitialDescriptionSource:
     def load(
         cls, session: Session, collection_id: int, *, forward_guard: Guard | None = None
     ) -> ArchiveInitialDescriptionSource:
+        source, _, _ = cls._load(session, collection_id, forward_guard=forward_guard)
+        return source
+
+    @classmethod
+    def _load(
+        cls, session: Session, collection_id: int, *, forward_guard: Guard | None = None
+    ) -> tuple[ArchiveInitialDescriptionSource, Upload, Description]:
         upload = _upload(session, collection_id)
         row = session.get(Description, collection_id, with_for_update=True, populate_existing=True)
         if row is None:
@@ -170,15 +177,13 @@ class ArchiveInitialDescriptionSource:
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise Conflict("initial description original source is invalid") from exc
-        return cls(collection_id, row.source_json, row.document_json, publication, forward_guard)
+        source = cls(collection_id, row.source_json, row.document_json, publication, forward_guard)
+        return source, upload, row
 
     def _source(self, session: Session) -> tuple[Upload, Description]:
-        source = self.load(session, self.collection_id)
+        source, upload, row = self._load(session, self.collection_id)
         if source != self:
             raise Conflict("initial description original source changed")
-        upload = _upload(session, self.collection_id)
-        row = session.get(Description, self.collection_id)
-        assert row is not None
         return upload, row
 
     @property
