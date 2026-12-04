@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -62,6 +63,30 @@ def test_real_native_publication_fixture_receives_and_recovers_original_history(
         record_property("producer_prefix_bytes", facts["history"]["producer_prefix_bytes"])
         record_property("original_service_processes_received", True)
         record_property("source_and_upload_scratch_removed", True)
+    except BaseException:
+        # Keep diagnostics structural: no log messages, request values or paths.
+        diagnostics = {}
+        for name in ("server", "store"):
+            log = context.work / (name + ".log")
+            text = log.read_text(errors="replace") if log.exists() else ""
+            diagnostics[name] = {
+                "exceptions": sorted(
+                    set(
+                        re.findall(
+                            r"^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception)):", text, re.MULTILINE
+                        )
+                    )
+                ),
+                "frames": [
+                    {"file": Path(file).name, "line": int(line), "function": function}
+                    for file, line, function in re.findall(
+                        r'File "([^"\n]+)", line ([0-9]+), in ([A-Za-z0-9_<>]+)', text
+                    )[-32:]
+                ],
+            }
+        record_property("owned_service_failure", json.dumps(diagnostics, sort_keys=True))
+        print("Owned service failure:", json.dumps(diagnostics, sort_keys=True))
+        raise
     finally:
         try:
             context.close()
