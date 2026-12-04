@@ -872,6 +872,7 @@ def test_cooperative_stop_request_settles_active_custody_independently_of_poll_i
                 loaded = False
                 return subprocess.CompletedProcess(list(command), 0)
 
+            monkeypatch.setattr(adapter, "_domain", lambda: "gui/501")
             monkeypatch.setattr(adapter, "_print", native_status)
             monkeypatch.setattr(adapter, "_run", native_unload)
             adapter.stop(paths)
