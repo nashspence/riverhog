@@ -273,6 +273,18 @@ class ArchiveProvenanceAuthoritySource:
         role: Role,
         forward_guard: Guard | None = None,
     ) -> ArchiveProvenanceAuthoritySource:
+        source, _, _ = cls._load(session, collection_id, role=role, forward_guard=forward_guard)
+        return source
+
+    @classmethod
+    def _load(
+        cls,
+        session: Session,
+        collection_id: int,
+        *,
+        role: Role,
+        forward_guard: Guard | None = None,
+    ) -> tuple[ArchiveProvenanceAuthoritySource, Upload, Authority]:
         upload = _upload(session, collection_id)
         row = session.get(
             Authority, (collection_id, role), with_for_update=True, populate_existing=True
@@ -322,17 +334,15 @@ class ArchiveProvenanceAuthoritySource:
                 raise Conflict("provenance authority original document changed")
         except (KeyError, TypeError, ValueError) as exc:
             raise Conflict("provenance authority original source is invalid") from exc
-        return cls(
+        source = cls(
             collection_id, role, row.source_json, row.document_json, publication, forward_guard
         )
+        return source, upload, row
 
     def _source(self, session: Session) -> tuple[Upload, Authority]:
-        current = self.load(session, self.collection_id, role=self.role)
+        current, upload, row = self._load(session, self.collection_id, role=self.role)
         if current != self:
             raise Conflict("provenance authority original source changed")
-        upload = _upload(session, self.collection_id)
-        row = session.get(Authority, (self.collection_id, self.role))
-        assert row is not None
         return upload, row
 
     @property

@@ -32,7 +32,7 @@ from tests.unit.test_archive_volume_metadata_receiving import _count
 from tests.unit.test_finalization_claim_readiness import _current_claim
 
 
-def _owner(f, *, forward_guard=None):
+def _owner(f, *, forward_guard=None, standalone=False):
     with session_scope(f.case.factory) as session:
         name = session.get(Upload, f.case.collection_id).archive_store
     binding = replace(
@@ -41,7 +41,10 @@ def _owner(f, *, forward_guard=None):
         immutable_writes=f.ports,
     )
     registry = ArchiveStoreRegistry({name: binding})
-    config = replace(f.case.service._config, archive_write=f.original_grants)
+    grants = f.original_grants
+    if standalone:
+        grants = replace(grants, metadata_preparation_bytes=64 * 1024)
+    config = replace(f.case.service._config, archive_write=grants)
     owner = ArchiveProvenanceVolumeFinalizer(
         f.case.factory,
         collection_id=f.case.collection_id,
@@ -113,20 +116,20 @@ def _journal_receipt(f):
     ).publish_object(source.publication)
 
 
+@pytest.mark.parametrize("standalone", (False, True))
 @pytest.mark.parametrize("kind", ("bindings", "journal"))
 @pytest.mark.parametrize("mode", ("direct", "http"))
-def test_actual_retained_corpus_finalizer_completes_two_effects_and_one_progress_step(
-    tmp_path, monkeypatch, kind, mode
+def test_actual_retained_corpus_finalizer_completes_original_effects_and_one_progress_step(
+    tmp_path, monkeypatch, kind, mode, standalone
 ):
     with _volume_source(tmp_path, monkeypatch, mode, kind) as f:
         claim = _current_claim(f.case)
-        original = _owner(f, forward_guard=claim.guard)
-        assert original.owner.advance()
-        assert f.calls == {"observe": 1, "execute": 1}
-        assert _snapshot(f)[0] == 0 and not original.owner.has_pending
-        assert original.owner.advance()
-        assert f.calls == {"observe": 2, "execute": 2}
-        assert _snapshot(f)[0] == 0 and not original.owner.has_pending
+        original = _owner(f, forward_guard=claim.guard, standalone=standalone)
+        effects = 2 if standalone else 1
+        for ordinal in range(effects):
+            assert original.owner.advance()
+            assert f.calls == {"observe": ordinal + 1, "execute": ordinal + 1}
+            assert _snapshot(f)[0] == 0 and not original.owner.has_pending
         assert original.owner.advance()
         after = _snapshot(f)
         assert after[0] == after[-1] == 1 and not original.owner.has_pending
@@ -144,7 +147,7 @@ def test_retained_corpus_actor_precedes_fresh_config_key_target_or_source_after_
         tmp_path, monkeypatch, kind="journal" if phase == "journal" else "bindings"
     ) as f:
         claim = _current_claim(f.case)
-        original = _owner(f, forward_guard=claim.guard)
+        original = _owner(f, forward_guard=claim.guard, standalone=True)
         _prior(original.owner, phase)
         with _lose_ack(monkeypatch, ack, committed):
             with pytest.raises(OSError, match="injected journal writer"):
@@ -184,7 +187,7 @@ def test_retained_journal_association_acknowledgement_outlives_physical_retireme
     with _volume_source(tmp_path, monkeypatch, kind="journal") as f:
         prior = _journal_receipt(f) if existing else None
         claim = _current_claim(f.case)
-        original = _owner(f, forward_guard=claim.guard)
+        original = _owner(f, forward_guard=claim.guard, standalone=True)
         with _lose_data_ack(monkeypatch, "journal", committed):
             with pytest.raises(OSError, match="original corpus data"):
                 original.owner.advance()
@@ -208,7 +211,7 @@ def test_retained_original_progress_acknowledgement_precedes_new_selection(
 ):
     with _volume_source(tmp_path, monkeypatch) as f:
         claim = _current_claim(f.case)
-        original = _owner(f, forward_guard=claim.guard)
+        original = _owner(f, forward_guard=claim.guard, standalone=True)
         assert original.owner.advance() and original.owner.advance()
         with _lose_data_ack(monkeypatch, "commit", committed):
             with pytest.raises(OSError, match="original corpus data"):
@@ -238,7 +241,7 @@ def test_unknown_corpus_execution_keeps_original_actor_and_blocks_fresh_finalize
     with _volume_source(
         tmp_path, monkeypatch, kind="journal" if phase == "journal" else "bindings"
     ) as f:
-        original = _owner(f)
+        original = _owner(f, standalone=True)
         _prior(original.owner, phase)
         execute = f.ports.execute_write
 
@@ -254,12 +257,12 @@ def test_unknown_corpus_execution_keeps_original_actor_and_blocks_fresh_finalize
         with pytest.raises(Conflict, match="execution remains unknown"):
             original.owner.advance()
         with pytest.raises(Conflict, match="unresolved provider writes"):
-            _owner(f).owner.advance()
+            _owner(f, standalone=True).owner.advance()
         assert f.calls == calls and _count(f.case) == 1 and _snapshot(f)[0] == 0
 
 
 def _cold_and_live(f, monkeypatch, phase):
-    original = _owner(f)
+    original = _owner(f, standalone=True)
     _prior(original.owner, phase)
     with _lose_ack(monkeypatch, "report", True):
         with pytest.raises(OSError, match="injected journal writer"):
@@ -267,7 +270,7 @@ def _cold_and_live(f, monkeypatch, phase):
     assert original.owner.has_pending
     calls = dict(f.calls)
     _orphan(f)
-    cold = _owner(f).owner
+    cold = _owner(f, standalone=True).owner
     cold._config = cold._archive_stores = None
     assert cold.advance() and _count(f.case) == 0
     original.owner._config = original.owner._archive_stores = None
@@ -288,10 +291,13 @@ def test_cold_and_live_corpus_finalizers_converge_on_original_closed_facts(
         _cold_and_live(f, monkeypatch, phase)
 
 
+@pytest.mark.parametrize("standalone", (False, True))
 @pytest.mark.parametrize("change", ("capability", "incarnation"))
-def test_new_corpus_effect_requires_exact_explicit_selected_ports(tmp_path, monkeypatch, change):
+def test_new_corpus_effect_requires_exact_explicit_selected_ports(
+    tmp_path, monkeypatch, change, standalone
+):
     with _volume_source(tmp_path, monkeypatch) as f:
-        original = _owner(f)
+        original = _owner(f, standalone=standalone)
         binding = replace(
             original.binding,
             **(
@@ -307,11 +313,12 @@ def test_new_corpus_effect_requires_exact_explicit_selected_ports(tmp_path, monk
         assert f.calls == {"observe": 0, "execute": 0}
 
 
+@pytest.mark.parametrize("standalone", (False, True))
 def test_original_preparation_retry_keeps_selected_crypto_inputs_before_any_effect(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, standalone
 ):
     with _volume_source(tmp_path, monkeypatch) as f:
-        original = _owner(f)
+        original = _owner(f, standalone=standalone)
         encrypt = archive_provenance.encrypt_age_scrypt
         inputs = []
 
@@ -332,22 +339,23 @@ def test_original_preparation_retry_keeps_selected_crypto_inputs_before_any_effe
         assert f.calls == {"observe": 1, "execute": 1} and _count(f.case) == 0
 
 
-def _two_volumes(f):
+def _two_volumes(f, *, standalone=False):
     _stage_journal(f, _JOURNAL, b"original retained corpus journal")
-    original = _owner(f)
-    for _ in range(6):
+    original = _owner(f, standalone=standalone)
+    for _ in range(6 if standalone else 4):
         assert original.owner.advance()
         assert not original.owner.has_pending
     assert not original.owner.advance()
     assert _snapshot(f)[0] == _snapshot(f)[-1] == 2
-    assert f.calls == {"observe": 4, "execute": 4} and _count(f.case) == 0
+    effects = 4 if standalone else 2
+    assert f.calls == {"observe": effects, "execute": effects} and _count(f.case) == 0
 
 
 @pytest.mark.parametrize("kind", ("bindings", "journal"))
 def test_provenance_volume_staging_requires_original_claim(tmp_path, monkeypatch, kind):
     with _volume_source(tmp_path, monkeypatch, kind=kind) as f:
         claim = _current_claim(f.case)
-        original = _owner(f, forward_guard=claim.guard)
+        original = _owner(f, forward_guard=claim.guard, standalone=True)
         before = _snapshot(f)
         _replace_claim(f.case, _different_claim(claim))
         with pytest.raises(Conflict, match="original finalization claim"):
@@ -365,7 +373,7 @@ def test_provenance_volume_rechecks_original_claim_after_source_selection(
         tmp_path, monkeypatch, kind="journal" if phase == "journal" else "bindings"
     ) as f:
         claim = _current_claim(f.case)
-        original = _owner(f, forward_guard=claim.guard)
+        original = _owner(f, forward_guard=claim.guard, standalone=True)
         _prior(original.owner, phase)
         calls = dict(f.calls)
         owner_type, method = (

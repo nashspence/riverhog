@@ -234,6 +234,20 @@ class ArchiveProvenanceJournalSource:
         *,
         forward_guard: Guard | None = None,
     ) -> ArchiveProvenanceJournalSource:
+        source, _, _ = cls._load(
+            session, collection_id, plaintext_sha256, forward_guard=forward_guard
+        )
+        return source
+
+    @classmethod
+    def _load(
+        cls,
+        session: Session,
+        collection_id: int,
+        plaintext_sha256: str,
+        *,
+        forward_guard: Guard | None = None,
+    ) -> tuple[ArchiveProvenanceJournalSource, Upload, Publication]:
         upload = _upload(session, collection_id)
         row = session.get(
             Publication,
@@ -264,15 +278,14 @@ class ArchiveProvenanceJournalSource:
             forward_guard,
         )
         source._value()
-        return source
+        return source, upload, row
 
     def _source(self, session: Session) -> tuple[Upload, Publication]:
-        current = self.load(session, self.collection_id, self.publication.plaintext_sha256)
+        current, upload, row = self._load(
+            session, self.collection_id, self.publication.plaintext_sha256
+        )
         if current.source_json != self.source_json or current.publication != self.publication:
             raise Conflict("provenance journal original publication source changed")
-        upload = _upload(session, self.collection_id)
-        row = session.get(Publication, (self.collection_id, self.publication.plaintext_sha256))
-        assert row is not None
         return upload, row
 
     def guard(self, session: Session) -> None:

@@ -109,7 +109,7 @@ def _orphan(f):
 @contextmanager
 def _authority_source(tmp_path, monkeypatch, role="terminal", mode="direct", *, database_url=None):
     with _volume_source(tmp_path, monkeypatch, mode, database_url=database_url) as f:
-        _two_volumes(f)
+        _two_volumes(f, standalone=True)
         f.authority_actors = {}
         f.authority = _stage(f)
         assert f.authority.role == "terminal"

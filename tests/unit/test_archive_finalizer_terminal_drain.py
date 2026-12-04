@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
+from riverhog_core.domain.archive import SealedPackedProvenanceObject
 from riverhog_core.services.archive_write_admission import ArchiveWriteAdmission
 from riverhog_core.services.immutable_archive_admission import ImmutableArchiveAdmission
 from riverhog_core.services.immutable_archive_writes import ImmutableArchiveWrites
@@ -83,7 +84,7 @@ def _original(tmp_path, monkeypatch, kind, mode="direct", *, database_url=None):
             kind="journal" if kind == "volume-journal" else "bindings",
             **args,
         )
-        make = volume_owner._owner
+        make = partial(volume_owner._owner, standalone=kind == "volume-metadata")
         prior = int(kind == "volume-metadata")
     with context as fixture:
         original = make(fixture)
@@ -197,6 +198,18 @@ def _late_result(original, monkeypatch, phase="report", committed=True):
     _same_inputs(original.owner, inputs)
     assert actor._response_json == response and not actor.has_pending
     assert original.owner.has_pending and _count(original.case) == 0
+    if original.kind in {"volume-bindings", "volume-journal"}:
+        with session_scope(original.case.factory) as session:
+            metadata = original.fixture.metadata
+            payload_receipt = metadata.received_payload(session)
+            metadata_receipt = metadata.received(session)
+            assert isinstance(payload_receipt, SealedPackedProvenanceObject)
+            assert isinstance(metadata_receipt, SealedPackedProvenanceObject)
+            assert payload_receipt.pack_id == metadata_receipt.pack_id
+            assert (
+                session.get(Upload, original.case.collection_id).provenance_archive_next_sequence
+                == 0
+            )
     if original.kind == "journal":
         # Original receiving preserves the canonical range at zero. The
         # separately selected repeated range is not advanced by drainage.
@@ -335,8 +348,7 @@ def test_terminal_fence_retains_unacknowledged_logical_progress_without_advancin
     tmp_path, monkeypatch, kind
 ):
     with _original(tmp_path, monkeypatch, kind) as original:
-        for _ in range(2 if kind == "volume-bindings" else 1):
-            assert original.advance()
+        assert original.advance()
         fixture = original.fixture
         source = (
             fixture.authority
