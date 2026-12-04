@@ -67,6 +67,87 @@ def test_fixture_private_directories_do_not_depend_on_a_restrictive_umask(tmp_pa
     )
 
 
+@pytest.mark.parametrize(
+    "available_bytes,accepted", [(192 * 1024**2, True), (16 * 1024**2 - 1, False)]
+)
+def test_fixture_storage_can_write_on_small_prepared_filesystem_and_preserves_reserve(
+    tmp_path, monkeypatch, available_bytes, accepted
+):
+    import hashlib
+
+    from a_riverhog_filesystem_store import FilesystemStorageAdapter, app
+    from a_riverhog_filesystem_store.incarnation import provision_storage_root
+    from riverhog_storage_adapter_protocol import SmallObjectWriteRequest, StorageAdapterRejection
+
+    context = object.__new__(case.PublicationCase)
+    context.work, context.environment = tmp_path, {}
+    context.features = {"progress": False, "logging": False, "resumability": False}
+    context.store_port, context.server_port = 1, 2
+    context.base_url = "http://fixture.invalid"
+    captured = {}
+
+    def launch(_argv, name, *, environment=None):
+        if name == "store":
+            captured.update(environment)
+        return object()
+
+    context.launch = launch
+    monkeypatch.setattr(case, "_ready", lambda *_: None)
+    context.start_services()
+    for name, value in captured.items():
+        monkeypatch.setenv(name, value)
+    config = app.config_from_environment()
+    config.root.mkdir()
+    provision_storage_root(config.root)
+    monkeypatch.setattr(
+        os,
+        "statvfs",
+        lambda _: SimpleNamespace(f_bavail=available_bytes // 4096, f_frsize=4096),
+    )
+    consumed = False
+
+    def content():
+        nonlocal consumed
+        consumed = True
+        yield b"x"
+
+    request = SmallObjectWriteRequest(
+        object_path="small",
+        content_type="application/octet-stream",
+        required_identity_assertions={"kind": "small"},
+        placement_policy="immediate_default",
+        mode="create_only",
+        stored_bytes=1,
+        stored_sha256=hashlib.sha256(b"x").hexdigest(),
+    )
+    with FilesystemStorageAdapter(config) as adapter:
+        if accepted:
+            adapter.put_small_object(request, content())
+            assert consumed
+        else:
+            with pytest.raises(StorageAdapterRejection) as rejected:
+                adapter.put_small_object(request, content())
+            assert rejected.value.code == "insufficient_storage"
+            assert not consumed
+
+
+def test_insufficient_fixture_capacity_fails_before_deployment_or_credentials(
+    tmp_path, monkeypatch
+):
+    context = object.__new__(case.PublicationCase)
+    context.work = tmp_path / "fixture"
+    context.work.mkdir()
+    (context.work / "archive").mkdir()
+    captured = {}
+    context.record = lambda name, value: captured.update({name: value})
+    available = case.FILESYSTEM_MINIMUM_FREE_BYTES + case.MEMBERS * case.MEMBER_BYTES - 1
+    monkeypatch.setattr(case.shutil, "disk_usage", lambda _: SimpleNamespace(free=available))
+    with pytest.raises(RuntimeError, match="archive capacity cannot preserve its reserve"):
+        context.provision()
+    assert captured["capacity"]["archive_available_bytes_before_deployment"] == available
+    assert set(context.work.iterdir()) == {context.work / "archive"}
+
+
 def test_explicit_core_selection_is_accepted(monkeypatch):
     monkeypatch.setenv(
         "ALL_PERFORMANCE_FEATURES",

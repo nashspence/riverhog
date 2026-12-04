@@ -70,6 +70,7 @@ HOST_ID = "urn:uuid:00000000-0000-4000-8000-000000000001"
 OBSERVER = "a-riverhog-linux-provenance-observer"
 MEMBERS = 16
 MEMBER_BYTES = 65536
+FILESYSTEM_MINIMUM_FREE_BYTES = 16 * 1024 * 1024
 
 
 def _write(path: Path, value: Any) -> None:
@@ -228,6 +229,18 @@ class PublicationCase:
         return child
 
     def provision(self) -> None:
+        available = shutil.disk_usage(self.work / "archive").free
+        required = FILESYSTEM_MINIMUM_FREE_BYTES + MEMBERS * MEMBER_BYTES
+        self.record(
+            "capacity",
+            {
+                "filesystem_minimum_free_bytes": FILESYSTEM_MINIMUM_FREE_BYTES,
+                "archive_available_bytes_before_deployment": available,
+                "fixture_payload_bytes": MEMBERS * MEMBER_BYTES,
+            },
+        )
+        if available < required:
+            raise RuntimeError("publication fixture archive capacity cannot preserve its reserve")
         for name in ("bootstrap", "browse", "passphrase", "adapter-token", "database-password"):
             path = self.work / name
             path.write_text(uuid4().hex + uuid4().hex)
@@ -338,6 +351,7 @@ class PublicationCase:
                 "client_upload_file_window": 1,
                 "database_cpu_limit": 1,
                 "database_memory_bytes": 1073741824,
+                "filesystem_minimum_free_bytes": FILESYSTEM_MINIMUM_FREE_BYTES,
                 "database_files": "root_loop_b",
                 "archive_source_primary_journal_and_scratch_files": "root_loop_a",
                 "transport": "loopback-HTTP-with-explicit-insecure-opt-in",
@@ -377,6 +391,7 @@ class PublicationCase:
             self.environment,
             A_RIVERHOG_FILESYSTEM_STORE_ROOT=str(self.work / "archive"),
             A_RIVERHOG_FILESYSTEM_STORE_TOKEN_FILE=str(self.work / "adapter-token"),
+            A_RIVERHOG_FILESYSTEM_STORE_MINIMUM_FREE_BYTES=f"{FILESYSTEM_MINIMUM_FREE_BYTES}B",
         )
         self.store = self.launch(
             [

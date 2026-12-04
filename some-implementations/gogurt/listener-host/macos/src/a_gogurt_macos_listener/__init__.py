@@ -96,8 +96,7 @@ class LaunchdUserAdapter:
             allowed=frozenset({0, 3, 113}),
         )
 
-    def _wait_unloaded(self) -> None:
-        deadline = time.monotonic() + LAUNCHD_SETTLE_SECONDS
+    def _wait_unloaded(self, *, deadline: float) -> None:
         while True:
             if self._print().returncode != 0:
                 return
@@ -106,16 +105,21 @@ class LaunchdUserAdapter:
             time.sleep(0.1)
 
     @staticmethod
+    def _process_id(completed: subprocess.CompletedProcess[str]) -> int | None:
+        if completed.returncode != 0:
+            return None
+        pid = re.search(r"(?m)^\s*pid\s*=\s*([0-9]+)\s*$", completed.stdout)
+        return int(pid.group(1)) if pid is not None and int(pid.group(1)) > 0 else None
+
+    @staticmethod
     def _is_running(completed: subprocess.CompletedProcess[str]) -> bool:
         if completed.returncode != 0:
             return False
         state = re.search(r"(?m)^\s*state\s*=\s*([^\s]+)\s*$", completed.stdout)
-        pid = re.search(r"(?m)^\s*pid\s*=\s*([0-9]+)\s*$", completed.stdout)
         return (
             state is not None
             and state.group(1).casefold() == "running"
-            and pid is not None
-            and int(pid.group(1)) > 0
+            and LaunchdUserAdapter._process_id(completed) is not None
         )
 
     def register(self, paths: ListenerRuntimePaths, command: Sequence[str]) -> None:
@@ -149,13 +153,26 @@ class LaunchdUserAdapter:
             self._run(["launchctl", "kickstart", self._target()])
 
     def stop(self, paths: ListenerRuntimePaths) -> None:
-        del paths
-        if self._print().returncode == 0:
+        deadline = time.monotonic() + LAUNCHD_SETTLE_SECONDS
+        state = self._print()
+        if self._process_id(state) is not None:
+            # The runtime must receive its action before native teardown can
+            # terminate the job or its process group.
+            atomic_write(paths.stop_file, b"stop\n", mode=PRIVATE_FILE_MODE)
+            while self._process_id(state) is not None:
+                if time.monotonic() >= deadline:
+                    raise ListenerPlatformError(
+                        "Gogurt listener did not settle its action custody before the macOS "
+                        "stop deadline"
+                    )
+                time.sleep(0.1)
+                state = self._print()
+        if state.returncode == 0:
             self._run(
                 ["launchctl", "bootout", self._target()],
                 allowed=frozenset({0, 3, 113}),
             )
-            self._wait_unloaded()
+            self._wait_unloaded(deadline=deadline)
 
     def unregister(self, paths: ListenerRuntimePaths) -> None:
         registration = self.registration_file

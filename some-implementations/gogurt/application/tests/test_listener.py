@@ -6,6 +6,7 @@ import os
 import signal
 import sqlite3
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -18,6 +19,7 @@ from types import SimpleNamespace
 
 import gogurt_listener_runtime.listener as listener_module
 import pytest
+from a_gogurt_macos_listener import LaunchdUserAdapter
 from config_validation import ConfigError
 from gogurt_core.core import load_gogurt_actions, write_gogurt_marker
 from gogurt_core.core import plan_gogurt_action as core_plan_gogurt_action
@@ -587,12 +589,19 @@ def test_listener_process_logs_an_unhandled_runtime_failure(
         lambda: disabled.append(True),
     )
 
-    with pytest.raises(ListenerError, match="qualification fatal fixture"):
-        listener_module.run_listener(
-            paths.config_file,
-            mounted_volume_provider=_mounted_volume_provider(),
-            product_version=TEST_PRODUCT_VERSION,
-        )
+    previous_handlers = {
+        signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGINT)
+    }
+    try:
+        with pytest.raises(ListenerError, match="qualification fatal fixture"):
+            listener_module.run_listener(
+                paths.config_file,
+                mounted_volume_provider=_mounted_volume_provider(),
+                product_version=TEST_PRODUCT_VERSION,
+            )
+    finally:
+        for signum, handler in previous_handlers.items():
+            signal.signal(signum, handler)
 
     logger = listener_module.logging.getLogger("gogurt.listener")
     for handler in logger.handlers:
@@ -794,9 +803,11 @@ def test_shutdown_force_settles_an_action_that_ignores_termination(
             os.kill(action_pid, signal.SIGKILL)
 
 
+@pytest.mark.parametrize("stop_method", ["request-file", "macos-adapter"])
 def test_cooperative_stop_request_settles_active_custody_independently_of_poll_interval(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    stop_method: str,
 ) -> None:
     config, paths, mount, pid_file = _fixture(tmp_path)
     config = ListenerConfig(
@@ -840,7 +851,39 @@ def test_cooperative_stop_request_settles_active_custody_independently_of_poll_i
     action_pid: int | None = None
     try:
         action_pid = _wait_for_published_pid(pid_file)
-        paths.stop_file.write_text("stop\n", encoding="utf-8")
+        if stop_method == "request-file":
+            paths.stop_file.write_text("stop\n", encoding="utf-8")
+        else:
+            adapter = LaunchdUserAdapter(tmp_path / "listener.plist")
+            loaded = True
+            native_unloads: list[str] = []
+
+            def native_status() -> subprocess.CompletedProcess[str]:
+                output = "state = running\npid = 4321\n" if thread.is_alive() else "state = waiting"
+                return subprocess.CompletedProcess(
+                    ["launchctl", "print"], 0 if loaded else 3, output
+                )
+
+            def native_unload(
+                command: Sequence[str],
+                *,
+                allowed: frozenset[int] = frozenset({0}),
+            ) -> subprocess.CompletedProcess[str]:
+                nonlocal loaded
+                assert command[1] == "bootout"
+                assert 0 in allowed
+                assert not thread.is_alive()
+                assert ListenerStore(paths.database_file).summary()["counts"] == {"uncertain": 1}
+                assert _native_listener_adapter().process_is_running(action_pid) is False
+                native_unloads.append(command[1])
+                loaded = False
+                return subprocess.CompletedProcess(list(command), 0)
+
+            monkeypatch.setattr(adapter, "_domain", lambda: "gui/501")
+            monkeypatch.setattr(adapter, "_print", native_status)
+            monkeypatch.setattr(adapter, "_run", native_unload)
+            adapter.stop(paths)
+            assert native_unloads == ["bootout"]
         thread.join(timeout=5)
 
         assert not thread.is_alive()

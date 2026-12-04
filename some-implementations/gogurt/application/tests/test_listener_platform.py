@@ -4,10 +4,13 @@ import os
 import plistlib
 import stat
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
+import a_gogurt_macos_listener as macos_listener_module
 import gogurt_listener_runtime.filesystem as filesystem_module
 import pytest
 from a_gogurt_linux_listener import (
@@ -332,6 +335,21 @@ class RecordingLaunchdAdapter(LaunchdUserAdapter):
         self.commands: list[list[str]] = []
         self.loaded = False
         self.running = False
+        self.runtime_paths: ListenerRuntimePaths | None = None
+        self.cooperative_exit = True
+
+    def register(self, paths: ListenerRuntimePaths, command: Sequence[str]) -> None:
+        self.runtime_paths = paths
+        super().register(paths, command)
+
+    def _print(self) -> subprocess.CompletedProcess[str]:
+        if (
+            self.cooperative_exit
+            and self.runtime_paths is not None
+            and self.runtime_paths.stop_file.is_file()
+        ):
+            self.running = False
+        return super()._print()
 
     @staticmethod
     def _domain() -> str:
@@ -434,12 +452,139 @@ def test_launchd_stop_waits_until_the_native_job_is_unloaded(
         )
     )
     monkeypatch.setattr(adapter, "_print", lambda: next(observations))
-    monkeypatch.setattr("a_gogurt_macos_listener.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        macos_listener_module,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, sleep=lambda _seconds: None),
+    )
 
     adapter.stop(paths)
 
     with pytest.raises(StopIteration):
         next(observations)
+
+
+@pytest.mark.parametrize("native_state", ["running", "SIGTERMed"])
+def test_launchd_stop_receives_cooperative_custody_before_native_unload(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    native_state: str,
+) -> None:
+    paths = _paths(tmp_path)
+    adapter = RecordingLaunchdAdapter(tmp_path / "agent.plist")
+    adapter.loaded = adapter.running = True
+    original_print = adapter._print
+    original_run = adapter._run
+    requested_observations = 0
+
+    def observe_custody() -> subprocess.CompletedProcess[str]:
+        nonlocal requested_observations
+        if paths.stop_file.is_file():
+            requested_observations += 1
+            if requested_observations == 3:
+                adapter.running = False
+        completed = original_print()
+        completed.stdout = completed.stdout.replace("state = running", f"state = {native_state}")
+        return completed
+
+    def run(
+        command: Sequence[str],
+        *,
+        allowed: frozenset[int] = frozenset({0}),
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1] == "bootout":
+            assert paths.stop_file.read_bytes() == b"stop\n"
+            assert not adapter.running, "native teardown must not own active custody"
+        return original_run(command, allowed=allowed)
+
+    monkeypatch.setattr(adapter, "_print", observe_custody)
+    monkeypatch.setattr(adapter, "_run", run)
+    monkeypatch.setattr(
+        macos_listener_module,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, sleep=lambda _seconds: None),
+    )
+
+    adapter.stop(paths)
+
+    assert requested_observations >= 3
+    assert not adapter.loaded
+
+
+@pytest.mark.parametrize("filesystem_clock_reads", [0, 3])
+def test_launchd_stop_uses_one_deadline_for_custody_and_native_unload(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    filesystem_clock_reads: int,
+) -> None:
+    paths = _paths(tmp_path)
+    adapter = RecordingLaunchdAdapter(tmp_path / "agent.plist")
+    adapter.loaded = adapter.running = True
+    original_print = adapter._print
+    original_run = adapter._run
+    times = iter((0.0, 19.0, 20.0))
+    original_write = macos_listener_module.atomic_write
+
+    def write_request(destination: Path, content: bytes, *, mode: int) -> None:
+        for _ in range(filesystem_clock_reads):
+            time.monotonic()
+        original_write(destination, content, mode=mode)
+
+    monkeypatch.setattr(macos_listener_module, "atomic_write", write_request)
+
+    def observe() -> subprocess.CompletedProcess[str]:
+        if paths.stop_file.is_file():
+            adapter.running = False
+        return original_print()
+
+    def unload_pending(
+        command: Sequence[str],
+        *,
+        allowed: frozenset[int] = frozenset({0}),
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1] == "bootout":
+            return subprocess.CompletedProcess(list(command), 0, "", "")
+        return original_run(command, allowed=allowed)
+
+    monkeypatch.setattr(adapter, "_print", observe)
+    monkeypatch.setattr(adapter, "_run", unload_pending)
+    monkeypatch.setattr(
+        macos_listener_module,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(times), sleep=lambda _seconds: None),
+    )
+
+    with pytest.raises(ListenerPlatformError, match="did not unload"):
+        adapter.stop(paths)
+
+    assert adapter.loaded and not adapter.running
+
+
+@pytest.mark.parametrize("operation", ["stop", "unregister"])
+def test_launchd_unsettled_custody_keeps_native_registration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+) -> None:
+    paths = _paths(tmp_path)
+    registration = tmp_path / "agent.plist"
+    adapter = RecordingLaunchdAdapter(registration)
+    adapter.register(paths, (str(tmp_path / "gogurt"), "listener", "_run"))
+    adapter.cooperative_exit = False
+    times = iter((0.0, 0.0, 21.0))
+    monkeypatch.setattr(
+        macos_listener_module,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(times), sleep=lambda _seconds: None),
+    )
+
+    with pytest.raises(ListenerPlatformError, match="did not settle.*custody"):
+        getattr(adapter, operation)(paths)
+
+    assert paths.stop_file.read_bytes() == b"stop\n"
+    assert registration.is_file()
+    assert adapter.loaded and adapter.running
+    assert all(command[1] != "bootout" for command in adapter.commands)
 
 
 def test_launchd_loaded_registration_remains_manageable_without_its_file(tmp_path: Path) -> None:
