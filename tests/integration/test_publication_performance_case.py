@@ -16,19 +16,28 @@ pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.parametrize(
+    "features",
+    [
+        {"progress": False, "resumability": False, "logging": False},
+        {"progress": True, "resumability": False, "logging": True},
+    ],
+    ids=["core", "progress-and-logging"],
+)
 def test_real_native_publication_fixture_receives_and_recovers_original_history(
-    tmp_path, monkeypatch, record_property
+    tmp_path, monkeypatch, record_property, features
 ):
     assert sys.platform == "linux"
     monkeypatch.setenv(
         "ALL_PERFORMANCE_FEATURES",
-        json.dumps({"progress": False, "resumability": False, "logging": False}),
+        json.dumps(features),
     )
     # A correctness slice of the same fixture, without a profile or timing claim.
     # The performance adapter's fixed geometry remains sixteen full members.
     monkeypatch.setattr(case, "MEMBERS", 1)
     previous_logging = logging.root.manager.disable
-    logging.disable(logging.CRITICAL + 1)
+    previous_level = logging.getLogger().level
+    case._logging(features)
     roots = {name: tmp_path / name for name in ("root_loop_a", "root_loop_b")}
     for path in roots.values():
         path.mkdir()
@@ -41,10 +50,9 @@ def test_real_native_publication_fixture_receives_and_recovers_original_history(
         assert len(original["members"]) == len(original["history"]["primaries"]) == 1
         assert original["history"]["journals"]
         witness = context.verify(original, 0)
-        assert witness == {
-            "verified": True,
-            "activity": {"progress": 0, "resumability": 0, "logging": 0},
-        }
+        assert witness["verified"] is True
+        for name, enabled in features.items():
+            assert (witness["activity"][name] > 0) is enabled
         assert not (context.work / "input-0").exists()
         assert not (context.work / "primary-0").exists()
         facts = json.loads((context.work / "verified-0.json").read_text())
@@ -59,6 +67,7 @@ def test_real_native_publication_fixture_receives_and_recovers_original_history(
             context.close()
         finally:
             logging.disable(previous_logging)
+            logging.getLogger().setLevel(previous_level)
     assert not context.pg.exists()
     record_property("owned_database_removed", True)
     shutil.rmtree(context.work)

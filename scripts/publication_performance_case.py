@@ -402,7 +402,12 @@ class PublicationCase:
                 " uvicorn.run('riverhog_api.app:create_app',factory=True,host='127.0.0.1',port="
             )
             + str(self.server_port)
-            + ",workers=1,log_level='critical',access_log=False)"
+            + ",workers=1,log_level="
+            + (
+                "'info',access_log=True)"
+                if self.features["logging"]
+                else "'critical',access_log=False)"
+            )
         )
         self.server = self.launch([sys.executable, "-c", code], "server")
         _ready(self.base_url + "/health/ready", self.server)
