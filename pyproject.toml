@@ -153,6 +153,7 @@ support_paths = [
   "scripts/production_publication_profile.py",
   "scripts/publication_performance_case.py",
   "scripts/publication_history_witness.py",
+  "scripts/publication_workflow_control.py",
   "scripts/operation_qualification.py",
   "scripts/contract_atlas",
   "scripts/documentation.py",
