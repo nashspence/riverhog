@@ -53,6 +53,7 @@ PROCESSING_LANES = frozenset(
 )
 IMAGE_GROUPS = ("core", "observers", "targets", "companions")
 NATIVE_TESTS = (
+    "some-implementations/gogurt/application/tests",
     "packages/retained-resource/tests/test_creation.py",
     "packages/retained-resource/tests/test_construction_receiving.py",
     "packages/retained-resource/tests/test_receiving.py",
@@ -119,7 +120,6 @@ NATIVE_TESTS = (
     "packages/riverhog-client/tests/test_prepared_primary_windows.py",
     "packages/riverhog-client/tests/test_prepared_primary_vfs.py",
     "packages/riverhog-client/tests/test_prepared_primary_store.py",
-    "some-implementations/gogurt/application/tests",
     "tests/platform/test_end_user_artifacts.py",
 )
 

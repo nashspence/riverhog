@@ -4,10 +4,13 @@ import os
 import plistlib
 import stat
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
+import a_gogurt_macos_listener as macos_listener_module
 import gogurt_listener_runtime.filesystem as filesystem_module
 import pytest
 from a_gogurt_linux_listener import (
@@ -449,7 +452,11 @@ def test_launchd_stop_waits_until_the_native_job_is_unloaded(
         )
     )
     monkeypatch.setattr(adapter, "_print", lambda: next(observations))
-    monkeypatch.setattr("a_gogurt_macos_listener.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        macos_listener_module,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, sleep=lambda _seconds: None),
+    )
 
     adapter.stop(paths)
 
@@ -492,7 +499,11 @@ def test_launchd_stop_receives_cooperative_custody_before_native_unload(
 
     monkeypatch.setattr(adapter, "_print", observe_custody)
     monkeypatch.setattr(adapter, "_run", run)
-    monkeypatch.setattr("a_gogurt_macos_listener.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        macos_listener_module,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, sleep=lambda _seconds: None),
+    )
 
     adapter.stop(paths)
 
@@ -500,9 +511,11 @@ def test_launchd_stop_receives_cooperative_custody_before_native_unload(
     assert not adapter.loaded
 
 
+@pytest.mark.parametrize("filesystem_clock_reads", [0, 3])
 def test_launchd_stop_uses_one_deadline_for_custody_and_native_unload(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    filesystem_clock_reads: int,
 ) -> None:
     paths = _paths(tmp_path)
     adapter = RecordingLaunchdAdapter(tmp_path / "agent.plist")
@@ -510,6 +523,14 @@ def test_launchd_stop_uses_one_deadline_for_custody_and_native_unload(
     original_print = adapter._print
     original_run = adapter._run
     times = iter((0.0, 19.0, 20.0))
+    original_write = macos_listener_module.atomic_write
+
+    def write_request(destination: Path, content: bytes, *, mode: int) -> None:
+        for _ in range(filesystem_clock_reads):
+            time.monotonic()
+        original_write(destination, content, mode=mode)
+
+    monkeypatch.setattr(macos_listener_module, "atomic_write", write_request)
 
     def observe() -> subprocess.CompletedProcess[str]:
         if paths.stop_file.is_file():
@@ -527,8 +548,11 @@ def test_launchd_stop_uses_one_deadline_for_custody_and_native_unload(
 
     monkeypatch.setattr(adapter, "_print", observe)
     monkeypatch.setattr(adapter, "_run", unload_pending)
-    monkeypatch.setattr("a_gogurt_macos_listener.time.monotonic", lambda: next(times))
-    monkeypatch.setattr("a_gogurt_macos_listener.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        macos_listener_module,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(times), sleep=lambda _seconds: None),
+    )
 
     with pytest.raises(ListenerPlatformError, match="did not unload"):
         adapter.stop(paths)
@@ -548,8 +572,11 @@ def test_launchd_unsettled_custody_keeps_native_registration(
     adapter.register(paths, (str(tmp_path / "gogurt"), "listener", "_run"))
     adapter.cooperative_exit = False
     times = iter((0.0, 0.0, 21.0))
-    monkeypatch.setattr("a_gogurt_macos_listener.time.monotonic", lambda: next(times))
-    monkeypatch.setattr("a_gogurt_macos_listener.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        macos_listener_module,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(times), sleep=lambda _seconds: None),
+    )
 
     with pytest.raises(ListenerPlatformError, match="did not settle.*custody"):
         getattr(adapter, operation)(paths)
