@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+import pytest
+from riverhog_client import ApiClient
+
+from scripts import publication_performance_case as case
+from scripts.publication_history_witness import WitnessApiClient
+
+
+@pytest.mark.parametrize(
+    "features",
+    (
+        {},
+        None,
+        [],
+        ["progress", "logging", "resumability"],
+        {"progress": 0, "logging": False, "resumability": False},
+        {"progress": False, "logging": "false", "resumability": False},
+        {"progress": False, "logging": None, "resumability": False},
+    ),
+)
+def test_publication_does_not_accept_missing_or_nonboolean_features(monkeypatch, features):
+    monkeypatch.setenv("ALL_PERFORMANCE_FEATURES", json.dumps(features))
+    with pytest.raises(ValueError, match="explicit boolean feature selection"):
+        case._features()
+
+
+def test_fixture_private_directories_do_not_depend_on_a_restrictive_umask(tmp_path, monkeypatch):
+    from pathlib import Path
+    from stat import S_IMODE
+
+    monkeypatch.setenv(
+        "ALL_PERFORMANCE_FEATURES",
+        json.dumps({"progress": False, "logging": False, "resumability": False}),
+    )
+    monkeypatch.setattr(case, "resolve_provenance_observer", lambda _: object())
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda argv, **_: "v1.3.1" if argv[-1] == "--version" else "/fixture/bin/" + argv[-1],
+    )
+    roots = {name: tmp_path / name for name in ("root_loop_a", "root_loop_b")}
+    for root in roots.values():
+        root.mkdir()
+    previous_umask = os.umask(0o022)
+    try:
+        context = case.PublicationCase(
+            Path(case.__file__).resolve().parents[1], roots["root_loop_a"] / "fixture", roots
+        )
+    finally:
+        os.umask(previous_umask)
+    assert all(
+        S_IMODE(path.stat().st_mode) == 0o700
+        for path in (
+            context.work,
+            context.pg,
+            *(context.work / name for name in ("tmp", "state", "config", "archive", "journal")),
+        )
+    )
+
+
+def test_explicit_core_selection_is_accepted(monkeypatch):
+    monkeypatch.setenv(
+        "ALL_PERFORMANCE_FEATURES",
+        json.dumps({"progress": False, "logging": False, "resumability": False}),
+    )
+    case._features()
+
+
+@pytest.mark.parametrize(
+    "fault", ("unreceived", "wrong-repeat", "escaping-prefix", "different-prefix", "empty-prefix")
+)
+def test_invalid_original_outcome_cannot_release_source_or_upload_scratch(tmp_path, fault):
+    context = object.__new__(case.PublicationCase)
+    context.work = tmp_path
+    for name in ("input-0", "primary-0"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "retained").write_bytes(b"retained original")
+    result = {
+        "repeat": 0,
+        "original_services_received": True,
+        "receipt": {"archive_storage_prefix": "archives/" + "a" * 64},
+    }
+    if fault == "unreceived":
+        result["original_services_received"] = False
+    elif fault == "wrong-repeat":
+        result["repeat"] = 1
+    elif fault == "escaping-prefix":
+        result["receipt"]["archive_storage_prefix"] = "archives/../elsewhere"
+    elif fault == "different-prefix":
+        result["receipt"]["archive_storage_prefix"] = "different/" + "a" * 64
+    elif fault == "empty-prefix":
+        result["receipt"]["archive_storage_prefix"] = "archives/"
+    with pytest.raises(ValueError):
+        context.verify(result, 0)
+    assert all(
+        (tmp_path / name / "retained").read_bytes() == b"retained original"
+        for name in ("input-0", "primary-0")
+    )
+
+
+def test_next_fixture_is_not_prepared_after_failed_original_verification():
+    events = []
+
+    def failed(*args):
+        raise ValueError("original verification failed")
+
+    context = SimpleNamespace(
+        record=lambda *_: None,
+        close=lambda: events.append("receive-cleanup"),
+        verify=failed,
+        prepare_input=lambda *_: events.append("fresh-input"),
+        start_services=lambda: events.append("fresh-services"),
+    )
+    with pytest.raises(ValueError, match="original verification failed"):
+        case.verify(context, {}, 0)
+    assert events == ["receive-cleanup"]
+
+
+def test_last_verification_does_not_prepare_unused_fresh_work():
+    events = []
+    witness = {"verified": True, "activity": {"progress": 0, "logging": 0, "resumability": 0}}
+    context = SimpleNamespace(
+        verify=lambda *_: witness,
+        prepare_input=lambda *_: events.append("fresh-input"),
+        start_services=lambda: events.append("fresh-services"),
+    )
+    assert case.verify(context, {}, 2) == witness
+    assert events == []
+
+
+def test_progress_witness_observes_actual_nonterminal_server_fields(monkeypatch):
+    replies = iter(
+        (
+            {
+                "state": "uploading",
+                "archive_uploaded_bytes": None,
+                "archive_uploaded_units": None,
+                "archive_total_units": None,
+            },
+            {
+                "state": "uploading",
+                "archive_uploaded_bytes": 0,
+                "archive_uploaded_units": 0,
+                "archive_total_units": 1,
+            },
+            {"state": "finalized"},
+        )
+    )
+    monkeypatch.setattr(ApiClient, "get_collection_upload_session", lambda *_: next(replies))
+    api = WitnessApiClient("https://fixture.invalid", "fixture-token")
+    for _ in range(3):
+        api.get_collection_upload_session(1)
+    assert api.nonterminal_statuses == 2
+    assert api.progress_fields == 3
+    api.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Owned POSIX process groups")
+def test_original_parent_exit_cannot_hide_live_service_descendants(tmp_path):
+    ready = tmp_path / "ready"
+    code = (
+        "import os,pathlib,signal,sys,time;"
+        "signal.signal(signal.SIGINT,lambda *_:None);"
+        "child=os.fork();"
+        "pathlib.Path(sys.argv[1]).write_text('ready') if child else None;"
+        "time.sleep(.4 if child else 60)"
+    )
+    child = subprocess.Popen(
+        [sys.executable, "-c", code, str(ready)],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        until = time.monotonic() + 5
+        while not ready.exists() and time.monotonic() < until:
+            time.sleep(0.01)
+        assert ready.exists()
+        context = object.__new__(case.PublicationCase)
+        context.server, context.store = child, None
+        with pytest.raises(RuntimeError, match="descendants remain"):
+            context.receive_services()
+        assert child.returncode == 0
+    finally:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        child.wait(timeout=5)
+
+
+def test_unreceived_original_processes_prevent_database_removal(monkeypatch, tmp_path):
+    context = object.__new__(case.PublicationCase)
+    context.children = [("server", SimpleNamespace(pid=123, poll=lambda: 0, wait=lambda **_: 0))]
+    context.handles = []
+
+    def unconfirmed(*_):
+        raise PermissionError("original process group is not received")
+
+    def no_database_change(*args, **kwargs):
+        pytest.fail("database cannot be touched before original process receiving")
+
+    monkeypatch.setattr(os, "killpg", unconfirmed)
+    monkeypatch.setattr(subprocess, "check_output", no_database_change)
+    with pytest.raises(RuntimeError, match="original processes remain"):
+        context.close()
+
+
+def test_unknown_container_state_cannot_be_treated_as_absence(monkeypatch, tmp_path):
+    context = object.__new__(case.PublicationCase)
+    context.children, context.handles = [], []
+    context.container = "riverhog-publication-case-" + "a" * 32
+    context.pg = tmp_path / context.container
+    context.pg.mkdir()
+    (context.pg / "retained").write_bytes(b"original database")
+
+    def unknown(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, ["docker"])
+
+    monkeypatch.setattr(subprocess, "check_output", unknown)
+    with pytest.raises(RuntimeError, match="cleanup did not receive"):
+        context.close()
+    assert (context.pg / "retained").read_bytes() == b"original database"
+
+
+@pytest.mark.parametrize(
+    "progress,logging_enabled", ((False, False), (True, False), (False, True), (True, True))
+)
+def test_existing_applicable_feature_selections_are_supported(
+    monkeypatch, progress, logging_enabled
+):
+    features = {"progress": progress, "logging": logging_enabled, "resumability": False}
+    monkeypatch.setenv("ALL_PERFORMANCE_FEATURES", json.dumps(features))
+    assert case._features() == features
+
+
+def test_required_continuation_state_does_not_invent_an_optional_resume_mode(monkeypatch):
+    monkeypatch.setenv(
+        "ALL_PERFORMANCE_FEATURES",
+        json.dumps({"progress": False, "logging": False, "resumability": True}),
+    )
+    with pytest.raises(ValueError, match="no additional optional resumability producer"):
+        case._features()
+
+
+def _saved_fixture(tmp_path, monkeypatch, **changes):
+    from pathlib import Path
+
+    features = {"progress": False, "logging": False, "resumability": False}
+    monkeypatch.setenv("ALL_PERFORMANCE_FEATURES", json.dumps(features))
+    roots = {key: tmp_path / key for key in ("root_loop_a", "root_loop_b")}
+    work = roots["root_loop_a"] / "fixture"
+    work.mkdir(parents=True)
+    container = "riverhog-publication-case-" + "a" * 32
+    data = {
+        "features": features,
+        "roots": {key: str(value) for key, value in roots.items()},
+        "container": container,
+        "pg_name": container,
+        "server_port": 12345,
+        "store_port": 12346,
+        "tools": {
+            "age": "/fixture/bin/age",
+            "age-plugin-batchpass": "/fixture/bin/age-plugin-batchpass",
+        },
+        **changes,
+    }
+    (work / "fixture.json").write_text(json.dumps(data))
+    return Path(case.__file__).resolve().parents[1], work, roots
+
+
+def test_cold_fixture_restores_the_original_allocation(tmp_path, monkeypatch):
+    subject, work, roots = _saved_fixture(tmp_path, monkeypatch)
+    context = case.PublicationCase(subject, work, roots, load=True)
+    assert context.pg == roots["root_loop_b"] / context.container
+    assert context.server_port == 12345
+    assert context.store_port == 12346
+    assert context.features == {"progress": False, "logging": False, "resumability": False}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pg_name": "../another-allocation"},
+        {"container": "riverhog-publication-case-" + "b" * 32},
+        {"roots": {"root_loop_a": "/another-resource", "root_loop_b": "/another-resource"}},
+        {"features": {"progress": True, "logging": False, "resumability": False}},
+    ],
+)
+def test_cold_fixture_rejects_changed_allocation_or_features(tmp_path, monkeypatch, changes):
+    subject, work, roots = _saved_fixture(tmp_path, monkeypatch, **changes)
+    with pytest.raises(ValueError, match="changed"):
+        case.PublicationCase(subject, work, roots, load=True)
+
+
+def test_fixture_rejects_an_unrelated_candidate_before_allocation(tmp_path, monkeypatch):
+    _, work, roots = _saved_fixture(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="differs from its candidate"):
+        case.PublicationCase(tmp_path, work, roots, load=True)
+
+
+def test_fixture_rejects_a_work_path_outside_the_selected_pair(tmp_path, monkeypatch):
+    subject, _, roots = _saved_fixture(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="outside its selected resource"):
+        case.PublicationCase(subject, tmp_path / "outside", roots, load=True)
+
+
+def test_cold_prepare_receives_services_and_run_keeps_startup_inside_operation(
+    monkeypatch, tmp_path
+):
+    events = []
+    context = SimpleNamespace(
+        provision=lambda: events.append("provision"),
+        receive_services=lambda: events.append("receive-original-services"),
+        start_services=lambda: events.append("start-services"),
+        publish=lambda repeat: events.append(("complete-publication", repeat)),
+    )
+
+    def restore(subject, directory, roots, *, load):
+        events.append(("restore", load, directory.name))
+        return context
+
+    monkeypatch.setattr(case, "PublicationCase", restore)
+    monkeypatch.setattr(case, "_logging", lambda _: None)
+    monkeypatch.setattr(case, "_features", lambda: {})
+    monkeypatch.setattr(case, "_roots", lambda _: {})
+    monkeypatch.setattr(sys, "argv", ["case", "prepare", "subject", str(tmp_path), "2"])
+    case.main()
+    assert events == [("restore", False, "cold-2"), "provision", "receive-original-services"]
+    events.clear()
+    monkeypatch.setattr(sys, "argv", ["case", "run", "subject", str(tmp_path), "2"])
+    case.main()
+    assert events == [("restore", True, "cold-2"), "start-services", ("complete-publication", 0)]

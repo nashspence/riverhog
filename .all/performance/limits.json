@@ -1,0 +1,23 @@
+{
+  "schema": 2,
+  "operations": {
+    "publish16_p1_warm": {
+      "profile": "public-linux-x64-4cpu-prepared-ext4-v2",
+      "core_ns": 78000000000,
+      "optional_ns": {
+        "progress": 0,
+        "resumability": null,
+        "logging": 0
+      }
+    },
+    "publish16_p1_cold": {
+      "profile": "public-linux-x64-4cpu-prepared-ext4-v2",
+      "core_ns": 78000000000,
+      "optional_ns": {
+        "progress": 0,
+        "resumability": null,
+        "logging": 0
+      }
+    }
+  }
+}

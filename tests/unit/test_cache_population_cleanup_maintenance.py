@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import hashlib
+import sys
 import threading
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
+from pathlib import Path
 
 import pytest
 from riverhog_core.archive_execution_tuning import ArchiveExecutionTuning
@@ -264,7 +267,21 @@ def _assert_join_before_retirement(ready, monkeypatch, *, lost_start_reply=False
             with monkeypatch.context() as patch:
                 patch.setattr(slot.worker, "join", forbidden)
                 with ThreadPoolExecutor(max_workers=1) as pool:
-                    assert pool.submit(service.process_due_archive_uploads).result(timeout=2) == 0
+                    pending = pool.submit(service.process_due_archive_uploads)
+                    try:
+                        # The live held worker and forbidden join prove coordination.
+                        # This matches the event allowance and bounds only test waiting.
+                        assert pending.result(timeout=5) == 0
+                    except TimeoutError as error:
+                        frames = [
+                            (Path(frame.filename).name, frame.lineno, frame.name)
+                            for stack in sys._current_frames().values()
+                            for frame in traceback.extract_stack(stack)[-12:]
+                        ]
+                        error.add_note(
+                            "Coordination frames (basename, line, function): " + repr(frames)
+                        )
+                        raise
                 assert slot.worker.is_alive()
                 assert service._cache_cleanup._contexts[actors[0].key] is context
                 assert service._archive_retention._reservations
