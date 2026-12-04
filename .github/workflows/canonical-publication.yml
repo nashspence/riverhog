@@ -29,8 +29,6 @@ jobs:
       APPROVED_AUTHORITY_REVISION: 8bf7bacc02f9fd849cf5c1f39f3becf631cd44be
       CANDIDATE_REVISION: ${{ inputs.candidate }}
       COHORT_CONFIGURATION: ${{ inputs.configuration }}
-      CONTROL: ${{ runner.temp }}/canonical-publication-reports
-      PARENT_PYTHON: ${{ runner.temp }}/canonical-publication/bin/python
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - name: Require independently selected exact source and authority
@@ -39,7 +37,10 @@ jobs:
           [[ "$CANDIDATE_REVISION" =~ ^[0-9a-f]{40}$ ]]
           [[ "$APPROVED_AUTHORITY_REVISION" =~ ^[0-9a-f]{40}$ ]]
           [[ "$SHARED_REVISION" =~ ^[0-9a-f]{40}$ ]]
-          mkdir -m 700 "$CONTROL"
+          mkdir -m 700 "$RUNNER_TEMP/canonical-publication-reports"
+          printf 'CONTROL=%s\nPARENT_PYTHON=%s\n' \
+            "$RUNNER_TEMP/canonical-publication-reports" \
+            "$RUNNER_TEMP/canonical-publication/bin/python" >> "$GITHUB_ENV"
       - name: Check out trusted workflow controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

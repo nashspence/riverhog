@@ -141,6 +141,44 @@ def test_trusted_workflow_keeps_authority_and_candidate_separate_and_defaults_to
     assert _step("Receive original allocations and release protected storage")["if"] == "always()"
 
 
+def test_runner_paths_are_established_at_execution_in_the_supported_step_context(tmp_path):
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    exported = tmp_path / "environment"
+    environment = {
+        **os.environ,
+        "RUNNER_TEMP": str(runner),
+        "GITHUB_ENV": str(exported),
+        "CANDIDATE_REVISION": "a" * 40,
+        "APPROVED_AUTHORITY_REVISION": "b" * 40,
+        "SHARED_REVISION": "c" * 40,
+    }
+    result = subprocess.run(
+        [
+            "bash",
+            "-e",
+            "-o",
+            "pipefail",
+            "-c",
+            _step("Require independently selected exact source and authority")["run"],
+        ],
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    values = dict(line.split("=", 1) for line in exported.read_text().splitlines())
+    assert values == {
+        "CONTROL": str(runner / "canonical-publication-reports"),
+        "PARENT_PYTHON": str(runner / "canonical-publication/bin/python"),
+    }
+    assert Path(values["CONTROL"]).stat().st_mode & 0o777 == 0o700
+    assert all(
+        "runner." not in value for value in _workflow()["jobs"]["publication"]["env"].values()
+    )
+
+
 @pytest.mark.parametrize("configuration,status", [("core", 2), ("core", 1), ("complete", 0)])
 def test_original_performance_exit_and_explicit_selection_are_preserved(
     controls, configuration, status
