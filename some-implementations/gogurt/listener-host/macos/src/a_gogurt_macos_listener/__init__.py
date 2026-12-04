@@ -96,8 +96,7 @@ class LaunchdUserAdapter:
             allowed=frozenset({0, 3, 113}),
         )
 
-    def _wait_unloaded(self) -> None:
-        deadline = time.monotonic() + LAUNCHD_SETTLE_SECONDS
+    def _wait_unloaded(self, *, deadline: float) -> None:
         while True:
             if self._print().returncode != 0:
                 return
@@ -154,12 +153,12 @@ class LaunchdUserAdapter:
             self._run(["launchctl", "kickstart", self._target()])
 
     def stop(self, paths: ListenerRuntimePaths) -> None:
+        deadline = time.monotonic() + LAUNCHD_SETTLE_SECONDS
         state = self._print()
         if self._process_id(state) is not None:
             # The runtime must receive its action before native teardown can
             # terminate the job or its process group.
             atomic_write(paths.stop_file, b"stop\n", mode=PRIVATE_FILE_MODE)
-            deadline = time.monotonic() + LAUNCHD_SETTLE_SECONDS
             while self._process_id(state) is not None:
                 if time.monotonic() >= deadline:
                     raise ListenerPlatformError(
@@ -173,7 +172,7 @@ class LaunchdUserAdapter:
                 ["launchctl", "bootout", self._target()],
                 allowed=frozenset({0, 3, 113}),
             )
-            self._wait_unloaded()
+            self._wait_unloaded(deadline=deadline)
 
     def unregister(self, paths: ListenerRuntimePaths) -> None:
         registration = self.registration_file

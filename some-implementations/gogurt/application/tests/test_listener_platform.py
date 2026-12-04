@@ -500,6 +500,42 @@ def test_launchd_stop_receives_cooperative_custody_before_native_unload(
     assert not adapter.loaded
 
 
+def test_launchd_stop_uses_one_deadline_for_custody_and_native_unload(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paths = _paths(tmp_path)
+    adapter = RecordingLaunchdAdapter(tmp_path / "agent.plist")
+    adapter.loaded = adapter.running = True
+    original_print = adapter._print
+    original_run = adapter._run
+    times = iter((0.0, 19.0, 20.0))
+
+    def observe() -> subprocess.CompletedProcess[str]:
+        if paths.stop_file.is_file():
+            adapter.running = False
+        return original_print()
+
+    def unload_pending(
+        command: Sequence[str],
+        *,
+        allowed: frozenset[int] = frozenset({0}),
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1] == "bootout":
+            return subprocess.CompletedProcess(list(command), 0, "", "")
+        return original_run(command, allowed=allowed)
+
+    monkeypatch.setattr(adapter, "_print", observe)
+    monkeypatch.setattr(adapter, "_run", unload_pending)
+    monkeypatch.setattr("a_gogurt_macos_listener.time.monotonic", lambda: next(times))
+    monkeypatch.setattr("a_gogurt_macos_listener.time.sleep", lambda _seconds: None)
+
+    with pytest.raises(ListenerPlatformError, match="did not unload"):
+        adapter.stop(paths)
+
+    assert adapter.loaded and not adapter.running
+
+
 @pytest.mark.parametrize("operation", ["stop", "unregister"])
 def test_launchd_unsettled_custody_keeps_native_registration(
     tmp_path: Path,
