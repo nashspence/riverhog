@@ -589,12 +589,19 @@ def test_listener_process_logs_an_unhandled_runtime_failure(
         lambda: disabled.append(True),
     )
 
-    with pytest.raises(ListenerError, match="qualification fatal fixture"):
-        listener_module.run_listener(
-            paths.config_file,
-            mounted_volume_provider=_mounted_volume_provider(),
-            product_version=TEST_PRODUCT_VERSION,
-        )
+    previous_handlers = {
+        signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGINT)
+    }
+    try:
+        with pytest.raises(ListenerError, match="qualification fatal fixture"):
+            listener_module.run_listener(
+                paths.config_file,
+                mounted_volume_provider=_mounted_volume_provider(),
+                product_version=TEST_PRODUCT_VERSION,
+            )
+    finally:
+        for signum, handler in previous_handlers.items():
+            signal.signal(signum, handler)
 
     logger = listener_module.logging.getLogger("gogurt.listener")
     for handler in logger.handlers:
