@@ -162,10 +162,10 @@ class PublicationCase:
                 raise ValueError("publication fixture container allocation changed")
             self.pg = roots["root_loop_b"] / pg_name
         else:
-            work.mkdir(parents=True, exist_ok=False)
+            work.mkdir(mode=0o700, parents=True, exist_ok=False)
             work.chmod(0o700)
             for name in ("tmp", "state", "config", "archive", "journal"):
-                (work / name).mkdir()
+                (work / name).mkdir(mode=0o700)
             identity = uuid4().hex
             self.container = "riverhog-publication-case-" + identity
             self.pg = roots["root_loop_b"] / ("riverhog-publication-case-" + identity)
@@ -425,7 +425,7 @@ class PublicationCase:
 
     def prepare_input(self, repeat: int) -> None:
         directory = self.work / ("input-" + str(repeat))
-        directory.mkdir()
+        directory.mkdir(mode=0o700)
         for member in range(MEMBERS):
             (directory / ("member-" + str(member) + ".bin")).write_bytes(
                 bytes([member % 251]) * MEMBER_BYTES
@@ -563,7 +563,7 @@ class PublicationCase:
             / self.work.parent.name
             / self.work.name
         )
-        directory.mkdir(parents=True, exist_ok=True)
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         _write(directory / (name + ".json"), value)
 
     def verify(self, result: dict[str, Any], repeat: int) -> dict[str, Any]:
@@ -590,7 +590,7 @@ class PublicationCase:
         shutil.rmtree(self.work / ("primary-" + str(repeat)))
         for name in ("tmp", "state", "journal"):
             shutil.rmtree(self.work / name)
-            (self.work / name).mkdir()
+            (self.work / name).mkdir(mode=0o700)
         materialized, recovered = self.work / "materialized", self.work / "recovered"
         binary = Path(sys.executable).parent
         self.command(

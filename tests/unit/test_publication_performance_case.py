@@ -33,6 +33,40 @@ def test_publication_does_not_accept_missing_or_nonboolean_features(monkeypatch,
         case._features()
 
 
+def test_fixture_private_directories_do_not_depend_on_a_restrictive_umask(tmp_path, monkeypatch):
+    from pathlib import Path
+    from stat import S_IMODE
+
+    monkeypatch.setenv(
+        "ALL_PERFORMANCE_FEATURES",
+        json.dumps({"progress": False, "logging": False, "resumability": False}),
+    )
+    monkeypatch.setattr(case, "resolve_provenance_observer", lambda _: object())
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda argv, **_: "v1.3.1" if argv[-1] == "--version" else "/fixture/bin/" + argv[-1],
+    )
+    roots = {name: tmp_path / name for name in ("root_loop_a", "root_loop_b")}
+    for root in roots.values():
+        root.mkdir()
+    previous_umask = os.umask(0o022)
+    try:
+        context = case.PublicationCase(
+            Path(case.__file__).resolve().parents[1], roots["root_loop_a"] / "fixture", roots
+        )
+    finally:
+        os.umask(previous_umask)
+    assert all(
+        S_IMODE(path.stat().st_mode) == 0o700
+        for path in (
+            context.work,
+            context.pg,
+            *(context.work / name for name in ("tmp", "state", "config", "archive", "journal")),
+        )
+    )
+
+
 def test_explicit_core_selection_is_accepted(monkeypatch):
     monkeypatch.setenv(
         "ALL_PERFORMANCE_FEATURES",

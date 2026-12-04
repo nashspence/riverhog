@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import sys
@@ -17,6 +18,16 @@ pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.fixture
+def fixture_umask():
+    # Match ordinary hosted workers even when the local shell is more restrictive.
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
 @pytest.mark.parametrize(
     "features",
     [
@@ -26,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
     ids=["core", "progress-and-logging"],
 )
 def test_real_native_publication_fixture_receives_and_recovers_original_history(
-    tmp_path, monkeypatch, record_property, features
+    tmp_path, monkeypatch, record_property, features, fixture_umask
 ):
     assert sys.platform == "linux"
     monkeypatch.setenv(
@@ -52,6 +63,10 @@ def test_real_native_publication_fixture_receives_and_recovers_original_history(
         assert original["history"]["journals"]
         witness = context.verify(original, 0)
         assert witness["verified"] is True
+        assert all(
+            (context.work / name).stat().st_mode & 0o777 == 0o700
+            for name in ("tmp", "state", "journal")
+        )
         for name, enabled in features.items():
             assert (witness["activity"][name] > 0) is enabled
         assert not (context.work / "input-0").exists()
