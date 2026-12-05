@@ -283,7 +283,9 @@ def _composed(case, monkeypatch, *, failed=False):
 
     clock = [100.0]
     monkeypatch.setattr(module, "monotonic", lambda: clock[0])
-    for _ in range(24 if not failed else 3):
+    actors, observations = [], []
+
+    def pulse():
         assert (
             registry.submit(
                 key,
@@ -292,22 +294,50 @@ def _composed(case, monkeypatch, *, failed=False):
                 retry_after=timedelta(seconds=1),
             )
             == 1
-        )
+        ), observations
         _join(case.service)
-        assert registry.collect(limit=1) == 1
+        assert registry.collect(limit=1) == 1, observations
         context = registry._contexts[key]
-        if not failed and context.progress.archive_inventory_exhausted:
-            break
+        actors.append(context.actor)
+        assert context.received and context.actor is actors[0], observations
+        progress = context.progress
+        observations.append(
+            {
+                "phase": None if progress is None else progress.phase,
+                "pending_reason": None if progress is None else progress.pending_reason,
+                "originals_retired": False if progress is None else progress.originals_retired,
+                "retired_originals": 0 if progress is None else progress.retired_originals,
+                "constructor_entries": len(created),
+            }
+        )
         clock[0] += 2
+        return context
+
+    for _ in range(24):
+        context = pulse()
+        if failed and created:
+            break
+        if (
+            not failed
+            and context.progress is not None
+            and context.progress.archive_inventory_exhausted
+        ):
+            break
     else:
-        if not failed:
-            pytest.fail("original terminal actor did not compose archive cleanup")
-    assert len(created) == 1
+        pytest.fail(
+            "original terminal actor did not reach its cleanup witness: " + repr(observations)
+        )
+    if failed:
+        for _ in range(2):
+            pulse()
+    assert len(created) == 1, observations
     assert case.service._archive_retention._counts == {False: 0, True: 1}
     assert not registry._execution._slots
     with session_scope(case.factory) as session:
         assert session.get(Terminal, case.operation).result_json is None
     if failed:
+        assert registry._contexts[key].actor._cleanup_entered
+        assert registry._contexts[key].actor._cleanup is None
         assert ready.target.calls == []
     else:
         assert registry._contexts[key].progress.originals_retired
@@ -530,3 +560,25 @@ def test_archive_binding_keeps_original_port_and_needs_no_probe_after_exhaustion
         probes = _current_binding(ready, usable=False)
         assert ready.turn.advance() == "inventory-exhausted"
         assert probes == []
+
+
+@pytest.mark.parametrize("pending_turns", (0, 1, 2))
+def test_unknown_cleanup_constructor_witness_allows_pending_original_retirement(
+    tmp_path, monkeypatch, pending_turns
+):
+    from riverhog_core.services.archive_upload_terminal_retirement import TerminalOriginalRetirement
+
+    with _turn_case(tmp_path, originals=2) as case:
+        retirement = case.service._archive_terminal_retirement
+        actual = retirement.retire
+        calls = []
+
+        def pending(*args, **kwargs):
+            calls.append(True)
+            if len(calls) <= pending_turns:
+                return TerminalOriginalRetirement(None, pending_reason="catalog-busy")
+            return actual(*args, **kwargs)
+
+        monkeypatch.setattr(retirement, "retire", pending)
+        _composed(case, monkeypatch, failed=True)
+        assert len(calls) > pending_turns
