@@ -8,7 +8,7 @@ from typing import cast
 from unittest.mock import Mock
 
 import pytest
-from riverhog_api import app as api_app
+from riverhog_api import http_app as api_app
 from riverhog_api.deps import ServiceContainer
 
 

@@ -351,7 +351,9 @@ def _argparse_commands(
 
 
 def application_surfaces() -> tuple[ApplicationSurface, ...]:
-    with patch("riverhog_api.app.load_runtime_config", return_value=RuntimeConfig.for_testing()):
+    with patch(
+        "riverhog_api.http_app.load_runtime_config", return_value=RuntimeConfig.for_testing()
+    ):
         riverhog_app = create_riverhog_app()
     return (
         ApplicationSurface(

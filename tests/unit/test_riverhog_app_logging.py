@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from riverhog_api.app import _configure_logging
+from riverhog_api.http_app import _configure_logging
 
 
 def test_configured_log_level_covers_transfer_telemetry() -> None:
