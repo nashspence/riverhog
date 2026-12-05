@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import socket
 import threading
@@ -125,6 +126,23 @@ def _asgi(app: FastAPI) -> Iterator[str]:
 def _executor(adapter: FilesystemStorageAdapter, mode: str) -> Iterator[Any]:
     from riverhog_storage_adapter_support import StorageAdapterClient
 
+    class ObservedClient(StorageAdapterClient):
+        def _model(
+            self, method: str, path: str, model: type[Any], *args: Any, **kwargs: Any
+        ) -> Any:
+            try:
+                return super()._model(method, path, model, *args, **kwargs)
+            except Exception as error:
+                logging.getLogger(__name__).warning(
+                    "original fixture HTTP failure method=%s path=%s error=%s cause=%s status=%s",
+                    method,
+                    path,
+                    type(error).__name__,
+                    type(error.__cause__).__name__ if error.__cause__ is not None else None,
+                    getattr(error, "status_code", None),
+                )
+                raise
+
     if mode == "direct":
         yield adapter
         return
@@ -133,7 +151,7 @@ def _executor(adapter: FilesystemStorageAdapter, mode: str) -> Iterator[Any]:
     )
     with _asgi(app) as endpoint:
         supplied = httpx.Client(timeout=2, follow_redirects=True) if mode == "supplied" else None
-        client = StorageAdapterClient(
+        client = ObservedClient(
             endpoint, token="fixture-token", allow_insecure_http=True, timeout=2, client=supplied
         )
         try:
@@ -142,6 +160,33 @@ def _executor(adapter: FilesystemStorageAdapter, mode: str) -> Iterator[Any]:
             client.close()
             if supplied is not None:
                 supplied.close()
+
+
+@pytest.mark.parametrize("stage", ("descriptor", "write"))
+def test_fixture_http_failure_keeps_unknown_without_retry_or_error_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, stage: str
+) -> None:
+    with _filesystem(tmp_path / "store") as adapter, _executor(adapter, "owned-http") as executor:
+        if stage == "write":
+            executor.descriptor()
+        requests = []
+
+        def timeout(method, *_args, **_kwargs):
+            requests.append(method)
+            raise httpx.ReadTimeout("private response detail")
+
+        monkeypatch.setattr(executor._client, "request", timeout)
+        invocation = _invocation(
+            BeginWriteOperation(request=_start()), adapter.descriptor().storage_incarnation_id
+        )
+        result = executor.execute_write(invocation)
+        assert result == unknown_write_execution(invocation)
+        assert requests == ["GET" if stage == "descriptor" else "POST"]
+        assert list((tmp_path / "store" / "writes").iterdir()) == []
+        messages = [record.getMessage() for record in caplog.records if record.name == __name__]
+        assert len(messages) == 1 and "ReadTimeout" in messages[0]
+        assert ("/v1/adapter" if stage == "descriptor" else "/v1/writes/execute") in messages[0]
+        assert "private response detail" not in messages[0] and "fixture-token" not in messages[0]
 
 
 @pytest.mark.parametrize("mode", ["direct", "owned-http", "supplied"])

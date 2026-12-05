@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from riverhog_api import app as api_app
+from riverhog_api import http_app as api_app
 
 
 class _Uploads:
