@@ -41,7 +41,9 @@ class PreparedImmutableArchiveObject:
     preparation_json: str
 
     def _value(self) -> dict[str, Any]:
-        value: dict[str, Any] = json.loads(self.preparation_json)
+        return self._checked_value(json.loads(self.preparation_json))
+
+    def _checked_value(self, value: dict[str, Any]) -> dict[str, Any]:
         if (
             value["collection_id"] != self.collection_id
             or value["object_id"] != self.object_id
@@ -60,8 +62,12 @@ class PreparedImmutableArchiveObject:
     @property
     def content(self) -> bytes:
         value = self._value()
-        content = base64.b64decode(value["content_base64"], validate=True)
         operation = PutObjectOperation.model_validate(value["operation"])
+        return self._content(value, operation)
+
+    @staticmethod
+    def _content(value: dict[str, Any], operation: PutObjectOperation) -> bytes:
+        content = base64.b64decode(value["content_base64"], validate=True)
         if (
             len(content) != operation.request.stored_bytes
             or hashlib.sha256(content).hexdigest() != operation.request.stored_sha256
@@ -91,14 +97,12 @@ class ImmutableArchivePreparation:
         control: ArchiveWriteControlRecord,
         record: ArchiveWritePreparationRecord,
     ) -> PreparedImmutableArchiveObject:
+        value = json.loads(record.preparation_json)
         prepared = PreparedImmutableArchiveObject(
-            collection_id,
-            object_id,
-            json.loads(record.preparation_json)["epoch"],
-            record.preparation_json,
+            collection_id, object_id, value["epoch"], record.preparation_json
         )
-        value = prepared._value()
-        operation = prepared.operation
+        prepared._checked_value(value)
+        operation = PutObjectOperation.model_validate(value["operation"])
         if (
             len(record.identity_json.encode()) + len(record.preparation_json.encode())
             > value["capacity_bytes"]
@@ -110,7 +114,7 @@ class ImmutableArchivePreparation:
         ):
             raise Conflict("immutable archive original construction or identity changed")
         # Validate the retained opaque payload without trusting a caller's copy.
-        _ = prepared.content
+        _ = prepared._content(value, operation)
         return prepared
 
     def prepare(
