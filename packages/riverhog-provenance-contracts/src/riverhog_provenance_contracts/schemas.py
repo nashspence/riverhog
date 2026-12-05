@@ -49,12 +49,13 @@ class ContractCatalog:
     def __init__(self, contracts: Iterable[ProvenanceContractBinding] = ()) -> None:
         self.external_contracts = tuple(contracts)
         all_bindings = (core_contract(), *self.external_contracts)
-        self._bindings: dict[tuple[str, str], ProvenanceContractBinding] = {}
+        self._bindings: dict[tuple[str, str], frozenset[str]] = {}
         schemas: dict[str, dict[str, Any]] = {}
         for binding in all_bindings:
             key = (binding.contract_id, binding.contract_sha256)
-            self._bindings[key] = binding
-            for schema_id, document in binding.schemas.items():
+            sealed_schemas = binding.schemas
+            self._bindings[key] = frozenset(sealed_schemas)
+            for schema_id, document in sealed_schemas.items():
                 if schema_id in schemas and schemas[schema_id] != document:
                     raise ValueError(f"conflicting schema identity: {schema_id}")
                 schemas[schema_id] = document
@@ -99,11 +100,11 @@ class ContractCatalog:
     def validate_profile(self, reference: Mapping[str, str], value: Any) -> bool:
         """False means unverified, never 'valid'; known invalid profiles raise."""
         key = (reference["contract_id"], reference["contract_sha256"])
-        binding = self._bindings.get(key)
-        if binding is None:
+        schema_ids = self._bindings.get(key)
+        if schema_ids is None:
             return False
         schema_id = reference["schema_id"]
-        if schema_id not in binding.schemas:
+        if schema_id not in schema_ids:
             raise ValueError("profile schema is not in the specified exact contract pack")
         self.validate(schema_id, value)
         return True

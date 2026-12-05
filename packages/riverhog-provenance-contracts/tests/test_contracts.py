@@ -191,6 +191,86 @@ def test_profile_hash_is_not_interchangeable_with_schema_name():
     assert ContractCatalog().validate_profile(ref, {}) is False
 
 
+@pytest.mark.parametrize("schema_count", [1, 16, 64])
+@pytest.mark.parametrize("profile_count", [1, 32])
+def test_profile_checks_do_not_decode_unrelated_sealed_schemas(
+    monkeypatch, record_property, schema_count, profile_count
+):
+    pack = ProvenanceContractBinding(
+        contract_id="profiles",
+        schemas=[
+            {
+                "$schema": DIALECT,
+                "$id": f"https://example.test/profile/{index}",
+                "type": "string",
+                "minLength": 1,
+            }
+            for index in range(schema_count)
+        ],
+    )
+    original = ProvenanceContractBinding.schemas.fget
+    reads = []
+
+    def decoded(binding):
+        schemas = original(binding)
+        reads.append((binding.contract_id, len(schemas)))
+        return schemas
+
+    monkeypatch.setattr(ProvenanceContractBinding, "schemas", property(decoded))
+    catalog = ContractCatalog([pack])
+    construction_reads = list(reads)
+    reference = {
+        "contract_id": pack.contract_id,
+        "contract_sha256": pack.contract_sha256,
+        "schema_id": "https://example.test/profile/0",
+    }
+    for index in range(profile_count):
+        assert catalog.validate_profile(reference, f"profile-{index}") is True
+    with pytest.raises(ValueError, match="schema validation failed"):
+        catalog.validate_profile(reference, "")
+    record_property("profile_checks", profile_count + 1)
+    record_property("unrelated_schemas", schema_count - 1)
+    record_property("construction_pack_reads", len(construction_reads))
+    record_property("validation_pack_reads", len(reads) - len(construction_reads))
+    assert reads == construction_reads
+
+
+def test_profile_membership_remains_bound_to_exact_pack_and_current_value():
+    def binding(name):
+        return ProvenanceContractBinding(
+            contract_id=name,
+            schemas=[
+                {
+                    "$schema": DIALECT,
+                    "$id": f"https://example.test/{name}",
+                    "type": "object",
+                    "properties": {"value": {"type": "string", "minLength": 1}},
+                    "required": ["value"],
+                    "additionalProperties": False,
+                }
+            ],
+        )
+
+    first, second = binding("first"), binding("second")
+    catalog = ContractCatalog([first, second])
+    reference = {
+        "contract_id": first.contract_id,
+        "contract_sha256": first.contract_sha256,
+        "schema_id": "https://example.test/first",
+    }
+    value = {"value": "valid"}
+    assert catalog.validate_profile(reference, value) is True
+    value["value"] = ""
+    with pytest.raises(ValueError, match="schema validation failed"):
+        catalog.validate_profile(reference, value)
+    value["value"] = "\x00"
+    with pytest.raises(ValueError, match=r"U\+0000"):
+        catalog.validate_profile(reference, value)
+    reference["schema_id"] = "https://example.test/second"
+    with pytest.raises(ValueError, match="specified exact contract pack"):
+        catalog.validate_profile(reference, {"value": "valid"})
+
+
 def test_packages_and_wire_version_are_not_incremented():
     import tomllib
 
