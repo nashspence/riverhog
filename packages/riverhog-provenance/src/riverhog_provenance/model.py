@@ -133,9 +133,8 @@ class ObservationResult:
         observer_agent_id: str | None = None,
         catalog: ContractCatalog | None = None,
     ) -> ObservationResult:
-        from riverhog_provenance_contracts import validate_graph_shape
-
-        validate_graph_shape(graph)
+        selected = catalog or ContractCatalog()
+        selected.validate(PROFILE + "/graph-fragment.schema.json", dict(graph))
         objects = {row["id"]: row for rows in graph.values() for row in rows}
         observation = objects[observation_id]
         state = objects[observation["state"]["object_id"]]
@@ -161,7 +160,7 @@ class ObservationResult:
             observation_id,
             observer_agent_id,
             canonical_document(graph),
-            catalog or ContractCatalog(),
+            selected,
         )
 
     @property
