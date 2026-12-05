@@ -77,9 +77,24 @@ from riverhog_protocol import (
 )
 from riverhog_protocol.errors import ServiceUnavailable
 from riverhog_protocol.raw_ingress import ordered_raw_part_commitment
-from sqlalchemy import event, inspect, select, text
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    UniqueConstraint,
+    event,
+    inspect,
+    select,
+    text,
+)
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
+from state_schema import assert_schema_matches_metadata
 
 from tests.unit.archive_object_fixtures import (
     MemoryArchiveStore,
@@ -123,6 +138,51 @@ def isolated_database_url() -> Iterator[str]:
         with admin_engine.begin() as connection:
             connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
         admin_engine.dispose()
+
+
+@pytest.mark.parametrize("table_count", [1, 17, 65])
+def test_complete_schema_reflection_avoids_per_table_catalog_roundtrips(
+    isolated_database_url, record_property, table_count
+):
+    metadata = MetaData()
+    for index in range(table_count):
+        parent = [ForeignKey(f"reflection_{index - 1}.id")] if index else []
+        table = Table(
+            f"reflection_{index}",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("parent_id", Integer, *parent),
+            Column("state", String(16), nullable=False, server_default=text("'ready'")),
+            UniqueConstraint("parent_id", "state", name=f"uq_reflection_{index}"),
+            CheckConstraint("state IN ('ready', 'done')", name=f"ck_reflection_{index}"),
+        )
+        Index(f"ix_reflection_{index}_state", table.c.state)
+    engine = create_catalog_engine(isolated_database_url)
+    calls = 0
+
+    def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+
+    event.listen(engine, "before_cursor_execute", counted)
+    try:
+        metadata.create_all(engine)
+        calls = 0
+        assert_schema_matches_metadata(engine, metadata, version_table="state_schema_revision")
+        record_property("tables", table_count)
+        record_property("complete_validation_SQL_calls", calls)
+        # One exact index-definition query/table plus amortized catalog reflection.
+        assert calls <= table_count + 32
+        with engine.begin() as connection:
+            connection.exec_driver_sql(f"DROP INDEX ix_reflection_{table_count - 1}_state")
+        calls = 0
+        with pytest.raises(RuntimeError, match="indexes"):
+            assert_schema_matches_metadata(engine, metadata, version_table="state_schema_revision")
+        record_property("fresh_drift_validation_SQL_calls", calls)
+        assert calls <= table_count + 32
+    finally:
+        event.remove(engine, "before_cursor_execute", counted)
+        engine.dispose()
 
 
 def test_postgres_catalog_schema_is_current_and_stays_operator_controlled(

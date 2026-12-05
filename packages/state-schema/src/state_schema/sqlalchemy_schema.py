@@ -294,10 +294,27 @@ def assert_schema_matches_metadata(
     differences.extend(
         f"missing table {table_name}" for table_name in sorted(set(expected) - actual_tables)
     )
-    for table_name in sorted(actual_tables & set(expected)):
+    table_names = sorted(actual_tables & set(expected))
+    columns = inspector.get_multi_columns(filter_names=table_names) if table_names else {}
+    primary_keys = (
+        inspector.get_multi_pk_constraint(filter_names=table_names) if table_names else {}
+    )
+    indexes = inspector.get_multi_indexes(filter_names=table_names) if table_names else {}
+    checks = inspector.get_multi_check_constraints(filter_names=table_names) if table_names else {}
+    foreign_keys = (
+        inspector.get_multi_foreign_keys(filter_names=table_names)
+        if table_names and bind.dialect.name != "sqlite"
+        else {}
+    )
+    unique_constraints = (
+        inspector.get_multi_unique_constraints(filter_names=table_names)
+        if table_names and bind.dialect.name != "sqlite"
+        else {}
+    )
+    for table_name in table_names:
         table = expected[table_name]
         expected_columns = {column.name: column for column in table.columns}
-        inspected_columns = inspector.get_columns(table_name)
+        inspected_columns = columns[(None, table_name)]
         actual_columns = {str(column["name"]): column for column in inspected_columns}
         expected_order = tuple(expected_columns)
         actual_order = tuple(str(column["name"]) for column in inspected_columns)
@@ -381,8 +398,7 @@ def assert_schema_matches_metadata(
 
         expected_primary_key = tuple(str(column.name) for column in table.primary_key.columns)
         actual_primary_key = tuple(
-            str(name)
-            for name in (inspector.get_pk_constraint(table_name)["constrained_columns"] or ())
+            str(name) for name in (primary_keys[(None, table_name)]["constrained_columns"] or ())
         )
         if actual_primary_key != expected_primary_key:
             differences.append(
@@ -398,7 +414,7 @@ def assert_schema_matches_metadata(
             if bind.dialect.name == "sqlite"
             else {
                 _inspected_foreign_key_signature(constraint)
-                for constraint in inspector.get_foreign_keys(table_name)
+                for constraint in foreign_keys[(None, table_name)]
             }
         )
         differences.extend(
@@ -420,7 +436,7 @@ def assert_schema_matches_metadata(
             if bind.dialect.name == "sqlite"
             else {
                 tuple(str(name) for name in constraint["column_names"])
-                for constraint in inspector.get_unique_constraints(table_name)
+                for constraint in unique_constraints[(None, table_name)]
             }
         )
         if actual_unique_constraints != expected_unique_constraints:
@@ -441,7 +457,7 @@ def assert_schema_matches_metadata(
                 tuple(str(name) for name in index["column_names"]),
                 bool(index["unique"]),
             )
-            for index in inspector.get_indexes(table_name)
+            for index in indexes[(None, table_name)]
             if not index.get("duplicates_constraint")
         }
         if actual_indexes != expected_indexes:
@@ -480,7 +496,7 @@ def assert_schema_matches_metadata(
         }
         actual_checks = {
             str(constraint["name"]): _check_expression(constraint.get("sqltext"))
-            for constraint in inspector.get_check_constraints(table_name)
+            for constraint in checks[(None, table_name)]
             if constraint["name"] is not None
         }
         if actual_checks != expected_checks:
