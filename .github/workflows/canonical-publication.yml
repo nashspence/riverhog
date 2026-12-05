@@ -77,6 +77,9 @@ jobs:
         uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1
         with:
           version: v29.3.1
+      - name: Prepare pinned fixture database image
+        shell: bash
+        run: docker pull postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
       - name: Install locked noneditable product and fixed shared parent
         shell: bash
         env:
