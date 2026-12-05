@@ -7,6 +7,7 @@ import pytest
 from riverhog_provenance import (
     BoundedSourceObserver,
     BytesSource,
+    ObservationResult,
     ProvenanceObserverBinding,
     ProvenanceValidationError,
     assertion,
@@ -17,7 +18,7 @@ from riverhog_provenance import (
     resolve_provenance_observer,
     validate_graph,
 )
-from riverhog_provenance_contracts import PROFILE, core_contract, profile_reference
+from riverhog_provenance_contracts import PROFILE, ContractCatalog, core_contract, profile_reference
 
 
 def profile(name, data):
@@ -261,8 +262,6 @@ def test_duplicate_installed_provider_names_are_ambiguous(monkeypatch):
 
 
 def test_result_observer_is_not_selected_by_array_order(graph, who, catalog):
-    from riverhog_provenance import ObservationResult
-
     second_id = new_id()
     graph["agents"].append(
         assertion("agent", who, object_id=second_id, kind="person", name="Operator")
@@ -273,3 +272,61 @@ def test_result_observer_is_not_selected_by_array_order(graph, who, catalog):
     validate_graph(graph, catalog=catalog)
     result = ObservationResult.from_graph(graph, observation_id=graph["descriptions"][0]["id"])
     assert result.observer_agent_id == who
+
+
+@pytest.mark.parametrize("supplied", [False, True])
+@pytest.mark.parametrize("result_count", [1, 17, 65])
+def test_result_shape_validation_prepares_catalog_once(
+    graph, catalog, monkeypatch, record_property, supplied, result_count
+):
+    original_init = ContractCatalog.__init__
+    original_validate = ContractCatalog.validate
+    constructed = []
+    validated = []
+
+    def initialize(selected, contracts=()):
+        original_init(selected, contracts)
+        constructed.append(selected)
+
+    def validate(selected, schema_id, value):
+        validated.append((selected, schema_id))
+        return original_validate(selected, schema_id, value)
+
+    monkeypatch.setattr(ContractCatalog, "__init__", initialize)
+    monkeypatch.setattr(ContractCatalog, "validate", validate)
+    results = [
+        ObservationResult.from_graph(
+            graph,
+            observation_id=graph["descriptions"][0]["id"],
+            catalog=catalog if supplied else None,
+        )
+        for _ in range(result_count)
+    ]
+    record_property("result_count", result_count)
+    record_property("supplied_catalog", supplied)
+    record_property("catalog_constructions", len(constructed))
+    assert len(constructed) == (0 if supplied else result_count)
+    assert validated == [
+        (result.catalog, PROFILE + "/graph-fragment.schema.json") for result in results
+    ]
+    if supplied:
+        assert all(result.catalog is catalog for result in results)
+    else:
+        assert [result.catalog for result in results] == constructed
+
+
+@pytest.mark.parametrize("invalid", ["unknown-field", "nonportable"])
+def test_result_catalog_reuse_still_validates_each_current_graph(graph, catalog, invalid):
+    result = ObservationResult.from_graph(
+        graph, observation_id=graph["descriptions"][0]["id"], catalog=catalog
+    )
+    retained = result.graph_fragment()
+    if invalid == "unknown-field":
+        graph["descriptions"][0]["unexpected"] = "not declared"
+    else:
+        graph["agents"][0]["name"] = None
+    with pytest.raises(ValueError):
+        ObservationResult.from_graph(
+            graph, observation_id=graph["descriptions"][0]["id"], catalog=catalog
+        )
+    assert result.graph_fragment() == retained
