@@ -169,7 +169,9 @@ def test_operator_command_restores_a_lost_index_without_upload_scratch(
                 }
             )
         fixture.api = fixture.api.spawn()
-        monkeypatch.setattr(api_app, "default_container", lambda: fixture.container)
+        from riverhog_api import deps
+
+        monkeypatch.setattr(deps, "default_container", lambda: fixture.container)
         assert (
             api_app.main(["index", "rebuild", "--collection", str(fixture.collection_id), "--json"])
             == 0

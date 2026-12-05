@@ -5,7 +5,7 @@ import threading
 from datetime import timedelta
 
 import pytest
-from riverhog_api import app as api_app
+from riverhog_api import http_app as api_app
 from riverhog_core.services import physical_execution
 
 from tests.unit.test_archive_maintenance_wake import _idle_container
