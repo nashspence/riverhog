@@ -176,7 +176,141 @@ def _wait_for_runs(
             if counts.get("completed", 0) >= expected:
                 return
         time.sleep(0.02)
-    raise AssertionError(f"Gogurt action did not reach {expected} runs; durable counts={counts}")
+    try:
+        state = _run_wait_timeout_state(counter, completed_by)
+    except Exception as exc:
+        state = f"diagnostic unavailable: {type(exc).__name__}"
+    raise AssertionError(f"Gogurt action did not reach {expected} runs; timeout state={state}")
+
+
+def _run_wait_timeout_state(counter: Path, runtime: ListenerRuntime | None) -> str:
+    state: dict[str, object] = {"counter_present": counter.is_file()}
+    if runtime is not None:
+        process = runtime._active_process
+        state.update(
+            stop_requested=runtime.stop_event.is_set(),
+            action_started=process is not None,
+            action_exit=None if process is None else process.poll(),
+            worker_error=(
+                None if runtime._worker_failure is None else type(runtime._worker_failure).__name__
+            ),
+        )
+        try:
+            state["dispatch_counts"] = runtime.store.summary(timeout_seconds=0.25)["counts"]
+        except Exception as exc:
+            state["store_error"] = type(exc).__name__
+        try:
+            heartbeat, error = listener_module._read_heartbeat_result(runtime.paths.heartbeat_file)
+            state["heartbeat_present"] = heartbeat is not None
+            state["heartbeat_error"] = error
+            if heartbeat is not None:
+                for key in ("queue_depth", "active_dispatch", "configuration", "runtime"):
+                    state[key] = heartbeat.get(key)
+        except Exception as exc:
+            state["heartbeat_error"] = type(exc).__name__
+    return json.dumps(state, sort_keys=True)[:4096]
+
+
+def _expire_run_wait(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    ticks = iter((0.0, 0.0, 6.0))
+    sleeps: list[float] = []
+    monkeypatch.setitem(
+        globals(), "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=sleeps.append)
+    )
+    return sleeps
+
+
+def test_run_wait_timeout_observes_dispatch_before_counter_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, paths, mount, counter = _fixture(tmp_path)
+    runtime = ListenerRuntime(
+        config,
+        paths,
+        mounted_volume_provider=_mounted_volume_provider(lambda: [mount]),
+        product_version=TEST_PRODUCT_VERSION,
+    )
+    runtime.store.create()
+    [dispatch] = runtime.store.observe([mount], runtime._planner, now=1)
+    assert runtime.store.start_dispatch(dispatch, now=2) is not None
+    runtime._heartbeat()
+    sleeps = _expire_run_wait(monkeypatch)
+    with pytest.raises(AssertionError, match="did not reach 1 runs") as failure:
+        _wait_for_runs(counter, 1, completed_by=runtime)
+    assert '"running": 1' in str(failure.value)
+    assert '"counter_present": false' in str(failure.value)
+    assert '"heartbeat_present": true' in str(failure.value)
+    assert '"action_started": false' in str(failure.value)
+    assert sleeps == [0.02]
+    assert not counter.exists()
+
+
+@pytest.mark.parametrize("failed_observation", ["store", "heartbeat"])
+def test_run_wait_diagnostic_failure_preserves_original_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_observation: str
+) -> None:
+    config, paths, _mount, counter = _fixture(tmp_path)
+    runtime = ListenerRuntime(
+        config,
+        paths,
+        mounted_volume_provider=_mounted_volume_provider(),
+        product_version=TEST_PRODUCT_VERSION,
+    )
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("diagnostic observation unavailable")
+
+    if failed_observation == "store":
+        monkeypatch.setattr(runtime.store, "summary", unavailable)
+    else:
+        monkeypatch.setattr(listener_module, "_read_heartbeat_result", unavailable)
+    sleeps = _expire_run_wait(monkeypatch)
+    with pytest.raises(AssertionError, match="did not reach 1 runs") as failure:
+        _wait_for_runs(counter, 1, completed_by=runtime)
+    assert f'"{failed_observation}_error": "RuntimeError"' in str(failure.value)
+    assert sleeps == [0.02]
+
+
+def test_run_wait_timeout_diagnostic_has_a_fixed_output_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, paths, _mount, counter = _fixture(tmp_path)
+    runtime = ListenerRuntime(
+        config,
+        paths,
+        mounted_volume_provider=_mounted_volume_provider(),
+        product_version=TEST_PRODUCT_VERSION,
+    )
+    monkeypatch.setattr(
+        listener_module,
+        "_read_heartbeat_result",
+        lambda _path: ({"runtime": {"diagnostic": "x" * 20_000}}, None),
+    )
+    _expire_run_wait(monkeypatch)
+    with pytest.raises(AssertionError, match="did not reach 1 runs") as failure:
+        _wait_for_runs(counter, 1, completed_by=runtime)
+    assert '"heartbeat_present": true' in str(failure.value)
+    assert len(str(failure.value)) < 5000
+
+
+def test_successful_run_wait_performs_no_timeout_diagnostic_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, paths, _mount, counter = _fixture(tmp_path)
+    counter.write_text("run\n", encoding="utf-8")
+    runtime = ListenerRuntime(
+        config,
+        paths,
+        mounted_volume_provider=_mounted_volume_provider(),
+        product_version=TEST_PRODUCT_VERSION,
+    )
+    monkeypatch.setattr(runtime.store, "summary", lambda **_kwargs: {"counts": {"completed": 1}})
+
+    def unnecessary(_path: Path) -> None:
+        raise AssertionError("successful wait must not collect timeout diagnostics")
+
+    monkeypatch.setattr(listener_module, "_read_heartbeat_result", unnecessary)
+    _wait_for_runs(counter, 1, completed_by=runtime)
 
 
 def _wait_for_published_pid(pid_file: Path) -> int:
