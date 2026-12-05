@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 75
     env:
       SHARED_REVISION: 61cc3c0baa73395e650ce0cd71f50c3c2866b230
-      APPROVED_AUTHORITY_REVISION: e12bcffb7f0206e754d6fe8d314c58d6ecf7d175
+      APPROVED_AUTHORITY_REVISION: 1c944d1550fc54143ef84a370ff3288c9252c2b1
       CANDIDATE_REVISION: ${{ inputs.candidate }}
       COHORT_CONFIGURATION: ${{ inputs.configuration }}
       PYTHONDONTWRITEBYTECODE: '1'
