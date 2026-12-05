@@ -530,3 +530,100 @@ def test_cold_prepare_receives_services_and_run_keeps_startup_inside_operation(
     monkeypatch.setattr(sys, "argv", ["case", "run", "subject", str(tmp_path), "2"])
     case.main()
     assert events == [("restore", True, "cold-2"), "start-services", ("complete-publication", 0)]
+
+
+@pytest.mark.parametrize("phase", ("prepare", "run", "verify"))
+def test_fixture_failure_receives_original_and_retains_bounded_public_error_context(
+    monkeypatch, phase
+):
+    import httpx
+    from riverhog_protocol.errors import ServiceUnavailable
+
+    events = []
+    records = []
+    original = ServiceUnavailable(
+        "private response body, endpoint and credential",
+        observed_status=503,
+        details={"private": "private details"},
+    )
+
+    def failed_original(*_args):
+        try:
+            raise httpx.ReadTimeout("private transport endpoint")
+        except httpx.ReadTimeout as error:
+            raise original from error
+
+    context = SimpleNamespace(
+        provision=failed_original,
+        publish=failed_original,
+        verify=failed_original,
+        record=lambda name, value: records.append((name, value)),
+        close=lambda: events.append("original-received"),
+    )
+    if phase == "prepare":
+        monkeypatch.setenv(
+            "ALL_PERFORMANCE_FEATURES",
+            json.dumps({"progress": False, "logging": False, "resumability": False}),
+        )
+        monkeypatch.setattr(case, "_logging", lambda _: None)
+        monkeypatch.setattr(case, "_roots", lambda _: {})
+        monkeypatch.setattr(case, "PublicationCase", lambda *_: context)
+
+    def invoke():
+        if phase == "prepare":
+            return case.prepare("subject", "work")
+        if phase == "run":
+            return case.run(context, 2)
+        return case.verify(context, {}, 2)
+
+    with pytest.raises(ServiceUnavailable) as raised:
+        invoke()
+    assert raised.value is original
+    assert events == ["original-received"] and len(records) == 1
+    assert (
+        records[0][0]
+        == {
+            "prepare": "preparation-failure",
+            "run": "publication-failure-2",
+            "verify": "verification-failure-2",
+        }[phase]
+    )
+    record = records[0][1]
+    assert record["state"] == "failed" and record["error_type"] == "ServiceUnavailable"
+    assert record["exception_types"] == ["ServiceUnavailable", "ReadTimeout"]
+    assert record["observed_status"] == 503
+    assert any(frame["function"] == "failed_original" for frame in record["source_frames"])
+    assert len(record["source_frames"]) <= 8
+    serialized = json.dumps(record)
+    assert "private" not in serialized and str(__file__) not in serialized
+
+
+def test_fixture_failure_context_bounds_stack_and_chain_without_emitting_external_paths():
+    class SourceError(ValueError):
+        status_code = "private status"
+
+    def nested(depth):
+        if depth:
+            return nested(depth - 1)
+        raise SourceError("private exception text")
+
+    error = None
+    try:
+        nested(20)
+    except ValueError as caught:
+        error = caught
+    assert error is not None
+    current = error
+    for _ in range(10):
+        current.__cause__ = ValueError("private cause")
+        current = current.__cause__
+    record = case._failure(error)
+    assert len(record["source_frames"]) == 8
+    assert len(record["exception_types"]) == 4
+    assert record["observed_status"] is None
+    external = compile("raise ValueError('private external message')", "/private/source.py", "exec")
+    try:
+        exec(external, {"__name__": "private_module"})
+    except ValueError as caught:
+        record = case._failure(caught)
+    assert "/private" not in json.dumps(record) and "private_module" not in json.dumps(record)
