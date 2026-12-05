@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -139,6 +140,29 @@ def test_trusted_workflow_keeps_authority_and_candidate_separate_and_defaults_to
     assert checkouts["authority"] == "${{ env.APPROVED_AUTHORITY_REVISION }}"
     assert checkouts["candidate"] == "${{ inputs.candidate }}"
     assert _step("Receive original allocations and release protected storage")["if"] == "always()"
+
+
+def test_fixture_database_image_is_pinned_and_ready_before_cohort_startup():
+    declarations = ast.parse((ROOT / "scripts/production_publication_profile.py").read_text())
+    image = next(
+        ast.literal_eval(node.value)
+        for node in declarations.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "POSTGRES_IMAGE"
+            for target in node.targets
+        )
+    )
+    assert re.fullmatch(r"postgres:16-alpine@sha256:[0-9a-f]{64}", image)
+    pull = _step("Prepare pinned fixture database image")
+    assert pull["run"] == "docker pull " + image
+    names = [step["name"] for step in _workflow()["jobs"]["publication"]["steps"]]
+    assert (
+        names.index("Configure disposable worker Docker engine")
+        < names.index(pull["name"])
+        < names.index("Prepare protected paired native storage")
+        < names.index("Run the selected original publication cohort")
+    )
 
 
 def test_runner_paths_are_established_at_execution_in_the_supported_step_context(tmp_path):
