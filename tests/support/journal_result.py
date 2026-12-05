@@ -10,7 +10,7 @@ import pytest
 from tests.support.native_construction import JournalConstructions
 
 if TYPE_CHECKING:
-    from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultOpening
+    from riverhog_core.services.upload_journal_result import UploadJournalResultOpening
 
 
 class ResultOpenings:
@@ -19,7 +19,7 @@ class ResultOpenings:
         self.originals: list[UploadJournalResultOpening] = []
 
     def retain(self) -> UploadJournalResultOpening:
-        from riverhog_core.services.upload_journal_result_receiving import (
+        from riverhog_core.services.upload_journal_result import (
             UploadJournalResultOpening,
         )
 

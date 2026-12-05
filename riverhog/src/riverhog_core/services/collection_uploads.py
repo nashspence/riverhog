@@ -369,10 +369,8 @@ from riverhog_core.services.operation_plans import (
 from riverhog_core.services.retrieval_cache import register_cache_ready
 from riverhog_core.services.upload_custody_growth import custody_readback_declaration
 from riverhog_core.services.upload_custody_projection import upload_custody_payload
-from riverhog_core.services.upload_journal_result_receiving import (
-    UploadJournalResultOpening,
-    UploadJournalResultResources,
-)
+from riverhog_core.services.upload_journal_result import UploadJournalResultOpening
+from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 from riverhog_core.services.upload_session_projection import upload_session_payload
 from riverhog_core.stores.mirrored_archive_resumable_object_store import (
     MirroredArchiveResumableObjectStore,
