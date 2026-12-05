@@ -169,11 +169,15 @@ def test_retired_sealed_reader_keeps_its_original_grant_until_last_borrow_receiv
                 catalog=source_owner.admission_provenance_catalog(),
                 receiver=first,
             )
+            assert first.admission is not None
+            assert first.admission.anchor == first.result.anchor
+            assert first.admission.verify_current(session)
             last = first.result.borrow()
             expected = last.anchor
             try:
                 resources.retire(first)
                 assert resources.pending and not first.construction.received
+                assert first.admission is not None
                 assert not first.construction.scope.received
                 assert last.anchor == expected
                 second, third = resources.retain(), resources.retain()
@@ -185,7 +189,7 @@ def test_retired_sealed_reader_keeps_its_original_grant_until_last_borrow_receiv
                 last.close()
                 resources.close()
             assert first.construction.received and first.lease.received
-            assert first.construction.scope.received
+            assert first.construction.scope.received and first.admission is None
             assert second.construction.received and third.construction.received
             assert not resources.pending
 

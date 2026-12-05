@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,8 @@ from riverhog_growth_contracts import (
 )
 from riverhog_provenance import (
     JOURNAL_FRAMING_ALGORITHM,
+    JournalConstruction,
+    JournalResultOpening,
     JournalSummary,
     JournalValidationCapacity,
     JournalValidationProgress,
@@ -38,7 +41,7 @@ from riverhog_core.journal_validation_workspace import (
     LostJournalValidationWorkspace,
     lease_journal_validation_workspace,
 )
-from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultOpening
+from riverhog_core.journal_validation_workspace_lease import ValidationWorkspaceLease
 
 from . import upload_journal_validation_jobs as jobs
 from .upload_journal_result_admission_growth import declare_growth_for_sealed_admission
@@ -199,6 +202,59 @@ class SealedJournalResultAdmission:
     def verify_current(self, session: Session) -> bool:
         """Point-check the exact immutable source/job in this short transaction."""
         return _SealedSource(session, dict(self._source), self.job, self.binding).verify_current()
+
+
+class UploadJournalResultOpening:
+    """Retain the actual lease and partial Native opening before their first effects."""
+
+    def __init__(self, construction: JournalConstruction) -> None:
+        self.construction = construction
+        self.lease = ValidationWorkspaceLease()
+        self.resources = ExitStack()
+        self.admission: SealedJournalResultAdmission | None = None
+        self.native: JournalResultOpening | None = None
+        self.result: JournalSummary | None = None
+        self.started = False
+        self.transferred = False
+        self._retired = False
+
+    def retain_native(self, opening: JournalResultOpening) -> None:
+        if self.native is not None:
+            raise RuntimeError("sealed result already retains its original Native opening")
+        self.native = opening
+
+    def receive_workspace(self) -> None:
+        if not self.construction.dependents_received:
+            raise BlockingIOError("original result construction dependents have not received")
+        self.resources.close()
+        # ExitStack removes a context callback before calling it. Always retry
+        # this same explicit frame even after the body callback raised.
+        self.lease.close()
+
+    def close_step(self) -> bool:
+        """Receive this original when its independent final readers have returned."""
+        if self.result is not None:
+            self.result.close()
+            if not self.result.storage_received:
+                return False
+            self.result = None
+        if self.native is not None:
+            self.native.close()
+            self.native = None
+        if not self.construction.close_step():
+            return False
+        if not self.transferred:
+            self.receive_workspace()
+        else:
+            # Final Native storage owns the body until its last reader closes.
+            # An active body or original duplicate refuses premature receiving.
+            self.lease.close()
+        self.admission = None
+        return True
+
+    def close(self) -> None:
+        if not self.close_step():
+            raise BlockingIOError("final Native readers still retain the original storage")
 
 
 def prepare_upload_journal_result(
@@ -491,7 +547,7 @@ def open_upload_journal_result(
     receiver.started = True
     resources = receiver.resources
     try:
-        admission = prepare_upload_journal_result(
+        admission = receiver.admission = prepare_upload_journal_result(
             session, collection_id, journal_id, catalog=catalog, for_update=for_update
         )
         job = admission.job

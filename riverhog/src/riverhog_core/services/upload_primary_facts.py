@@ -64,7 +64,6 @@ from riverhog_core.services.primary_production import PrimaryProductionWork, ins
 from riverhog_core.services.upload_journal_result import (
     SealedJournalResultAdmission,
     open_upload_journal_result,
-    prepare_upload_journal_result,
 )
 from riverhog_core.services.upload_journal_result_receiving import UploadJournalResultResources
 
@@ -580,18 +579,6 @@ class UploadPrimaryFactsOwner:
         assert index.memo is not None and index.corpus is not None
         assert index.corpus_connection is not None
         db, corpus = index.memo, index.corpus
-        admission = prepare_upload_journal_result(
-            session, upload.collection_id, binding.journal.journal_id, catalog=catalog
-        )
-        self.metrics["source_admissions"] += 1
-        identity = canonical_json_bytes(json.loads(json.dumps(asdict(admission))))
-        source = _one(
-            db,
-            "SELECT admission,frames,prefix_bytes,complete FROM sources WHERE journal=?",
-            (binding.journal.journal_id,),
-        )
-        if source is not None and source[0] != identity:
-            raise Conflict("prepared primary source or validation job changed")
         original = result_resources.retain()
         try:
             summary = open_upload_journal_result(
@@ -603,6 +590,19 @@ class UploadPrimaryFactsOwner:
                 receiver=original,
             )
             self.metrics["native_openings"] += 1
+            # Use this original opening's fresh admission. No primary facts may
+            # change until it matches the identity pinned by earlier turns.
+            admission = original.admission
+            assert admission is not None
+            self.metrics["source_admissions"] += 1
+            identity = canonical_json_bytes(json.loads(json.dumps(asdict(admission))))
+            source = _one(
+                db,
+                "SELECT admission,frames,prefix_bytes,complete FROM sources WHERE journal=?",
+                (binding.journal.journal_id,),
+            )
+            if source is not None and source[0] != identity:
+                raise Conflict("prepared primary source or validation job changed")
             anchor = HistoryJournalAnchor.from_mapping(binding.journal.model_dump(mode="json"))
             try:
                 selected_anchor = summary.anchor_at(anchor.through_sequence)

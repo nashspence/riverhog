@@ -4,6 +4,7 @@ import hashlib
 import os
 from collections import defaultdict
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -405,6 +406,7 @@ def shared_primary_finalization(
 @contextmanager
 def _runtime_work(monkeypatch):
     from riverhog_core.services import primary_production as production_owner
+    from riverhog_core.services import upload_journal_result as result_owner
     from riverhog_core.services import upload_primary_facts as primary_owner
 
     measured = SimpleNamespace(
@@ -427,7 +429,7 @@ def _runtime_work(monkeypatch):
     actual_read = CanonicalCorpusValidator._source_read
     actual_turn = primary_owner.UploadPrimaryFactsOwner.verify
     actual_open = primary_owner.open_upload_journal_result
-    actual_admission = primary_owner.prepare_upload_journal_result
+    actual_admission = result_owner.prepare_upload_journal_result
     actual_member = primary_owner.verify_selected_member_binding
     actual_index_close = primary_owner._PrimaryIndex.close
     actual_production = production_owner.PrimaryProductionWork.advance
@@ -582,7 +584,13 @@ def _runtime_work(monkeypatch):
         engine = session.get_bind()
         event.listen(engine, "before_cursor_execute", catalog_query)
         try:
-            result = actual_turn(self, *args, **kwargs)
+            with monkeypatch.context() as admission_patch:
+                admission_patch.setattr(
+                    result_owner,
+                    "prepare_upload_journal_result",
+                    count_call(actual_admission, "primary_source_admissions"),
+                )
+                result = actual_turn(self, *args, **kwargs)
         finally:
             event.remove(engine, "before_cursor_execute", catalog_query)
         after = measured.metrics[measured.phase]
@@ -726,11 +734,6 @@ def _runtime_work(monkeypatch):
             primary_owner,
             "open_upload_journal_result",
             count_call(actual_open, "primary_native_openings"),
-        )
-        patch.setattr(
-            primary_owner,
-            "prepare_upload_journal_result",
-            count_call(actual_admission, "primary_source_admissions"),
         )
         patch.setattr(
             primary_owner,
@@ -1073,6 +1076,46 @@ def test_shared_primary_rechecks_current_source_and_job_after_a_previous_member(
         ):
             _next_member(case)
         assert _state(case) == (1, False, None)
+
+
+def test_shared_primary_rejects_a_different_opening_admission_before_changing_facts(
+    tmp_path, monkeypatch
+):
+    from riverhog_core.services import upload_primary_facts as primary_owner
+
+    with shared_primary_finalization(tmp_path, monkeypatch, members=2, fanout=2) as case:
+        _next_member(case)
+        preparation = case.service._primary_facts
+        index = preparation._owners[case.collection_id]
+        before = list(index.memo.iterdump()), list(index.corpus_connection.iterdump())
+        actual = primary_owner.open_upload_journal_result
+        originals = []
+
+        def different_admission(*args, **kwargs):
+            result = actual(*args, **kwargs)
+            original = kwargs["receiver"]
+            originals.append(original)
+            admission = original.admission
+            assert admission is not None
+            original.admission = replace(admission, job=replace(admission.job, version="e" * 64))
+            return result
+
+        owner = _owner(case)
+        with monkeypatch.context() as patch:
+            patch.setattr(primary_owner, "open_upload_journal_result", different_admission)
+            with pytest.raises(Conflict, match="prepared primary source or validation job changed"):
+                owner.advance()
+        assert _state(case) == (1, False, None)
+        assert (list(index.memo.iterdump()), list(index.corpus_connection.iterdump())) == before
+        assert len(originals) == 1
+        original = originals[0]
+        assert original.result is None and original.admission is None
+        assert original.construction.received and original.lease.received
+        owner.result_resources.close()
+        assert not owner.result_resources.pending
+        assert owner.advance()
+        assert _state(case) == (2, False, None)
+        _finish(case)
 
 
 def test_shared_primary_rejects_substitution_of_its_registered_namespace_original(
