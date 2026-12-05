@@ -204,7 +204,9 @@ class PublicationCase:
 
     def command(self, argv: list[str | Path], name: str, *, timeout: int = 30) -> None:
         child = self.launch(argv, name)
-        if child.wait(timeout=timeout) != 0:
+        exit_status = child.wait(timeout=timeout)
+        if exit_status != 0:
+            self.record(name + "-failure", {"state": "failed", "exit_status": exit_status})
             raise RuntimeError("publication fixture command failed: " + name)
         try:
             os.killpg(child.pid, 0)
@@ -606,7 +608,8 @@ class PublicationCase:
         for name in ("tmp", "state", "journal"):
             shutil.rmtree(self.work / name)
             (self.work / name).mkdir(mode=0o700)
-        materialized, recovered = self.work / "materialized", self.work / "recovered"
+        materialized = self.work / ("materialized-" + str(repeat))
+        recovered = self.work / ("recovered-" + str(repeat))
         binary = Path(sys.executable).parent
         self.command(
             [
