@@ -188,6 +188,115 @@ def test_invalid_original_outcome_cannot_release_source_or_upload_scratch(tmp_pa
     )
 
 
+def test_warm_verifications_keep_distinct_materialization_completion_receipts(
+    tmp_path, monkeypatch
+):
+    import hashlib
+    from pathlib import Path
+
+    from a_riverhog_filesystem_store import (
+        FilesystemStorageAdapter,
+        FilesystemStorageAdapterConfig,
+    )
+    from a_riverhog_filesystem_store.incarnation import provision_storage_root
+    from a_riverhog_filesystem_store.materialize import (
+        MaterializationSelection,
+        materialize_committed_objects,
+    )
+    from riverhog_storage_adapter_protocol import SmallObjectWriteRequest
+
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    provision_storage_root(archive)
+    prefixes = ["archives/" + digit * 64 for digit in ("a", "b")]
+    with FilesystemStorageAdapter(
+        FilesystemStorageAdapterConfig(
+            root=archive, segment_bytes=65536, read_chunk_bytes=65536, minimum_free_bytes=0
+        )
+    ) as adapter:
+        for repeat, prefix in enumerate(prefixes):
+            payload = str(repeat).encode()
+            path = prefix + "/payload"
+            adapter.put_small_object(
+                SmallObjectWriteRequest(
+                    object_path=path,
+                    content_type="application/octet-stream",
+                    required_identity_assertions={"riverhog-object": path},
+                    placement_policy="archive_default",
+                    mode="create_only",
+                    stored_bytes=len(payload),
+                    stored_sha256=hashlib.sha256(payload).hexdigest(),
+                ),
+                payload,
+            )
+    for name in ("tmp", "state", "journal"):
+        (tmp_path / name).mkdir()
+    context = object.__new__(case.PublicationCase)
+    context.work = tmp_path
+    context.features = {"progress": False, "logging": False, "resumability": False}
+    context.tools = {"age": Path("age")}
+    (tmp_path / "passphrase").write_text("synthetic passphrase")
+    records = []
+    context.record = lambda name, value: records.append((name, value))
+    destinations = []
+
+    def command(argv, name):
+        if name == "materialize":
+            destination = Path(argv[2])
+            materialize_committed_objects(
+                source=Path(argv[1]),
+                destination=destination,
+                selection=MaterializationSelection(prefixes=(argv[4],)),
+            )
+            destinations.append(destination)
+        elif name == "independent-recovery":
+            repeat = len(destinations) - 1
+            assert (Path(argv[1]) / "payload").read_bytes() == str(repeat).encode()
+            files = Path(argv[2]) / "files"
+            files.mkdir(parents=True)
+            for member in range(case.MEMBERS):
+                (files / ("member-" + str(member) + ".bin")).write_bytes(
+                    bytes([member % 251]) * case.MEMBER_BYTES
+                )
+        else:
+            raise AssertionError("unexpected fixture command")
+
+    context.command = command
+    monkeypatch.setattr(case, "verify_history", lambda *_: {"members": case.MEMBERS})
+    for repeat, prefix in enumerate(prefixes):
+        for name in ("input-", "primary-"):
+            (tmp_path / (name + str(repeat))).mkdir()
+        result = {
+            "repeat": repeat,
+            "original_services_received": True,
+            "receipt": {"archive_storage_prefix": prefix, "archive_root_sha256": "c" * 64},
+            "nonterminal_status_responses": 1,
+            "activity": {"progress": 0, "logging": 0, "resumability": 0},
+            "history": {},
+            "members": {},
+        }
+        assert context.verify(result, repeat) == {"verified": True, "activity": result["activity"]}
+        assert not destinations[-1].exists()
+        receipt = destinations[-1].parent / (
+            "." + destinations[-1].name + ".riverhog-materialization-complete.json"
+        )
+        assert receipt.is_file()
+    assert len(set(destinations)) == 2
+    assert [name for name, _ in records] == ["verified-0", "verified-1"]
+
+
+@pytest.mark.parametrize("exit_status", (1, -9))
+def test_fixture_command_failure_retains_only_its_name_and_exit_status(tmp_path, exit_status):
+    context = object.__new__(case.PublicationCase)
+    context.work = tmp_path
+    context.launch = lambda *_: SimpleNamespace(wait=lambda **_: exit_status)
+    records = []
+    context.record = lambda name, value: records.append((name, value))
+    with pytest.raises(RuntimeError, match="fixture command failed: materialize"):
+        context.command(["synthetic-command", "sensitive argument"], "materialize")
+    assert records == [("materialize-failure", {"state": "failed", "exit_status": exit_status})]
+
+
 def test_next_fixture_is_not_prepared_after_failed_original_verification():
     events = []
 
