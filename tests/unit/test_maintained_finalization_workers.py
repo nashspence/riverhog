@@ -63,7 +63,12 @@ def test_maintained_coordinator_publishes_through_joined_original_workers(
             return create(claim, admission=admission)
 
         monkeypatch.setattr(service, "_finalization_owner", original)
+        deadline = monotonic() + 120
         for _ in range(256):
+            if monotonic() >= deadline:
+                pytest.fail(
+                    "original worker retry did not complete: " + repr(_routing_snapshot(case))
+                )
             drive_finalization_turn(service)
             with session_scope(case.factory) as session:
                 upload = session.get(Upload, case.collection_id)
@@ -73,8 +78,24 @@ def test_maintained_coordinator_publishes_through_joined_original_workers(
                     assert collection.archive_root_sha256 and collection.provenance_identity
                     assert collection.description_identity and collection.tag_head_identity
                     break
+            context = service._archive_finalizers._contexts.get(case.collection_id)
+            if (
+                context is not None
+                and service._archive_execution.status(context.key) == "untracked"
+                and context.owner is not None
+                and context.owner.has_pending
+            ):
+                # Retained originals use an elapsed retry interval. Wait for
+                # their due time without spending the bounded turns on idle polls.
+                now = monotonic()
+                delay = min(context.resume_after, deadline) - now
+                if delay > 0:
+                    sleep(delay)
         else:
-            pytest.fail("maintained worker turns did not publish the collection")
+            pytest.fail(
+                "maintained worker turns did not publish the collection: "
+                + repr(_routing_snapshot(case))
+            )
         service.process_due_finalizations()
         assert not service.has_unreceived_archive_work()
         assert service._archive_finalizers._contexts == {}
