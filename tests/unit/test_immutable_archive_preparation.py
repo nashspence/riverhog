@@ -554,3 +554,114 @@ def test_default_metadata_grant_retains_actual_maximum_provenance_journal_frame(
             "operator_grant_bytes": grants.metadata_preparation_bytes,
         }.items():
             record_property(key, value)
+
+
+@pytest.mark.parametrize("count", (1, 17, 65))
+def test_original_validation_decodes_each_snapshot_and_operation_once(
+    tmp_path, monkeypatch, count, record_property
+):
+    with _metadata(tmp_path, monkeypatch) as case:
+        prepared = _prepare(case)
+        decoded = []
+        validated = []
+        loads = json.loads
+        validate = PutObjectOperation.model_validate
+
+        def counted_loads(value):
+            if value == prepared.preparation_json:
+                decoded.append(value)
+            return loads(value)
+
+        def counted_validate(value):
+            validated.append(value)
+            return validate(value)
+
+        with session_scope(case.actor.case.factory) as session:
+            control = session.get(ArchiveWriteControlRecord, prepared.collection_id)
+            record = session.get(
+                ArchiveWritePreparationRecord, (prepared.collection_id, prepared.object_id)
+            )
+            with monkeypatch.context() as scoped:
+                scoped.setattr(preparation_module, "json", SimpleNamespace(loads=counted_loads))
+                scoped.setattr(
+                    preparation_module,
+                    "PutObjectOperation",
+                    SimpleNamespace(model_validate=counted_validate),
+                )
+                for _ in range(count):
+                    original = case.owner._original(
+                        prepared.collection_id, prepared.object_id, control, record
+                    )
+                    assert original == prepared
+        record_property("original_validations", count)
+        record_property("preparation_json_decodes", len(decoded))
+        record_property("operation_validations", len(validated))
+        assert len(decoded) == count
+        assert len(validated) == count
+        assert original.operation == case.operation and original.content == case.content
+
+
+@pytest.mark.parametrize(
+    "changed",
+    (
+        "collection_id",
+        "object_id",
+        "epoch",
+        "capacity_bytes",
+        "construction_sha256",
+        "target_incarnation",
+        "operation",
+        "content_base64",
+        "identity_json",
+    ),
+)
+def test_each_original_load_rechecks_current_retained_snapshot(tmp_path, monkeypatch, changed):
+    with _metadata(tmp_path, monkeypatch) as case:
+        prepared = _prepare(case)
+        assert (
+            case.owner.load(
+                prepared.collection_id, case.operation.request.object_path, epoch=case.epoch
+            )
+            == prepared
+        )
+        with session_scope(case.actor.case.factory) as session:
+            record = session.get(
+                ArchiveWritePreparationRecord, (prepared.collection_id, prepared.object_id)
+            )
+            value = json.loads(record.preparation_json)
+            if changed == "identity_json":
+                record.identity_json = "{}"
+            elif changed == "operation":
+                value["operation"]["request"]["object_path"] += ".changed"
+            elif changed == "collection_id":
+                value[changed] += 1
+            elif changed == "capacity_bytes":
+                value[changed] = 0
+            elif changed == "content_base64":
+                value[changed] = "Y2hhbmdlZA=="
+            else:
+                value[changed] = "changed"
+            record.preparation_json = json.dumps(value)
+        before = _stored(case)
+        with pytest.raises(Conflict):
+            case.owner.load(
+                prepared.collection_id, case.operation.request.object_path, epoch=case.epoch
+            )
+        assert _stored(case) == before and case.actor.seen == []
+
+
+def test_original_operation_readers_do_not_share_mutable_values(tmp_path, monkeypatch):
+    with _metadata(tmp_path, monkeypatch) as case:
+        prepared = _prepare(case)
+        original = case.owner.load(
+            prepared.collection_id, case.operation.request.object_path, epoch=case.epoch
+        )
+        original.operation.request.required_identity_assertions.clear()
+        assert original.operation == case.operation
+        assert original.content == case.content
+        assert (
+            case.owner.load(
+                prepared.collection_id, case.operation.request.object_path, epoch=case.epoch
+            )
+            == original
+        )
