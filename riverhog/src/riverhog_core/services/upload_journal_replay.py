@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from riverhog_growth_contracts import (
     COUNT,
     OCTETS,
@@ -13,7 +15,7 @@ from riverhog_growth_contracts import (
 )
 from riverhog_provenance.replay_binding import JournalReplayBinding
 from riverhog_provenance_contracts import ContractCatalog
-from sqlalchemy import and_, select, update
+from sqlalchemy import Select, and_, select, update
 from state_schema import read_snapshot
 
 from riverhog_core.catalog_db import SessionFactory
@@ -237,7 +239,20 @@ def is_upload_journal_replay_prepared(
 def _probe(
     factory: SessionFactory, source: source_owner._UploadJournalValidationWork
 ) -> tuple[bool, str | None]:
-    query = (
+    query = _probe_query(source)
+    with read_snapshot(factory) as session:
+        with session.execute(query) as result:
+            row = result.one_or_none()
+    return (row is not None, None if row is None else row[0])
+
+
+@lru_cache(maxsize=128)
+def _probe_query(
+    source: source_owner._UploadJournalValidationWork,
+) -> Select[tuple[str | None]]:
+    # Retain only bounded SQL structure keyed by the complete immutable source.
+    # Every probe still checks its original predicates in a fresh catalog snapshot.
+    return (
         select(Scan.replay_binding_json)
         .select_from(Journal)
         .outerjoin(
@@ -251,10 +266,6 @@ def _probe(
         )
         .where(*source_owner._upload_journal_validation_fence(source))
     )
-    with read_snapshot(factory) as session:
-        with session.execute(query) as result:
-            row = result.one_or_none()
-    return (row is not None, None if row is None else row[0])
 
 
 def verify_upload_journal_replay_binding(
