@@ -126,6 +126,8 @@ Budget, binding and profile authority remains outside candidate code. Require cu
 
 Use `make profile`, owned adapters, [measurement rules](scripts/performance_measurement.py) and [profiling tests](tests/unit/test_transfer_profile_script.py). Matching diagnostic comparisons remain advisory. Measure the production implementation; do not introduce an alternate executor.
 
+During initial performance integration, the maintainer grants standing approval for fixture corrections, diagnostics and corresponding binding-hash and authority-pin updates without further approval or independent review. Preserve all original evidence and keep existing performance and verification requirements unchanged. Require full passing CI for the exact final source before merge and final acceptance; focused checks may precede exploratory diagnostic cohorts while CI runs. This authority does not approve substantive contract changes, which still require explicit maintainer review.
+
 ## Account for validation evidence
 
 Checks record results and timing as they run, without repeating work just to measure it. The [qualification definitions](scripts/ci_qualification.py) identify work and conditions without replacing operation contracts.
