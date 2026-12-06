@@ -828,6 +828,20 @@ class PublicationCase:
                     for item in mounts
                 ):
                     raise ValueError("fixture container ownership differs")
+                evidence = (
+                    self.roots["root_loop_a"]
+                    / "publication-case-evidence"
+                    / self.work.parent.name
+                    / self.work.name
+                )
+                if (evidence / "server-failure.json").is_file():
+                    from scripts.publication_workflow_control import database_failure
+
+                    if not (evidence / "database-failure.json").exists():
+                        try:
+                            self.record("database-failure", database_failure(self.container))
+                        except OSError:
+                            pass
                 self.command(["docker", "stop", "--time=10", self.container], "postgres-stop")
                 status = subprocess.check_output(
                     ["docker", "inspect", "--format", "{{.State.ExitCode}}", self.container],

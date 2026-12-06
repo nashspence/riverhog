@@ -735,3 +735,48 @@ def test_server_failure_receipt_keeps_first_error_and_explicit_unobserved_storag
     assert value["error_type"] == "RuntimeError" and value["sqlstates"] == []
     assert value["database_filesystem"] == {"observed": False}
     assert "private" not in json.dumps(value)
+
+
+@pytest.mark.parametrize(
+    "failure,diagnostic_writable", ((False, True), (True, True), (True, False))
+)
+def test_database_diagnostics_precede_owned_removal_only_on_failure(
+    tmp_path, monkeypatch, failure, diagnostic_writable
+):
+    from scripts import publication_workflow_control as control
+
+    context = object.__new__(case.PublicationCase)
+    context.children, context.handles = [], []
+    context.container = "riverhog-publication-case-" + "a" * 32
+    context.roots = {key: tmp_path / key for key in ("root_loop_a", "root_loop_b")}
+    context.pg = context.roots["root_loop_b"] / context.container
+    context.pg.mkdir(parents=True)
+    context.work = context.roots["root_loop_a"] / "operation" / "fixture"
+    events = []
+    if failure:
+        context.record("server-failure", {"state": "failed"})
+
+    def inspect(argv, **_):
+        if argv[1:3] == ["container", "ls"]:
+            return context.container + "\n"
+        if argv[3] == '{{index .Config.Labels "riverhog.fixture"}}':
+            return "publication"
+        if argv[3] == "{{json .Mounts}}":
+            return json.dumps(
+                [{"Source": str(context.pg), "Destination": "/var/lib/postgresql/data"}]
+            )
+        assert argv[3] == "{{.State.ExitCode}}"
+        return "0"
+
+    def observe(_):
+        events.append("diagnostic")
+        return {"observed": True}
+
+    context.command = lambda _argv, name: events.append(name)
+    if not diagnostic_writable:
+        context.record = lambda *_: (_ for _ in ()).throw(OSError("private detail"))
+    monkeypatch.setattr(subprocess, "check_output", inspect)
+    monkeypatch.setattr(control, "database_failure", observe)
+    context.close()
+    assert events == (["diagnostic"] if failure else []) + ["postgres-stop", "postgres-remove"]
+    assert not context.pg.exists()
