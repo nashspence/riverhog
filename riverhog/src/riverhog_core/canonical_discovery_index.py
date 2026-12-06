@@ -57,7 +57,7 @@ _MAX_POSTINGS_PER_ASSERTION = 20_000
 _MAX_POSTINGS_PER_PAGE = 50_000
 _MAX_TEXT_CHUNKS_PER_POSTING = 10_000
 _MAX_TEXT_CHUNKS_PER_PAGE = 10_000
-_TEXT_CHUNK_INSERT_ROWS = 256
+_INDEX_INSERT_ROWS = 256
 
 
 class StaleIndexBuild(RuntimeError):
@@ -278,6 +278,8 @@ def stage_assertion_page(
             )
         )
     session.flush()
+    value_rows: list[dict[str, Any]] = []
+    value_insert = cast(Table, CollectionProvenanceIndexValueRecord.__table__).insert()
     for row in new_rows:
         for pointer in row.profiles:
             session.add(
@@ -306,20 +308,25 @@ def stage_assertion_page(
         for ordinal, posting in enumerate(row.postings):
             value = posting.value
             text = value if type(value) is str else None
-            session.add(
-                CollectionProvenanceIndexValueRecord(
-                    build_id=build_id,
-                    row_key=row.row_key,
-                    ordinal=ordinal,
-                    pointer=posting.pointer,
-                    representation=posting.representation,
-                    scalar_type=_scalar_type(value),
-                    source_value_sha256=posting.source_value_sha256,
-                    exact_json=canonical_json_bytes(value),
-                    text_value=text,
-                    folded_text=ascii_fold(text) if text is not None else None,
-                )
+            value_rows.append(
+                {
+                    "build_id": build_id,
+                    "row_key": row.row_key,
+                    "ordinal": ordinal,
+                    "pointer": posting.pointer,
+                    "representation": posting.representation,
+                    "scalar_type": _scalar_type(value),
+                    "source_value_sha256": posting.source_value_sha256,
+                    "exact_json": canonical_json_bytes(value),
+                    "text_value": text,
+                    "folded_text": ascii_fold(text) if text is not None else None,
+                }
             )
+            if len(value_rows) == _INDEX_INSERT_ROWS:
+                session.execute(value_insert, value_rows)
+                value_rows.clear()
+    if value_rows:
+        session.execute(value_insert, value_rows)
     session.flush()
     chunk_count = 0
     chunk_rows: list[dict[str, Any]] = []
@@ -346,7 +353,7 @@ def stage_assertion_page(
                         "folded_chunk": ascii_fold(content),
                     }
                 )
-                if len(chunk_rows) == _TEXT_CHUNK_INSERT_ROWS:
+                if len(chunk_rows) == _INDEX_INSERT_ROWS:
                     session.execute(chunk_insert, chunk_rows)
                     chunk_rows.clear()
     if chunk_rows:
