@@ -80,6 +80,45 @@ def _write(path: Path, value: Any) -> None:
     temporary.replace(path)
 
 
+def _failure(error: BaseException) -> dict[str, Any]:
+    """Retain bounded public source locations, never arbitrary exception details."""
+    import traceback
+    from collections import deque
+
+    root = Path(__file__).resolve().parents[1]
+    frames: deque[dict[str, Any]] = deque(maxlen=8)
+    for frame, line in traceback.walk_tb(error.__traceback__):
+        try:
+            relative = Path(frame.f_code.co_filename).resolve().relative_to(root)
+        except ValueError:
+            module = frame.f_globals.get("__name__", "")
+            if isinstance(module, str) and module.split(".", 1)[0] in {
+                "riverhog_client",
+                "riverhog_protocol",
+                "riverhog_core",
+            }:
+                frames.append({"module": module, "line": line, "function": frame.f_code.co_name})
+            continue
+        frames.append({"file": relative.as_posix(), "line": line, "function": frame.f_code.co_name})
+    chain = []
+    current: BaseException | None = error
+    for _ in range(4):
+        if current is None:
+            break
+        chain.append(type(current).__name__)
+        current = current.__cause__ or current.__context__
+    status = getattr(error, "observed_status", None)
+    if status is None:
+        status = getattr(error, "status_code", None)
+    return {
+        "state": "failed",
+        "error_type": type(error).__name__,
+        "exception_types": chain,
+        "observed_status": status if type(status) is int and 400 <= status <= 599 else None,
+        "source_frames": list(frames),
+    }
+
+
 def _features() -> dict[str, bool]:
     features = json.loads(os.environ.get("ALL_PERFORMANCE_FEATURES", "{}"))
     if (
@@ -788,9 +827,7 @@ def prepare(subject: str, work: str) -> PublicationCase:
         context.provision()
         return context
     except BaseException as error:
-        context.record(
-            "preparation-failure", {"state": "failed", "error_type": type(error).__name__}
-        )
+        context.record("preparation-failure", _failure(error))
         context.close()
         raise
 
@@ -801,7 +838,7 @@ def run(context: PublicationCase, repeat: int) -> dict[str, Any]:
     except BaseException as error:
         context.record(
             "publication-failure-" + str(repeat),
-            {"state": "failed", "error_type": type(error).__name__},
+            _failure(error),
         )
         context.close()
         raise
@@ -817,7 +854,7 @@ def verify(context: PublicationCase, result: dict[str, Any], repeat: int) -> dic
     except BaseException as error:
         context.record(
             "verification-failure-" + str(repeat),
-            {"state": "failed", "error_type": type(error).__name__},
+            _failure(error),
         )
         context.close()
         raise
@@ -839,9 +876,7 @@ def main() -> None:
             context.provision()
             context.receive_services()
         except BaseException as error:
-            context.record(
-                "preparation-failure", {"state": "failed", "error_type": type(error).__name__}
-            )
+            context.record("preparation-failure", _failure(error))
             context.close()
             raise
     elif mode == "run":
@@ -849,9 +884,7 @@ def main() -> None:
             context.start_services()
             context.publish(0)
         except BaseException as error:
-            context.record(
-                "publication-failure-0", {"state": "failed", "error_type": type(error).__name__}
-            )
+            context.record("publication-failure-0", _failure(error))
             context.close()
             raise
     elif mode == "verify":

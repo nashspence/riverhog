@@ -475,8 +475,30 @@ def test_owned_http_refuses_mismatched_or_uncertain_reports_without_replay(fault
     assert requests == ["/v1/writes/execute"]
 
 
+def _s3_fixture_diagnostics(client: Any) -> list[dict[str, Any]]:
+    observations: list[dict[str, Any]] = []
+
+    def record(event_name: str, **fields: Any) -> None:
+        if len(observations) >= 16:
+            return
+        stage, _service, operation = event_name.split(".")
+        row: dict[str, Any] = {"stage": stage, "operation": operation}
+        if error := fields.get("exception"):
+            row["error_type"] = type(error).__name__
+            row["cause_type"] = type(error.__cause__).__name__ if error.__cause__ else None
+        if response := fields.get("http_response"):
+            row["status"] = response.status_code
+        observations.append(row)
+
+    for stage in ("before-call", "after-call", "after-call-error"):
+        client.meta.events.register(stage + ".s3.*", record)
+    return observations
+
+
 @contextmanager
-def _s3_wire(fault: str | None) -> Iterator[tuple[str, list[str]]]:
+def _s3_wire(
+    fault: str | None, *, reads: list[str] | None = None
+) -> Iterator[tuple[str, list[str]]]:
     from a_riverhog_s3_store_lib.incarnation import marker_document
 
     writes: list[str] = []
@@ -486,6 +508,13 @@ def _s3_wire(fault: str | None) -> Iterator[tuple[str, list[str]]]:
             pass
 
         def do_GET(self) -> None:
+            if reads is not None:
+                reads.append("uploads" if "uploads" in self.path else "incarnation")
+            if fault == "incarnation-lost-response" and reads is not None and len(reads) == 2:
+                self.connection.shutdown(socket.SHUT_RDWR)
+                self.connection.close()
+                self.close_connection = True
+                return
             if "uploads" in self.path:
                 self.send(
                     200,
@@ -554,6 +583,7 @@ def test_actual_s3_owner_reports_only_joined_success_and_keeps_lost_response_unk
             ),
             tuning=S3TransportTuning(connect_timeout_seconds=1, read_timeout_seconds=1),
         )
+        observations = _s3_fixture_diagnostics(client)
         try:
             adapter = S3StorageAdapter(
                 client,
@@ -567,13 +597,63 @@ def test_actual_s3_owner_reports_only_joined_success_and_keeps_lost_response_unk
             result = StorageAdapterArchiveResumableObjectStore(adapter).execute_write(invocation)
         finally:
             client.close()
-    assert len(writes) == 1
+    assert len(writes) == 1, observations
     if fault is None:
-        assert result.execution == "closed" and result.outcome == "session"
+        assert result.execution == "closed" and result.outcome == "session", observations
         assert isinstance(result.result, WriteSession)
         assert result.result.write_token == "original-session"
     else:
         assert result == unknown_write_execution(invocation)
+
+
+def test_s3_fixture_observes_original_incarnation_failure_without_retry_or_post() -> None:
+    from a_riverhog_s3_store_lib import (
+        S3ClientConfig,
+        S3StorageAdapter,
+        S3StorageAdapterConfig,
+        S3TransportTuning,
+        create_s3_client,
+    )
+
+    reads: list[str] = []
+    with _s3_wire("incarnation-lost-response", reads=reads) as (endpoint, writes):
+        client = create_s3_client(
+            S3ClientConfig(
+                endpoint_url=endpoint,
+                region="us-east-1",
+                access_key_id="fixture-access",
+                secret_access_key="fixture-secret",
+                force_path_style=True,
+            ),
+            tuning=S3TransportTuning(connect_timeout_seconds=1, read_timeout_seconds=1),
+        )
+        observations = _s3_fixture_diagnostics(client)
+        try:
+            adapter = S3StorageAdapter(
+                client,
+                S3StorageAdapterConfig(
+                    implementation_id="fixture.s3/v1",
+                    implementation_version="1",
+                    bucket="fixture-bucket",
+                ),
+            )
+            observations.clear()
+            invocation = _invocation(BeginWriteOperation(request=_start()), _INCARNATION)
+            result = StorageAdapterArchiveResumableObjectStore(adapter).execute_write(invocation)
+        finally:
+            client.close()
+    assert result == unknown_write_execution(invocation)
+    assert reads == ["incarnation", "incarnation"] and writes == []
+    assert observations == [
+        {"stage": "before-call", "operation": "GetObject"},
+        {
+            "stage": "after-call-error",
+            "operation": "GetObject",
+            "error_type": "ConnectionClosedError",
+            "cause_type": None,
+        },
+    ]
+    assert endpoint not in repr(observations) and "fixture-secret" not in repr(observations)
 
 
 def test_supplied_s3_client_can_preserve_session_without_asserting_closure() -> None:
