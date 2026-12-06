@@ -115,3 +115,73 @@ def test_failed_container_listing_is_not_absence(allocation, monkeypatch):
     assert not result["all_received"]
     assert result["allocations"][0]["error_type"] == "CalledProcessError"
     assert actions == []
+
+
+@pytest.mark.parametrize("diagnostic_writable", (True, False))
+def test_failure_diagnostics_cannot_prevent_original_receiving(
+    allocation, monkeypatch, diagnostic_writable
+):
+    root, record, _, actions = allocation
+    (record.parent / "server-failure.json").write_text('{"state":"failed"}')
+    calls = []
+
+    def observe(name):
+        calls.append((name, tuple(actions)))
+        return {"observed": True, "conditions": {"no_space": True}}
+
+    monkeypatch.setattr(control, "database_failure", observe)
+    if not diagnostic_writable:
+        monkeypatch.setattr(
+            control.os, "open", lambda *_: (_ for _ in ()).throw(OSError("private detail"))
+        )
+    result = control.receive_databases(root)
+    assert result["all_received"] and actions == ["stop", "rm"]
+    assert calls == [("riverhog-publication-case-" + "a" * 32, ())]
+    path = record.parent / "database-failure.json"
+    if diagnostic_writable:
+        assert json.loads(path.read_text())["conditions"]["no_space"] is True
+        assert path.stat().st_mode & 0o777 == 0o600
+    else:
+        assert not path.exists()
+        assert result["allocations"][0]["diagnostic_error_type"] == "OSError"
+
+
+def test_database_diagnostics_classify_bounded_logs_without_retaining_private_text(monkeypatch):
+    state = {"running": True, "oom_killed": False, "exit_code": 0}
+    calls = []
+
+    def inspect(argv, **options):
+        calls.append(argv)
+        assert options["timeout"] == 3
+        return json.dumps(state)
+
+    def logs(argv, **options):
+        calls.append(argv)
+        assert argv[1:4] == ["logs", "--tail", "64"] and options["timeout"] == 3
+        message = b'PANIC: could not write to file "pg_wal/private": No space left on device'
+        return subprocess.CompletedProcess(argv, 0, b"private data", message + b"x" * 65536)
+
+    monkeypatch.setattr(control.subprocess, "check_output", inspect)
+    monkeypatch.setattr(control.subprocess, "run", logs)
+    value = control.database_failure("owned-container")
+    assert value["observed"] is True and value["running"] is True
+    assert value["oom_killed"] is False and value["exit_code"] == 0
+    assert value["conditions"]["no_space"] and value["conditions"]["wal_write_failure"]
+    assert value["conditions"]["panic"] and not value["conditions"]["out_of_memory"]
+    assert value["log_bytes_classified"] == 65536 and value["log_truncated"] is True
+    assert "private" not in json.dumps(value)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("fault", ("timeout", "invalid-state"))
+def test_unobserved_database_diagnostics_are_explicit_and_redacted(monkeypatch, fault):
+    def inspect(*_, **__):
+        if fault == "timeout":
+            raise subprocess.TimeoutExpired(["private command"], 3, output=b"private text")
+        return json.dumps({"running": "private", "oom_killed": False, "exit_code": 0})
+
+    monkeypatch.setattr(control.subprocess, "check_output", inspect)
+    value = control.database_failure("owned-container")
+    assert value["observed"] is False
+    assert value["error_type"] == ("TimeoutExpired" if fault == "timeout" else "ValueError")
+    assert "private" not in json.dumps(value)

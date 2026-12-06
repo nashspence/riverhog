@@ -129,8 +129,20 @@ def test_trusted_workflow_keeps_authority_and_candidate_separate_and_defaults_to
     assert selection["default"] == "core" and selection["options"] == ["core", "complete"]
     assert re.fullmatch(r"[0-9a-f]{40}", job["env"]["APPROVED_AUTHORITY_REVISION"])
     assert job["env"]["CANDIDATE_REVISION"] == "${{ inputs.candidate }}"
-    assert "github.ref == 'refs/heads/main'" in job["if"]
-    assert "github.run_attempt == 1" in job["if"]
+    assert job["if"] == (
+        "${{ github.event_name == 'workflow_dispatch' && "
+        "(github.ref == 'refs/heads/main' || "
+        "github.ref == 'refs/heads/performance-integration') && github.run_attempt == 1 }}"
+    )
+    for name in (
+        "Prepare protected paired native storage",
+        "Receive original allocations and release protected storage",
+    ):
+        command = _step(name)["run"]
+        assert command.count("--allowed-ref refs/heads/main") == command.count(
+            "--allowed-ref refs/heads/performance-integration"
+        )
+        assert "--allowed-ref refs/heads/main" in command
     assert workflow["concurrency"]["cancel-in-progress"] is False
     checkouts = {
         step["with"].get("path"): step["with"]["ref"]
