@@ -9,7 +9,7 @@
     "publish16_p1_warm_core": {
       "features": [],
       "approved_files": {
-        "scripts/publication_performance_case.py": "df1faa096ce3d15cf34766c36a8fef5f46b6a9c22292b061f54d78d7c1312daa",
+        "scripts/publication_performance_case.py": "91bb76c3fadaeb327e755dea431527d5f899afe80617fb143fdcd70c456af2f4",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
@@ -22,7 +22,7 @@
     "publish16_p1_cold_core": {
       "features": [],
       "approved_files": {
-        "scripts/publication_performance_case.py": "df1faa096ce3d15cf34766c36a8fef5f46b6a9c22292b061f54d78d7c1312daa",
+        "scripts/publication_performance_case.py": "91bb76c3fadaeb327e755dea431527d5f899afe80617fb143fdcd70c456af2f4",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
@@ -65,7 +65,7 @@
         "progress"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "df1faa096ce3d15cf34766c36a8fef5f46b6a9c22292b061f54d78d7c1312daa",
+        "scripts/publication_performance_case.py": "91bb76c3fadaeb327e755dea431527d5f899afe80617fb143fdcd70c456af2f4",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
@@ -80,7 +80,7 @@
         "progress"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "df1faa096ce3d15cf34766c36a8fef5f46b6a9c22292b061f54d78d7c1312daa",
+        "scripts/publication_performance_case.py": "91bb76c3fadaeb327e755dea431527d5f899afe80617fb143fdcd70c456af2f4",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
@@ -123,7 +123,7 @@
         "logging"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "df1faa096ce3d15cf34766c36a8fef5f46b6a9c22292b061f54d78d7c1312daa",
+        "scripts/publication_performance_case.py": "91bb76c3fadaeb327e755dea431527d5f899afe80617fb143fdcd70c456af2f4",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
@@ -138,7 +138,7 @@
         "logging"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "df1faa096ce3d15cf34766c36a8fef5f46b6a9c22292b061f54d78d7c1312daa",
+        "scripts/publication_performance_case.py": "91bb76c3fadaeb327e755dea431527d5f899afe80617fb143fdcd70c456af2f4",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
@@ -182,7 +182,7 @@
         "logging"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "df1faa096ce3d15cf34766c36a8fef5f46b6a9c22292b061f54d78d7c1312daa",
+        "scripts/publication_performance_case.py": "91bb76c3fadaeb327e755dea431527d5f899afe80617fb143fdcd70c456af2f4",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
@@ -198,7 +198,7 @@
         "logging"
       ],
       "approved_files": {
-        "scripts/publication_performance_case.py": "df1faa096ce3d15cf34766c36a8fef5f46b6a9c22292b061f54d78d7c1312daa",
+        "scripts/publication_performance_case.py": "91bb76c3fadaeb327e755dea431527d5f899afe80617fb143fdcd70c456af2f4",
         "scripts/publication_history_witness.py": "cc3b9ca9d98faecd40dce875815a7b345e86bccda1cc30aab05b82885f940bec",
         "scripts/production_publication_profile.py": "4b54752e0291a0fc7fce39d74bbc663cb9efd8aa09b9925cde42b7e01facc203"
       },
