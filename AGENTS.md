@@ -38,8 +38,6 @@ Keep interpretation with its owner, too. Generic code should not acquire file-fo
 
 The [workspace boundary tests](tests/unit/test_workspace_boundaries.py) define the precise ownership and dependency rules.
 
-In short, **change the owning implementation and cross its boundaries through contracts, not borrowed code or authority.**
-
 ## Preserve custody and independent recovery
 
 Archive stores hold archive authority; databases, caches, and workflows do not replace it. Preserve archived bytes, recorded provenance, and the information required to verify and recover them together. Coordinate catalog and stored-object changes as one archive operation.
@@ -54,8 +52,6 @@ Use authenticated, encrypted connections for incoming plaintext. An unencrypted 
 
 Keep the [independent recovery tool](some-implementations/riverhog/recovery/) independent of the server, client, and database. Never expose secrets or private deployment identity in public code, fixtures, logs, examples, or generated contracts.
 
-In short, **preserve complete, authorized, verifiable custody without adding plaintext exposure or recovery dependencies.**
-
 ## Bound the work, not the archive
 
 Large collections should not require processing everything at once. *Bounded work* handles a limited portion at a time; a page of results does not limit the total number of results. Long operations declare interruption and recovery behavior with their owners. A scheduler yield does not itself require a durable checkpoint.
@@ -63,8 +59,6 @@ Large collections should not require processing everything at once. *Bounded wor
 Do not introduce a total limit unless the owning contract declares it. Resource limits may explicitly reject, delay, or slow work, but must not silently omit data. Limits that depend on the deployment and affect accepted work belong in operator configuration.
 
 The [*extent contract*](scripts/extent_contract.py) owns these rules about sizes, counts, and capacity.
-
-In short, **limit each step without inventing hidden limits or reporting partial work as complete.**
 
 ## Preserve declared growth bounds
 
@@ -85,8 +79,6 @@ In short, **bound total work as well as each step, and test the bound rather tha
 Keep scheduling and status calls bounded. Long-running execution and waits for outside resources stay with the component doing that work, not with the code coordinating other jobs. A waiting job must not prevent independent jobs from progressing.
 
 Progress reporting must not block data transfer. Reduce the cost of checking progress without removing required ownership or integrity checks. The [control-call contracts](packages/http-api-contracts/src/http_api_contracts/control.py) and [scheduler tests](some-implementations/stove0/application/tests/test_scheduler_roles.py) define the detailed boundaries.
-
-In short, **slow work and progress reporting must not stall unrelated work.**
 
 ## Make clean pre-v1 changes
 
@@ -110,8 +102,6 @@ New databases are initialized through that explicit upgrade process. Application
 
 Recreate stored information only when it can be recovered from verified archive authority. If existing information cannot safely be recovered, its owner or operator must decide how to proceed. The [state-schema package](packages/state-schema/) owns the precise behavior.
 
-In short, **replace obsolete pre-v1 database structures without sacrificing durable data or support for future upgrades.**
-
 ## Account for production work and budgets
 
 Account for significant work: its owner, purpose, input dimensions, invocation count and cost. Justify required work; simplify or remove accidental repetition and machinery before adding infrastructure.
@@ -126,7 +116,7 @@ Budget, binding and profile authority remains outside candidate code. Require cu
 
 Use `make profile`, owned adapters, [measurement rules](scripts/performance_measurement.py) and [profiling tests](tests/unit/test_transfer_profile_script.py). Matching diagnostic comparisons remain advisory. Measure the production implementation; do not introduce an alternate executor.
 
-During initial performance integration, the maintainer grants standing approval for fixture corrections, diagnostics and corresponding binding-hash and authority-pin updates without further approval or independent review. Preserve all original evidence and keep existing performance and verification requirements unchanged. Require full passing CI for the exact final source before merge and final acceptance; focused checks may precede exploratory diagnostic cohorts while CI runs. This authority does not approve substantive contract changes, which still require explicit maintainer review. Exploratory cohorts may dispatch the same pinned workflow from the reviewed `performance-integration` branch while full CI runs. Official measurements dispatch from `main` after complete passing CI for the exact candidate. The two branches share one cohort lock and retain every original result.
+During initial performance integration, fixture corrections, diagnostics and their binding-hash/authority-pin updates have standing approval without further approval or independent review. Preserve all original evidence and existing performance/verification requirements; substantive contract changes require explicit maintainer review. Focused checks may precede exploratory `performance-integration` cohorts while CI runs. Both branches use the same pinned workflow and cohort lock. Official cohorts run from `main` after exact-candidate CI passes. Require complete passing final-source CI before merge or acceptance.
 
 ## Account for validation evidence
 
