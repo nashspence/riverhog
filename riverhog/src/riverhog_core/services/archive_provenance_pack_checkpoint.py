@@ -199,6 +199,36 @@ def _publication(
     ), descriptor
 
 
+def _require_retained_publication(
+    sources: tuple[LogicalSource, ...],
+    descriptor: ProvenancePackDescriptor,
+    publication: ArchiveProvenancePublication,
+) -> None:
+    if (
+        publication.archive_storage_prefix,
+        publication.object_id,
+        publication.kind,
+        publication.relative_path,
+        publication.storage_format,
+        len(publication.plaintext),
+        publication.plaintext_sha256,
+    ) != (
+        sources[0].publication.archive_storage_prefix,
+        "provenance-pack-" + descriptor.identity,
+        "provenance-pack",
+        descriptor.relative_path,
+        PROVENANCE_PACK_FORMAT + "+age",
+        descriptor.bytes,
+        descriptor.sha256,
+    ):
+        raise Conflict("provenance pack original physical bytes changed")
+    # Consecutive descriptor extents cover the complete container. Compare the
+    # immutable originals without constructing and hashing another pack.
+    for source, item in zip(sources, descriptor.objects, strict=True):
+        if not publication.plaintext.startswith(source.publication.plaintext, item.offset):
+            raise Conflict("provenance pack original logical bytes changed")
+
+
 def _point(
     session: Session,
     collection_id: int,
@@ -407,6 +437,7 @@ class ArchiveProvenancePackSource:
         pack_id: str,
         *,
         forward_guard: Guard | None = None,
+        retained: ArchiveProvenancePackSource | None = None,
     ) -> tuple[ArchiveProvenancePackSource, Pack]:
         upload = _upload(session, collection_id)
         row = session.get(
@@ -434,10 +465,12 @@ class ArchiveProvenancePackSource:
         ):
             raise Conflict("provenance pack source count changed")
         expected = ProvenancePackDescriptor.from_mapping(context["descriptor"])
-        if len(references) != len(expected.objects):
+        if len(references) != len(expected.objects) or (
+            retained is not None and len(retained.sources) != len(references)
+        ):
             raise Conflict("provenance pack original logical coverage changed")
         sources: list[LogicalSource] = []
-        for reference, item in zip(references, expected.objects, strict=True):
+        for ordinal, (reference, item) in enumerate(zip(references, expected.objects, strict=True)):
             if not isinstance(reference, dict) or set(reference) != {
                 "kind",
                 "identity",
@@ -445,7 +478,13 @@ class ArchiveProvenancePackSource:
             }:
                 raise Conflict("provenance pack original reference changed")
             source: LogicalSource
-            if reference["kind"] == "journal":
+            if retained is not None:
+                source = retained.sources[ordinal]
+                if source.collection_id != collection_id:
+                    raise Conflict("provenance pack belongs to another original construction")
+                # Fresh locked source checks grant no forward permission.
+                source._source(session)
+            elif reference["kind"] == "journal":
                 source = Journal.load(
                     session, collection_id, reference["identity"], forward_guard=forward_guard
                 )
@@ -474,7 +513,11 @@ class ArchiveProvenancePackSource:
             sources.append(source)
         _current_pair(tuple(sources))
         _journal_volumes(session, tuple(sources))
-        publication, descriptor = _publication(tuple(sources))
+        if retained is None:
+            publication, descriptor = _publication(tuple(sources))
+        else:
+            publication, descriptor = retained.publication, expected
+            _require_retained_publication(tuple(sources), descriptor, publication)
         if descriptor.to_mapping() != context["descriptor"] or descriptor.identity != pack_id:
             raise Conflict("provenance pack original logical bytes changed")
         for source, item in zip(sources, descriptor.objects, strict=True):
@@ -490,7 +533,9 @@ class ArchiveProvenancePackSource:
         return original, row
 
     def _source(self, session: Session) -> Pack:
-        current, row = self._load(session, self.collection_id, self.descriptor.identity)
+        current, row = self._load(
+            session, self.collection_id, self.descriptor.identity, retained=self
+        )
         if current != self:
             raise Conflict("provenance pack original source changed")
         return row

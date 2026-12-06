@@ -512,3 +512,74 @@ def test_actual_batch_receiving_uses_point_proofs_without_per_item_whole_plan_sc
         assert not any("source_json" in statement for statement in catalog_selects)
         record_property("physical_pack_catalog_selects", len(catalog_selects))
         record_property("physical_pack_catalog_whole_plan_selects", 0)
+
+
+def test_retained_pack_checks_current_sources_without_rebuilding_immutable_bytes(
+    tmp_path, monkeypatch
+):
+    from riverhog_core.services import archive_provenance_pack_checkpoint as pack_module
+
+    with _pack_source(tmp_path, monkeypatch) as f:
+
+        def rebuilt(*args, **kwargs):
+            raise AssertionError("retained pack rebuilt its immutable publication")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(pack_module, "_publication", rebuilt)
+            patch.setattr(StructureSource, "load", rebuilt)
+            with session_scope(f.case.factory) as session:
+                f.source.guard(session)
+            with session_scope(f.case.factory) as session:
+                f.source.guard(session)
+        assert f.calls == {"observe": 0, "execute": 0}
+        with session_scope(f.case.factory) as session:
+            assert (
+                Source.load(session, f.case.collection_id, f.source.descriptor.identity) == f.source
+            )
+
+
+@pytest.mark.parametrize("change", ["pack-plan", "pack-sha", "point", "content", "kind"])
+def test_retained_pack_rechecks_changed_records_after_a_successful_guard(
+    tmp_path, monkeypatch, change
+):
+    with _pack_source(tmp_path, monkeypatch) as f:
+        with session_scope(f.case.factory) as session:
+            f.source.guard(session)
+        with session_scope(f.case.factory) as session:
+            if change in {"pack-plan", "pack-sha"}:
+                row = session.get(Pack, (f.case.collection_id, f.source.descriptor.identity))
+                if change == "pack-plan":
+                    value = json.loads(row.source_json)
+                    value["sources"].pop()
+                    row.source_json = json.dumps(value, sort_keys=True, separators=(",", ":"))
+                    row.source_sha256 = hashlib.sha256(row.source_json.encode()).hexdigest()
+                else:
+                    row.source_sha256 = "00" * 32
+            elif change == "point":
+                row = session.get(Point, (f.case.collection_id, f.source.sources[0].object_id))
+                row.plaintext_offset += 1
+            else:
+                row = session.get(Structure, (f.case.collection_id, f.source.sources[0].object_id))
+                if change == "content":
+                    row.content += b"changed original"
+                else:
+                    row.kind = "source-proof"
+        with session_scope(f.case.factory) as session:
+            with pytest.raises((Conflict, ValueError)):
+                f.source.guard(session)
+        assert f.calls == {"observe": 0, "execute": 0}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["archive_storage_prefix", "object_id", "kind", "relative_path", "storage_format", "plaintext"],
+)
+def test_retained_pack_rejects_substituted_physical_publication(tmp_path, monkeypatch, field):
+    with _pack_source(tmp_path, monkeypatch) as f:
+        value = getattr(f.source.publication, field)
+        changed = value + (b"changed" if isinstance(value, bytes) else "-changed")
+        source = replace(f.source, publication=replace(f.source.publication, **{field: changed}))
+        with session_scope(f.case.factory) as session:
+            with pytest.raises(Conflict):
+                source.guard(session)
+        assert f.calls == {"observe": 0, "execute": 0}

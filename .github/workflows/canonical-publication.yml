@@ -21,12 +21,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publication:
-    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/performance-integration') && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      SHARED_REVISION: 61cc3c0baa73395e650ce0cd71f50c3c2866b230
-      APPROVED_AUTHORITY_REVISION: 4378d3243bc9ae792537f1d3062e6cd59a433ede
+      SHARED_REVISION: 3231e3785325387b3babb5862cf2fe005058ffa9
+      APPROVED_AUTHORITY_REVISION: 627eb74ba7c77c218e442cfc005b328a98591de6
       CANDIDATE_REVISION: ${{ inputs.candidate }}
       COHORT_CONFIGURATION: ${{ inputs.configuration }}
       PYTHONDONTWRITEBYTECODE: '1'
@@ -93,7 +93,7 @@ jobs:
       - name: Prepare protected paired native storage
         shell: bash
         run: |
-          sudo --preserve-env=HOME,PATH,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,RUNNER_ARCH,ImageOS,ImageVersion,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_SHA,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_EVENT_NAME,RUNNER_NAME "$PARENT_PYTHON" -I -B -m all_policy.performance.prepared_storage setup --repository nashspence/riverhog --allowed-ref refs/heads/main --worker "$GITHUB_JOB" --report "$CONTROL/preparation.json" > "$CONTROL/resource-paths.json"
+          sudo --preserve-env=HOME,PATH,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,RUNNER_ARCH,ImageOS,ImageVersion,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_SHA,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_EVENT_NAME,RUNNER_NAME "$PARENT_PYTHON" -I -B -m all_policy.performance.prepared_storage setup --repository nashspence/riverhog --allowed-ref refs/heads/main --allowed-ref refs/heads/performance-integration --worker "$GITHUB_JOB" --report "$CONTROL/preparation.json" > "$CONTROL/resource-paths.json"
       - name: Run the selected original publication cohort
         shell: bash
         env:
@@ -125,7 +125,7 @@ jobs:
           helper=$3
           candidate=$4
           if ! "$parent" -I -B -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d.get("manifest") and d.get("root_loop_a")' "$control/resource-paths.json"; then
-            "$parent" -I -B -m all_policy.performance.prepared_storage cleanup --repository nashspence/riverhog --allowed-ref refs/heads/main --partial-report "$control/preparation.json" --report "$control/cleanup.json"
+            "$parent" -I -B -m all_policy.performance.prepared_storage cleanup --repository nashspence/riverhog --allowed-ref refs/heads/main --allowed-ref refs/heads/performance-integration --partial-report "$control/preparation.json" --report "$control/cleanup.json"
             exit $?
           fi
           root_a="$("$parent" -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_loop_a"])' "$control/resource-paths.json")"
@@ -142,9 +142,9 @@ jobs:
           fi
           "$parent" -I -B "$helper" installation "$candidate" > "$control/installation-after.json"
           installation_status=$?
-          "$parent" -I -B -m all_policy.performance.prepared_storage verify --repository nashspence/riverhog --allowed-ref refs/heads/main --manifest "$manifest" --report "$control/postflight.json"
+          "$parent" -I -B -m all_policy.performance.prepared_storage verify --repository nashspence/riverhog --allowed-ref refs/heads/main --allowed-ref refs/heads/performance-integration --manifest "$manifest" --report "$control/postflight.json"
           verify_status=$?
-          "$parent" -I -B -m all_policy.performance.prepared_storage cleanup --repository nashspence/riverhog --allowed-ref refs/heads/main --manifest "$manifest" --report "$control/cleanup.json"
+          "$parent" -I -B -m all_policy.performance.prepared_storage cleanup --repository nashspence/riverhog --allowed-ref refs/heads/main --allowed-ref refs/heads/performance-integration --manifest "$manifest" --report "$control/cleanup.json"
           cleanup_status=$?
           (( received_status == 0 && copy_status == 0 && installation_status == 0 && verify_status == 0 && cleanup_status == 0 ))
           ROOT

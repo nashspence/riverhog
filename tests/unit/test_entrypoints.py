@@ -109,7 +109,7 @@ def test_onboarding_routes_directly_between_the_two_root_documents() -> None:
     ("relative", "expected_sha256"),
     [
         ("README.md", "8453410441ad4ad1bf7c9bd86f53105546fce8d91fe211cebefba8e783d5f1a2"),
-        ("AGENTS.md", "9a8e79522987e2a7ebf23092038c09dbf3fa9841ba30c756476362b3662fc40f"),
+        ("AGENTS.md", "45ae1fecd82dafc6f2e23fa889c8782a48932c0b120d52430d114f51af686f7c"),
     ],
 )
 def test_onboarding_document_requires_explicit_revision(
@@ -290,3 +290,20 @@ def test_repository_map_exactly_covers_the_workspace_layout() -> None:
         any(project == target or target in project.parents for target in targets)
         for project in projects
     )
+
+
+def test_agents_records_initial_performance_standing_authority() -> None:
+    work = _guide_section("Account for production work and budgets")
+    assert "fixture corrections, diagnostics and their binding-hash/authority-pin updates" in work
+    assert "standing approval without further approval or independent review" in work
+    assert (
+        "Preserve all original evidence and existing performance/verification requirements" in work
+    )
+    assert "substantive contract changes require explicit maintainer review" in work
+    assert (
+        "Focused checks may precede exploratory `performance-integration` cohorts while CI runs"
+        in work
+    )
+    assert "same pinned workflow and cohort lock" in work
+    assert "Official cohorts run from `main` after exact-candidate CI passes" in work
+    assert "Require complete passing final-source CI before merge or acceptance." in work

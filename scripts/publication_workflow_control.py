@@ -6,6 +6,7 @@ import hashlib
 import importlib
 import importlib.metadata
 import json
+import os
 import platform
 import re
 import subprocess
@@ -79,6 +80,56 @@ def _prepared_roots(root: Path) -> dict[str, Path]:
     return {key: Path(value) for key, value in resource["resource_roots"].items()}
 
 
+def database_failure(container: str) -> dict[str, Any]:
+    """Classify bounded diagnostics after the caller proves allocation ownership."""
+    try:
+        state = json.loads(
+            subprocess.check_output(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    '{"running":{{json .State.Running}},'
+                    '"oom_killed":{{json .State.OOMKilled}},'
+                    '"exit_code":{{json .State.ExitCode}}}',
+                    container,
+                ],
+                text=True,
+                timeout=3,
+            )
+        )
+        if (
+            type(state.get("running")) is not bool
+            or type(state.get("oom_killed")) is not bool
+            or type(state.get("exit_code")) is not int
+        ):
+            raise ValueError("database diagnostic state is invalid")
+        logs = subprocess.run(
+            ["docker", "logs", "--tail", "64", container],
+            capture_output=True,
+            timeout=3,
+            check=True,
+        )
+        raw = logs.stdout + logs.stderr
+        data = raw[:65536]
+        return {
+            "observed": True,
+            **state,
+            "log_bytes_classified": len(data),
+            "log_truncated": len(raw) > len(data),
+            "conditions": {
+                "no_space": b"No space left on device" in data,
+                "wal_write_failure": b'could not write to file "pg_wal/' in data,
+                "panic": b"PANIC:" in data,
+                "fatal": b"FATAL:" in data,
+                "out_of_memory": b"out of memory" in data,
+                "database_shutdown": b"database system is shut down" in data,
+            },
+        }
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        return {"observed": False, "error_type": type(error).__name__}
+
+
 def receive_databases(root: Path) -> dict[str, Any]:
     """Receive only recorded fixture containers with matching label and actual bind."""
     roots = _prepared_roots(root)
@@ -137,6 +188,15 @@ def receive_databases(root: Path) -> dict[str, Any]:
                     for item in container["mounts"]
                 ):
                     raise ValueError("original container allocation custody differs")
+                failure = record.parent / "database-failure.json"
+                if (record.parent / "server-failure.json").is_file() and not failure.exists():
+                    try:
+                        value = database_failure(name)
+                        descriptor = os.open(failure, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                        with os.fdopen(descriptor, "w") as stream:
+                            json.dump(value, stream, sort_keys=True)
+                    except OSError as error:
+                        row["diagnostic_error_type"] = type(error).__name__
                 subprocess.run(
                     ["docker", "stop", "--time=10", name],
                     check=True,
