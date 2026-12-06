@@ -57,6 +57,7 @@ _MAX_POSTINGS_PER_ASSERTION = 20_000
 _MAX_POSTINGS_PER_PAGE = 50_000
 _MAX_TEXT_CHUNKS_PER_POSTING = 10_000
 _MAX_TEXT_CHUNKS_PER_PAGE = 10_000
+_TEXT_CHUNK_INSERT_ROWS = 128
 
 
 class StaleIndexBuild(RuntimeError):
@@ -321,6 +322,8 @@ def stage_assertion_page(
             )
     session.flush()
     chunk_count = 0
+    chunk_rows: list[dict[str, Any]] = []
+    chunk_insert = cast(Table, CollectionProvenanceIndexTextChunkRecord.__table__).insert()
     for row in new_rows:
         for ordinal, posting in enumerate(row.postings):
             text = posting.value if type(posting.value) is str else None
@@ -332,19 +335,23 @@ def stage_assertion_page(
                 chunk_count += 1
                 if chunk_count > _MAX_TEXT_CHUNKS_PER_PAGE:
                     raise IndexResourceLimit("discovery page exceeds literal text chunk budget")
-                session.add(
-                    CollectionProvenanceIndexTextChunkRecord(
-                        build_id=build_id,
-                        row_key=row.row_key,
-                        value_ordinal=ordinal,
-                        chunk_ordinal=chunk_ordinal,
-                        codepoint_offset=offset,
-                        text_chunk=content,
-                        folded_chunk=ascii_fold(content),
-                    )
+                chunk_rows.append(
+                    {
+                        "build_id": build_id,
+                        "row_key": row.row_key,
+                        "value_ordinal": ordinal,
+                        "chunk_ordinal": chunk_ordinal,
+                        "codepoint_offset": offset,
+                        "text_chunk": content,
+                        "folded_chunk": ascii_fold(content),
+                    }
                 )
-                if chunk_count % 256 == 0:
-                    session.flush()
+                # Seven binds per row keep each statement below 999 parameters.
+                if len(chunk_rows) == _TEXT_CHUNK_INSERT_ROWS:
+                    session.execute(chunk_insert.values(chunk_rows))
+                    chunk_rows.clear()
+    if chunk_rows:
+        session.execute(chunk_insert.values(chunk_rows))
     session.flush()
 
 
