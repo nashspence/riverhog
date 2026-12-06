@@ -835,11 +835,10 @@ class PublicationCase:
                     / self.work.name
                 )
                 if (evidence / "server-failure.json").is_file():
-                    from scripts.publication_workflow_control import database_failure
-
+                    control = importlib.import_module("scripts.publication_workflow_control")
                     if not (evidence / "database-failure.json").exists():
                         try:
-                            self.record("database-failure", database_failure(self.container))
+                            self.record("database-failure", control.database_failure(self.container))
                         except OSError:
                             pass
                 self.command(["docker", "stop", "--time=10", self.container], "postgres-stop")
