@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      SHARED_REVISION: 61cc3c0baa73395e650ce0cd71f50c3c2866b230
+      SHARED_REVISION: 3231e3785325387b3babb5862cf2fe005058ffa9
       APPROVED_AUTHORITY_REVISION: 627eb74ba7c77c218e442cfc005b328a98591de6
       CANDIDATE_REVISION: ${{ inputs.candidate }}
       COHORT_CONFIGURATION: ${{ inputs.configuration }}
