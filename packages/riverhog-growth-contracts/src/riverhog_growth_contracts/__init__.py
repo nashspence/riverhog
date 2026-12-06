@@ -791,6 +791,8 @@ def _expression_unit(
     dimensions = context.dimension_units
     if dimensions is None:
         dimensions = _dimension_table(context)
+        if work is None:
+            context.dimension_units = dimensions
     if expression.op == "constant":
         if work is not None and context.source_owned:
             return cast(Unit, _record_tuple(expression, Expression, "unit", work))
@@ -841,6 +843,8 @@ def _expression_unit(
     child_dimensions = child.dimension_units
     if child_dimensions is None:
         child_dimensions = _dimension_table(child)
+        if work is None:
+            child.dimension_units = child_dimensions
     if work is not None:
         work.charge(child.numeric_environment_work, "unit_argument_validation")
     if set(arguments) != set(child_dimensions) or any(
@@ -851,6 +855,8 @@ def _expression_unit(
     bounds = child.bounds_by_metric
     if bounds is None:
         bounds = _metric_table(child)
+        if work is None:
+            child.bounds_by_metric = bounds
     if work is not None:
         if context.source_owned:
             work.source_record(expression, Expression, "source_unit_metric", retain=True)

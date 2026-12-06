@@ -687,3 +687,153 @@ def test_projected_sources_preserve_exact_ownership_and_alias_deduplication():
         growth.project_bindings(
             (leaf, other), numeric_policy=numeric_policy_from_environment(os.environ)
         )
+
+
+@pytest.mark.parametrize("width", [1, 8, 32])
+def test_source_declaration_tables_follow_context_count_and_preserve_unit_checks(
+    width, monkeypatch
+):
+    counts = {"_dimension_table": 0, "_metric_table": 0, "_expression_unit": 0}
+    for name in counts:
+        original = getattr(growth, name)
+
+        def observed(*args, _name=name, _original=original, **kwargs):
+            counts[_name] += 1
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(growth, name, observed)
+    dimensions = tuple(
+        growth.Dimension(f"items_{index}", growth.COUNT, "Actual items.") for index in range(width)
+    )
+    leaf = _binding(
+        growth,
+        "source_table_leaf",
+        dimensions,
+        (
+            growth.Bound(
+                "visits",
+                growth.COUNT,
+                "equal",
+                growth.Expression("dimension", name="items_0"),
+                "Actual visits.",
+            ),
+        ),
+    )
+    expression = growth.Expression(
+        "delegate",
+        name="leaf",
+        metric="visits",
+        terms=(growth.Expression("dimension", name="calls"),),
+        arguments=tuple(
+            (item.name, growth.Expression("dimension", name=item.name)) for item in dimensions
+        ),
+    )
+    parent = _binding(
+        growth,
+        "source_table_parent",
+        (*dimensions, growth.Dimension("calls", growth.COUNT, "Actual calls.")),
+        tuple(
+            growth.Bound(f"visits_{index}", growth.COUNT, "equal", expression, "Actual visits.")
+            for index in range(width)
+        ),
+        delegates=(("leaf", leaf.operation),),
+    )
+    assert growth.growth_binding(parent.operation) is parent
+    # One leaf attachment, then a fresh parent and child context. Only the
+    # invoked child needs a metric table. Every bound
+    # still checks its multiplicity, original arguments and child metric body.
+    assert counts == {
+        "_dimension_table": 3,
+        "_metric_table": 1,
+        "_expression_unit": 1 + width * (width + 3),
+    }
+
+
+@pytest.mark.parametrize("defect", ["parent-dimension", "child-dimension", "child-bound"])
+def test_source_declaration_attachment_rereads_changed_source_tables(defect):
+    case = source_lookup_case(growth, defect)
+    binding = case["binding"]
+
+    def attach():
+        def operation():
+            return "exact-output"
+
+        growth.declare_growth(binding.declaration, delegates=binding.delegates)(operation)
+        return growth.growth_binding(operation)
+
+    original = attach().project()
+    try:
+        object.__setattr__(case["target"], case["field"], case["replacement"])
+        with pytest.raises(ValueError):
+            attach()
+    finally:
+        object.__setattr__(case["target"], case["field"], case["original"])
+    assert attach().project() == original
+
+
+def test_source_declaration_attachment_rejects_new_unused_delegate_cycle(monkeypatch):
+    parent, leaf = lookup_bindings()
+    monkeypatch.setattr(
+        leaf.operation,
+        "__riverhog_growth__",
+        replace(leaf, delegates=(("parent", parent.operation),)),
+    )
+
+    def operation():
+        return "exact-output"
+
+    with pytest.raises(ValueError, match="cyclic"):
+        growth.declare_growth(parent.declaration, delegates=parent.delegates)(operation)
+    assert not hasattr(operation, "__riverhog_growth__")
+
+
+@pytest.mark.parametrize("aliases", [1, 32])
+@pytest.mark.parametrize("width", [1, 32])
+def test_unused_source_delegate_contexts_do_not_build_lookup_tables(aliases, width, monkeypatch):
+    leaf = _binding(
+        growth,
+        "unused_table_leaf",
+        tuple(
+            growth.Dimension(f"items_{index}", growth.COUNT, "Actual items.")
+            for index in range(width)
+        ),
+        tuple(
+            growth.Bound(
+                f"visits_{index}",
+                growth.COUNT,
+                "equal",
+                growth.Expression("dimension", name=f"items_{index}"),
+                "Actual visits.",
+            )
+            for index in range(width)
+        ),
+    )
+    counts = {"_source_context": 0, "_dimension_table": 0, "_metric_table": 0}
+    for name in counts:
+        original = getattr(growth, name)
+
+        def observed(*args, _name=name, _original=original, **kwargs):
+            counts[_name] += 1
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(growth, name, observed)
+    _binding(
+        growth,
+        "unused_table_parent",
+        (growth.Dimension("items", growth.COUNT, "Actual items."),),
+        (
+            growth.Bound(
+                "visits",
+                growth.COUNT,
+                "equal",
+                growth.Expression("dimension", name="items"),
+                "Actual visits.",
+            ),
+        ),
+        delegates=tuple((f"unused_{index}", leaf.operation) for index in range(aliases)),
+    )
+    assert counts == {
+        "_source_context": 1 + aliases,
+        "_dimension_table": 1,
+        "_metric_table": 0,
+    }
