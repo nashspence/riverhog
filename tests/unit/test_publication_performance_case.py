@@ -81,6 +81,7 @@ def test_fixture_storage_can_write_on_small_prepared_filesystem_and_preserves_re
 
     context = object.__new__(case.PublicationCase)
     context.work, context.environment = tmp_path, {}
+    context.roots, context.pg = {"root_loop_a": tmp_path}, tmp_path / "database"
     context.features = {"progress": False, "logging": False, "resumability": False}
     context.store_port, context.server_port = 1, 2
     context.base_url = "http://fixture.invalid"
@@ -627,3 +628,110 @@ def test_fixture_failure_context_bounds_stack_and_chain_without_emitting_externa
     except ValueError as caught:
         record = case._failure(caught)
     assert "/private" not in json.dumps(record) and "private_module" not in json.dumps(record)
+
+
+@pytest.mark.parametrize("record_writable", (True, False))
+def test_server_failure_receipt_preserves_real_api_response_with_core_logging_off(
+    tmp_path, monkeypatch, record_writable
+):
+    import contextlib
+    import logging
+    from typing import Any, cast
+
+    import psycopg.errors
+    import uvicorn
+    from fastapi.testclient import TestClient
+    from riverhog_api import app as api
+    from riverhog_core import scratch_workspace
+    from sqlalchemy.exc import OperationalError
+
+    application = api.create_app(container=cast(Any, object()))
+
+    @application.get("/fixture-unexpected-failure")
+    def failed_operation():
+        original = psycopg.errors.DiskFull("private database message")
+        raise OperationalError("private SQL", {"private": "parameters"}, original) from original
+
+    context = object.__new__(case.PublicationCase)
+    context.work = tmp_path / "fixture"
+    context.work.mkdir()
+    context.roots, context.pg = {"root_loop_a": tmp_path}, tmp_path / "database"
+    context.pg.mkdir()
+    context.environment = {}
+    context.features = {"progress": False, "logging": False, "resumability": False}
+    context.store_port, context.server_port = 1, 2
+    context.base_url = "http://fixture.invalid"
+    context.record("allocation", {})
+    commands = {}
+    context.launch = lambda argv, name, **_: commands.setdefault(name, argv)
+    monkeypatch.setattr(case, "_ready", lambda *_: None)
+    context.start_services()
+    server_argv = commands["server"]
+    path = case.Path(server_argv[3])
+    calls = []
+    original_record = case._record_server_failure
+
+    def record(*args):
+        calls.append("original-error")
+        if not record_writable:
+            raise OSError("private failed diagnostic output")
+        original_record(*args)
+
+    monkeypatch.setattr(case, "_record_server_failure", record)
+    monkeypatch.setattr(api, "create_app", lambda: application)
+    monkeypatch.setattr(scratch_workspace, "process_workspace", contextlib.nullcontext)
+    monkeypatch.setattr(sys, "argv", ["-c", *server_argv[3:]])
+    launched = []
+
+    def serve(application_factory, **options):
+        assert options["factory"] is True and options["workers"] == 1
+        assert options["access_log"] is False and options["log_level"] == "critical"
+        launched.append(application_factory())
+
+    monkeypatch.setattr(uvicorn, "run", serve)
+    previous_logging = logging.root.manager.disable
+    case._logging(context.features)
+    try:
+        exec(compile(server_argv[2], "<publication-server>", "exec"), {})
+        assert launched == [application] and calls == [] and not path.exists()
+        client = TestClient(application, raise_server_exceptions=False)
+        assert client.get("/health/live").status_code == 200
+        assert calls == [] and not path.exists()
+        response = client.get("/fixture-unexpected-failure")
+        assert response.status_code == 500
+        assert response.json() == {
+            "error": {"code": "internal_error", "message": "internal server error"}
+        }
+        assert calls == ["original-error"]
+        assert logging.root.manager.disable > logging.CRITICAL
+        if record_writable:
+            value = json.loads(path.read_text())
+            assert value["error_type"] == "OperationalError"
+            assert value["exception_types"] == ["OperationalError", "DiskFull"]
+            assert value["sqlstates"] == ["53100"]
+            assert value["database_filesystem"]["observed"] is True
+            assert value["database_filesystem"]["available_bytes"] >= 0
+            assert value["source_frames"][-1]["function"] == "failed_operation"
+            serialized = json.dumps(value)
+            assert "private" not in serialized and str(tmp_path) not in serialized
+        else:
+            assert not path.exists()
+    finally:
+        logging.disable(previous_logging)
+
+
+def test_server_failure_receipt_keeps_first_error_and_explicit_unobserved_storage(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "failure.json"
+    monkeypatch.setattr(case.shutil, "disk_usage", lambda _: (_ for _ in ()).throw(OSError()))
+    first = RuntimeError("private original message")
+    first.sqlstate = "private state"
+    case._record_server_failure(path, tmp_path, first)
+    original = path.read_bytes()
+    case._record_server_failure(path, tmp_path, ValueError("private later message"))
+    assert path.read_bytes() == original
+    value = json.loads(original)
+    assert value["error_type"] == "RuntimeError" and value["sqlstates"] == []
+    assert value["database_filesystem"] == {"observed": False}
+    assert "private" not in json.dumps(value)

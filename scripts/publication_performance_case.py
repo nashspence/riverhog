@@ -101,11 +101,20 @@ def _failure(error: BaseException) -> dict[str, Any]:
             continue
         frames.append({"file": relative.as_posix(), "line": line, "function": frame.f_code.co_name})
     chain = []
+    sqlstates = set()
     current: BaseException | None = error
     for _ in range(4):
         if current is None:
             break
         chain.append(type(current).__name__)
+        for source in (current, getattr(current, "orig", None)):
+            state = getattr(source, "sqlstate", None)
+            if (
+                isinstance(state, str)
+                and len(state) == 5
+                and all(character in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" for character in state)
+            ):
+                sqlstates.add(state)
         current = current.__cause__ or current.__context__
     status = getattr(error, "observed_status", None)
     if status is None:
@@ -114,9 +123,29 @@ def _failure(error: BaseException) -> dict[str, Any]:
         "state": "failed",
         "error_type": type(error).__name__,
         "exception_types": chain,
+        "sqlstates": sorted(sqlstates),
         "observed_status": status if type(status) is int and 400 <= status <= 599 else None,
         "source_frames": list(frames),
     }
+
+
+def _record_server_failure(path: Path, database: Path, error: BaseException) -> None:
+    """Keep the first unexpected server failure without copying database or request data."""
+    if path.exists():
+        return
+    result = _failure(error)
+    try:
+        usage = shutil.disk_usage(database)
+    except OSError:
+        result["database_filesystem"] = {"observed": False}
+    else:
+        result["database_filesystem"] = {
+            "observed": True,
+            "total_bytes": usage.total,
+            "used_bytes": usage.used,
+            "available_bytes": usage.free,
+        }
+    _write(path, result)
 
 
 def _features() -> dict[str, bool]:
@@ -451,11 +480,33 @@ class PublicationCase:
             environment=store_env,
         )
         _ready("http://127.0.0.1:" + str(self.store_port) + "/health/ready", self.store)
+        failure_path = (
+            self.roots["root_loop_a"]
+            / "publication-case-evidence"
+            / self.work.parent.name
+            / self.work.name
+            / "server-failure.json"
+        )
         code = (
             (
-                "from riverhog_core.scratch_workspace import process_workspace;import uvicorn;\n"
+                "from riverhog_core.scratch_workspace import process_workspace;\n"
+                "import sys,uvicorn;\n"
+                "from riverhog_api.app import create_app;\n"
+                "def observed_app():\n"
+                " app=create_app()\n"
+                " original=app.exception_handlers[Exception]\n"
+                " async def failed(request,error):\n"
+                "  try:\n"
+                "   from pathlib import Path\n"
+                "   from scripts.publication_performance_case import _record_server_failure\n"
+                "   _record_server_failure(Path(sys.argv[1]),Path(sys.argv[2]),error)\n"
+                "  except Exception:\n"
+                "   pass\n"
+                "  return await original(request,error)\n"
+                " app.add_exception_handler(Exception,failed)\n"
+                " return app\n"
                 "with process_workspace():\n"
-                " uvicorn.run('riverhog_api.app:create_app',factory=True,host='127.0.0.1',port="
+                " uvicorn.run(observed_app,factory=True,host='127.0.0.1',port="
             )
             + str(self.server_port)
             + ",workers=1,log_level="
@@ -465,7 +516,9 @@ class PublicationCase:
                 else "'critical',access_log=False)"
             )
         )
-        self.server = self.launch([sys.executable, "-c", code], "server")
+        self.server = self.launch(
+            [sys.executable, "-c", code, str(failure_path), str(self.pg)], "server"
+        )
         _ready(self.base_url + "/health/ready", self.server)
 
     def receive_services(self) -> None:
