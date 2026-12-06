@@ -57,7 +57,7 @@ _MAX_POSTINGS_PER_ASSERTION = 20_000
 _MAX_POSTINGS_PER_PAGE = 50_000
 _MAX_TEXT_CHUNKS_PER_POSTING = 10_000
 _MAX_TEXT_CHUNKS_PER_PAGE = 10_000
-_TEXT_CHUNK_INSERT_ROWS = 128
+_TEXT_CHUNK_INSERT_ROWS = 256
 
 
 class StaleIndexBuild(RuntimeError):
@@ -346,12 +346,11 @@ def stage_assertion_page(
                         "folded_chunk": ascii_fold(content),
                     }
                 )
-                # Seven binds per row keep each statement below 999 parameters.
                 if len(chunk_rows) == _TEXT_CHUNK_INSERT_ROWS:
-                    session.execute(chunk_insert.values(chunk_rows))
+                    session.execute(chunk_insert, chunk_rows)
                     chunk_rows.clear()
     if chunk_rows:
-        session.execute(chunk_insert.values(chunk_rows))
+        session.execute(chunk_insert, chunk_rows)
     session.flush()
 
 

@@ -437,7 +437,11 @@ def test_text_chunk_statements_preserve_every_literal_with_portable_bind_limits(
 
     def observed(_connection, _cursor, statement, parameters, _context, executemany):
         if statement.startswith("INSERT INTO collection_provenance_index_text_chunks"):
-            statements.append((executemany, len(parameters)))
+            if executemany:
+                assert all(len(row) == 7 for row in parameters)
+                statements.append((len(parameters), 7))
+            else:
+                statements.append((1, len(parameters)))
 
     event.listen(engine, "before_cursor_execute", observed)
     with Session(engine) as session:
@@ -470,8 +474,10 @@ def test_text_chunk_statements_preserve_every_literal_with_portable_bind_limits(
             ).tuples()
         )
         assert sorted(actual) == sorted(expected)
-        assert statements and all(not many and 0 < count <= 999 for many, count in statements)
-        assert sum(count // 7 for _, count in statements) == len(expected)
+        assert statements and all(
+            0 < rows <= 256 and 0 < binds <= 999 for rows, binds in statements
+        )
+        assert sum(rows * binds // 7 for rows, binds in statements) == len(expected)
         statements.clear()
         stage_assertion_page(session, build_id=build_id, rows=rows)
         session.commit()
