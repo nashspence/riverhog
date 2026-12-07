@@ -10,7 +10,7 @@ import pytest
 from riverhog_core.catalog_db import session_scope
 from riverhog_core.catalog_models import CollectionRecord
 from riverhog_core.catalog_models import CollectionUploadRecord as Upload
-from riverhog_core.services import physical_execution
+from riverhog_core.services import archive_finalizer_registry, physical_execution
 from riverhog_core.services.archive_write_admission import _writer
 from riverhog_core.services.physical_execution import PhysicalExecutionKey
 from riverhog_protocol import CollectionUploadRawDigestBatchDocument
@@ -133,6 +133,10 @@ def test_maintained_failure_keeps_original_claim_and_receives_exact_report(
         assert before[5].startswith("OSError:")
         calls = list(case.calls)
         assert service.has_unreceived_archive_work()
+        # Receiving a failed physical result is progress even before its retained
+        # original is due. Select that due time explicitly, independent of CPU speed.
+        retry_at = max(monotonic(), context.resume_after)
+        monkeypatch.setattr(archive_finalizer_registry, "monotonic", lambda: retry_at)
         assert service.process_due_finalizations() >= 1
         _join(case)
         assert context.owner is original and pipeline._original is child

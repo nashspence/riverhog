@@ -191,19 +191,6 @@ class Recorder:
         return result, stamps.sample(ROOT, dimensions, self.own, self.children, batch=self.batch)
 
 
-def advance_fixture(current, count):
-    session = next(iter(current._journal_validation_owner._slots.values())).session
-    for _ in range(10000):
-        if (
-            bool(session._input.pending)
-            if count == 1
-            else session._ledger.load().checkpoint.phase == ("terminal")
-        ):
-            return
-        assert not session.advance().complete
-    raise AssertionError("real Native fixture did not reach its selected boundary")
-
-
 @pytest.mark.growth_witness(
     "riverhog-validation-stamped-service-work/v1",
     gates=("unit", "unit-unit", "check-in", "linux-qualification"),
@@ -223,7 +210,6 @@ def test_actual_stamped_service_reports_durable_progress(tmp_path, record_proper
                 assert observed["metrics"]["stamp_calls"] == 2
                 assert observed["metrics"]["comparison_operations"] == 0
                 samples.append(observed)
-            prepared = 0
             for _ in range(20):
                 result, observed = recorder.measure()
                 assert result is True
@@ -231,14 +217,10 @@ def test_actual_stamped_service_reports_durable_progress(tmp_path, record_proper
                 samples.append(observed)
                 if terminal(case.factory)["state"] != "validating":
                     break
-                count = recorder.units.native_calls
-                if count in {1, 2} and prepared != count:
-                    advance_fixture(current, count)
-                    prepared = count
             else:
                 raise AssertionError("small actual service fixture did not complete")
             assert terminal(case.factory)["state"] == "sealed"
-            assert recorder.units.native_calls == 3
+            assert recorder.units.native_calls == 2
             result, observed = recorder.measure()
             assert result is False
             samples.append(observed)

@@ -594,13 +594,14 @@ def real_case(root, *, text_octets=0, unrelated=0, raw=None):
 def test_real_validation_service_units(tmp_path, record_property):
     samples = []
     baseline = None
-    for index, (text_octets, unrelated) in enumerate(((0, 0), (0, 1025), (65537, 17))):
+    for index, (text_octets, unrelated, native_calls) in enumerate(
+        ((0, 0, 2), (0, 1025, 2), (65537, 17, 3))
+    ):
         for case, current in real_case(
             tmp_path / str(index), text_octets=text_octets, unrelated=unrelated
         ):
             recorder = UnitRecorder(case, current)
             first = len(samples)
-            prepared = 0
             admitted = False
             for _ in range(100):
                 observed = recorder.measure()
@@ -611,26 +612,10 @@ def test_real_validation_service_units(tmp_path, record_property):
                     admitted = True
                 if terminal(case.factory)["state"] != "validating":
                     break
-                if recorder.native_calls in {1, 2} and prepared != recorder.native_calls:
-                    slot = next(iter(current._journal_validation_owner._slots.values()))
-                    session = slot.session
-                    for _fixture_step in range(10000):
-                        if (
-                            bool(session._input.pending)
-                            if recorder.native_calls == 1
-                            else session._ledger.load().checkpoint.phase == "terminal"
-                        ):
-                            break
-                        assert not session.advance().complete
-                    else:
-                        raise AssertionError(
-                            "actual Native fixture did not reach selected boundary"
-                        )
-                    prepared = recorder.native_calls
             else:
                 raise AssertionError("actual service unit did not finish")
             assert terminal(case.factory)["state"] == "sealed"
-            assert recorder.native_calls == 3
+            assert recorder.native_calls == native_calls
             if index == 0:
                 baseline = samples[first:]
             if index == 1:
@@ -650,7 +635,8 @@ def test_real_validation_service_units(tmp_path, record_property):
                     )
             assert all(
                 observed["metrics"]["core_changed_rows"] <= 64 + 64 + 16 + 64 + 64 + 256
-                for observed in samples[-3:]
+                for observed in samples[first:]
+                if observed["metrics"]["owner_calls"]
             )
     record_property("growth_samples", samples)
 

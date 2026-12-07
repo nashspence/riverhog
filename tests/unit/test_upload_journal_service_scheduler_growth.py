@@ -485,13 +485,11 @@ def small_samples(root):
             assert result == int(limit > 0)
             samples.append(observed)
         assert recorder.caller.units.native_calls == 1
-        for phase in (1, 2):
-            callers.advance_fixture(current, phase)
-            result, observed = recorder.measure(limit=1)
-            assert result == 1
-            samples.append(observed)
+        result, observed = recorder.measure(limit=1)
+        assert result == 1
+        samples.append(observed)
         assert callers.terminal(case.factory)["state"] == "sealed"
-        assert recorder.caller.units.native_calls == 3
+        assert recorder.caller.units.native_calls == 2
         result, observed = recorder.measure(limit=1)
         assert result == 0 and observed["metrics"]["retirement_calls"] == 1
         samples.append(observed)

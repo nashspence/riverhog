@@ -479,3 +479,54 @@ def test_actual_replay_binding_metadata_probe_work(tmp_path, monkeypatch, record
             )
             samples.append(sample)
     record_property("growth_samples", samples)
+
+
+def test_replay_probe_reuses_query_structure_with_fresh_snapshots_and_bounded_retention(
+    tmp_path, monkeypatch
+):
+    raw = source(journal_id=JOURNAL)
+    with retained(tmp_path, raw) as (engine, factory):
+        work = ready(factory)
+        replay._probe_query.cache_clear()
+        constructions = []
+        reads = []
+        original_fence = owner._upload_journal_validation_fence
+
+        def fence(selected):
+            constructions.append(selected)
+            return original_fence(selected)
+
+        def executed(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.startswith("SELECT") and "replay_binding_json" in statement:
+                reads.append(statement)
+
+        monkeypatch.setattr(owner, "_upload_journal_validation_fence", fence)
+        event.listen(engine, "before_cursor_execute", executed)
+        first = replay._probe(factory, work)
+        assert first[0]
+        for _ in range(3):
+            assert replay._probe(factory, work) == first
+        assert len(constructions) == 1 and len(reads) == 4
+        with factory() as session, session.begin():
+            session.execute(
+                update(Journal)
+                .where(
+                    Journal.collection_id == work.collection_id,
+                    Journal.journal_id == work.journal_id,
+                )
+                .values(capture_version=work.version + 1)
+            ).close()
+        assert replay._probe(factory, work) == (False, None)
+        changed = replace(work, version=work.version + 1)
+        assert replay._probe(factory, changed) == first
+        assert len(constructions) == 2 and len(reads) == 6
+        for version in range(work.version + 2, work.version + 132):
+            assert replay._probe(factory, replace(work, version=version)) == (False, None)
+        assert replay._probe_query.cache_info().currsize <= 128
+        before = len(constructions)
+        assert replay._probe(factory, work) == (False, None)
+        assert len(constructions) == before + 1
+        assert len(reads) == 137
+        assert engine.pool.checkedout() == 0
+        event.remove(engine, "before_cursor_execute", executed)
+        replay._probe_query.cache_clear()
