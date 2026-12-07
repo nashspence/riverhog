@@ -129,13 +129,18 @@ def parse_journal(raw: bytes) -> tuple[JournalFrame, ...]:
     return tuple(iter_journal_frames((raw,)))
 
 
-def encode_entry(document: Mapping[str, Any], *, catalog: ContractCatalog | None = None) -> bytes:
-    selected = catalog or ContractCatalog()
-    selected.validate(ENTRY_SCHEMA, dict(document))
+def _encoded_entry_bytes(document: Mapping[str, Any]) -> bytes:
+    """Frame portable canonical bytes; the caller owns complete admission."""
     raw = canonical_document(document)
     if len(raw) > PROVENANCE_JOURNAL_ENTRY_BYTES_MAX:
         raise ProvenanceValidationError("journal entry exceeds the admission byte limit")
     return RS + raw + LF
+
+
+def encode_entry(document: Mapping[str, Any], *, catalog: ContractCatalog | None = None) -> bytes:
+    selected = catalog or ContractCatalog()
+    selected.validate(ENTRY_SCHEMA, dict(document))
+    return _encoded_entry_bytes(document)
 
 
 def _body_assertions(document: Mapping[str, Any]) -> dict[str, Any]:
@@ -851,7 +856,6 @@ def _initial_journal_bytes(
     forked_from: Mapping[str, Any] | None = None,
     recorded_at: str | None = None,
     entry_id: str | None = None,
-    catalog: ContractCatalog | None = None,
 ) -> bytes:
     """Encode an initial entry; acceptance stays with the validating public owner."""
     identity = journal_id or new_id()
@@ -874,7 +878,7 @@ def _initial_journal_bytes(
         recorded_at=recorded_at,
         entry_id=entry_id,
     )
-    return encode_entry(document, catalog=catalog)
+    return _encoded_entry_bytes(document)
 
 
 def create_journal(
@@ -904,7 +908,6 @@ def create_journal(
         forked_from=forked_from,
         recorded_at=recorded_at,
         entry_id=entry_id,
-        catalog=catalog,
     )
     validate_journal(
         raw, catalog=catalog, connection_factory=connection_factory, on_storage_open=on_storage_open
@@ -942,7 +945,6 @@ def write_journal(
         forked_from=forked_from,
         recorded_at=recorded_at,
         entry_id=entry_id,
-        catalog=catalog,
     )
     return write_assertion_batches(
         destination,
@@ -1024,7 +1026,6 @@ def _assertion_batch_entries(
     batches: Iterable[Mapping[str, Any]],
     *,
     recorded_by_agent_id: str,
-    catalog: ContractCatalog | None,
     recorded_at: str | None,
     entry_ids: Iterable[str] | None,
 ) -> Iterator[bytes]:
@@ -1038,9 +1039,11 @@ def _assertion_batch_entries(
     if tail is None:
         raise ProvenanceValidationError("journal is empty")
     document = tail.document
-    (catalog or ContractCatalog()).validate(ENTRY_SCHEMA, document)
-    previous = tail.reference
-    journal_id = document["journal_id"]
+    try:
+        previous = tail.reference
+        journal_id = document["journal_id"]
+    except (KeyError, TypeError) as exc:
+        raise ProvenanceValidationError("journal tail is missing its entry identity") from exc
     identities = None if entry_ids is None else iter(entry_ids)
     yield raw
     for assertions in batches:
@@ -1054,7 +1057,7 @@ def _assertion_batch_entries(
             entry_id=None if identities is None else next(identities),
             recorded_at=recorded_at,
         )
-        encoded = encode_entry(document, catalog=catalog)
+        encoded = _encoded_entry_bytes(document)
         yield encoded
         previous = JournalFrame(encoded[1:-1]).reference
         sequence += 1
@@ -1089,7 +1092,6 @@ def write_assertion_batches(
             raw,
             batches,
             recorded_by_agent_id=recorded_by_agent_id,
-            catalog=catalog,
             recorded_at=recorded_at,
             entry_ids=entry_ids,
         ):

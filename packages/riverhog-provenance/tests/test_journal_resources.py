@@ -171,7 +171,6 @@ def test_batch_generator_does_not_hold_a_snapshot_across_yield(journal, who, cat
         journal,
         ({"extensions": [row]},),
         recorded_by_agent_id=who,
-        catalog=catalog,
         recorded_at=None,
         entry_ids=None,
     )

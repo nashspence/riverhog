@@ -344,8 +344,14 @@ def test_public_validation_retains_final_reader_after_caller_loses_summary(
 def test_batched_authorship_replays_each_written_frame_once(monkeypatch, material, kind, count):
     from riverhog_provenance._entry_replay import EntryReplay
 
-    frames = []
+    frames, entry_schemas = [], []
     admit = EntryReplay.admit
+    validate_schema = owner.ContractCatalog.validate
+
+    def observe_schema(self, schema_id, value):
+        if schema_id == owner.ENTRY_SCHEMA:
+            entry_schemas.append(value["id"])
+        return validate_schema(self, schema_id, value)
 
     def observe(self, frame, budget):
         frames.append(frame.sha256)
@@ -353,6 +359,7 @@ def test_batched_authorship_replays_each_written_frame_once(monkeypatch, materia
 
     with monkeypatch.context() as patch:
         patch.setattr(EntryReplay, "admit", observe)
+        patch.setattr(owner.ContractCatalog, "validate", observe_schema)
         options = {
             "recorded_by_agent_id": material["who"],
             "catalog": material["catalog"],
@@ -390,6 +397,7 @@ def test_batched_authorship_replays_each_written_frame_once(monkeypatch, materia
                 actual = destination.getvalue()
     with validate_journal(actual, catalog=material["catalog"]) as summary:
         assert frames == [frame.sha256 for frame in summary.frames]
+        assert entry_schemas == [frame.document["id"] for frame in summary.frames]
         assert len(frames) == count + 1
         assert actual.startswith(material["raw"])
 
@@ -441,3 +449,40 @@ def test_new_journal_spool_rejects_initial_prefix_before_later_assertions_repair
         handle.cleanup_complete and handle.storage_received for handle in handles
     )
     assert all(not path.exists() for path in paths)
+
+
+@pytest.mark.parametrize("kind", ["create", "new-spool"])
+def test_authored_initial_schema_rejection_receives_its_original_storage(
+    tmp_path, monkeypatch, material, kind
+):
+    paths = directories_under(tmp_path, monkeypatch)
+    population, handles = Population(limit=1), []
+    invalid = {**material, "graph": {**material["graph"], "unknown_assertions": []}}
+    with pytest.raises(ValueError, match="schema validation failed"):
+        author(kind, invalid, connection_factory=population, on_storage_open=handles.append)
+    assert len(population.connections) == 1 and population.active == 0
+    assert handles and all(
+        handle.cleanup_complete and handle.storage_received for handle in handles
+    )
+    assert all(not path.exists() for path in paths)
+
+
+@pytest.mark.parametrize("kind", ["new-spool", "spool"])
+def test_written_spool_schema_change_cannot_acquire_an_authored_summary(material, kind):
+    class ChangedSpool(BytesIO):
+        def read(self, size=-1):
+            return (
+                super()
+                .read(size)
+                .replace(b'"schema_version":"1.0.0"', b'"schema_version":"9.0.0"', 1)
+            )
+
+    with pytest.raises(ValueError, match="schema validation failed"):
+        author(kind, material, destination=ChangedSpool())
+
+
+def test_standalone_encoder_rejects_schema_before_returning_bytes(material):
+    document = owner.parse_journal(material["raw"])[0].document
+    document["schema_version"] = "9.0.0"
+    with pytest.raises(ValueError, match="schema validation failed"):
+        owner.encode_entry(document, catalog=material["catalog"])
