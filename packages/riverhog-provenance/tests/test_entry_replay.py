@@ -587,10 +587,11 @@ def test_first_publication_capacity_rolls_back_prefix_without_reparsing(
         store.close()
 
 
-@pytest.mark.parametrize("phase", ["generic", "finish"])
+@pytest.mark.parametrize("phase", ["entry", "generic", "finish"])
 def test_native_batch_spans_child_work_within_one_aggregate_grant(
     journal, catalog, monkeypatch, phase
 ):
+    from riverhog_provenance._entry_preparation import EntryPreparation
     from riverhog_provenance._generic_semantics import GenericSemantics
     from riverhog_provenance._semantic_finish import SemanticFinish
 
@@ -605,7 +606,11 @@ def test_native_batch_spans_child_work_within_one_aggregate_grant(
             current.advance(ReplayBudget(rows=1))
         else:
             pytest.fail("complete fixture did not reach its selected semantic child")
-        child_type = GenericSemantics if phase == "generic" else SemanticFinish
+        child_type = {
+            "entry": EntryPreparation,
+            "generic": GenericSemantics,
+            "finish": SemanticFinish,
+        }[phase]
         prepare = child_type.prepare
         grants = []
 
@@ -617,6 +622,8 @@ def test_native_batch_spans_child_work_within_one_aggregate_grant(
             patch.setattr(child_type, "prepare", observed)
             after = current.advance(ReplayBudget(rows=64))
         assert len(grants) > 1
+        if phase == "entry":
+            assert grants[:2] == [1, 1]
         assert all(1 <= grant < 64 for grant in grants)
         assert sum(grants) <= 64
         assert after == current.ledger.load()

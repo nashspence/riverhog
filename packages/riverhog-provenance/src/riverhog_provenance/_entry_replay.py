@@ -2612,7 +2612,9 @@ class EntryReplay:
                 return self._move(before, self._next(kind, current, state))
             # Small child grants leave the aggregate allowance available for
             # subsequent phases without publishing another parent checkpoint.
-            if isinstance(child, (GenericSemantics, SemanticFinish)):
+            if isinstance(child, EntryPreparation) and retained.phase in {"journal", "entry"}:
+                self._unit_rows = 1
+            elif isinstance(child, (GenericSemantics, SemanticFinish)):
                 self._unit_rows = min(8, self._unit_rows)
             self._step_charge = self._unit_rows
             if isinstance(child, GenericSemantics):
