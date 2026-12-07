@@ -367,7 +367,10 @@ def test_killed_partial_namespace_resumes_exact_registered_owner(tmp_path, point
 
 
 @pytest.mark.parametrize("point", ["corpus-created", "memo-created", "both-ready"])
-def test_killed_index_constructor_keeps_committed_namespace_discoverable(tmp_path, point):
+@pytest.mark.parametrize("cache_bytes", ["written", "incomplete"])
+def test_killed_index_constructor_keeps_committed_namespace_discoverable(
+    tmp_path, point, cache_bytes
+):
     with lifecycle_case(tmp_path) as case:
         job, original = pinned(case)
         original.close()
@@ -376,6 +379,12 @@ def test_killed_index_constructor_keeps_committed_namespace_discoverable(tmp_pat
         path = case.root / job.workspace_id
         assert (path / "corpus.sqlite3").is_file()
         assert (path / "checks.sqlite3").exists() is (point != "corpus-created")
+        if cache_bytes == "incomplete":
+            # Restart receiving uses the committed namespace, not index contents
+            # that need not survive an interrupted process or storage write.
+            for name in DATABASES:
+                if (path / name).exists():
+                    (path / name).write_bytes(b"\x00")
         finish(case, job.workspace_id)
 
 
