@@ -473,6 +473,71 @@ def test_owning_scalar_width_and_codec_position_are_preserved():
         PrefixState.from_json(replace(state, byte_count=state.byte_count + 1).to_json())
 
 
+def test_checkpoint_decode_reuses_only_one_exact_immutable_value(monkeypatch):
+    payload = b"bounded checkpoint source"
+    previous = {
+        "entry_id": new_id(),
+        "sequence": "0",
+        "json_sha256": hashlib.sha256(payload).hexdigest(),
+    }
+    state = PrefixState(
+        1,
+        len(payload),
+        new_id(),
+        canonical_json_bytes(previous).decode(),
+        CheckpointSHA256(payload).export_state(),
+        False,
+    )
+    raw = state.to_json()
+    original = PrefixState._decode
+    decoded = []
+
+    def decode(cls, value):
+        decoded.append(value)
+        return original(value)
+
+    monkeypatch.setattr(PrefixState, "_decode", classmethod(decode))
+    first = PrefixState.from_json(raw)
+    assert first == state and PrefixState.from_json(raw) == state
+    assert decoded == [raw]
+    view = first.previous
+    assert view is not None
+    view["sequence"] = "99"
+    assert PrefixState.from_json(raw).previous == previous
+    assert decoded == [raw]
+    changed = replace(state, matched_anchor=True).to_json()
+    assert PrefixState.from_json(changed).matched_anchor
+    assert PrefixState.from_json(raw) == state
+    assert decoded == [raw, changed, raw]
+    invalid = replace(state, byte_count=state.byte_count + 1).to_json()
+    with pytest.raises(RuntimeError, match="checkpoint"):
+        PrefixState.from_json(invalid)
+
+
+@pytest.mark.parametrize("raw", [None, {}, [], b"checkpoint", "x" * 4097])
+def test_checkpoint_key_admission_preserves_invalid_input_errors(raw):
+    with pytest.raises(RuntimeError, match="checkpoint"):
+        PrefixState.from_json(raw)
+
+
+def test_cached_checkpoint_decode_does_not_replace_live_prefix_fences(tmp_path, catalog):
+    with closing(connect(tmp_path / "prefix.sqlite3")) as db:
+        install(db)
+        current = prefix(db, catalog)
+        current.initialize()
+        accepted = current.load()
+        statements = []
+        db.set_trace_callback(statements.append)
+        assert current.load() == accepted
+        assert any("FROM journal_prefix" in statement for statement in statements)
+        db.execute("UPDATE journal_prefix SET binding=?", (b"replacement",)).close()
+        db.commit()
+        before = snapshot(db)
+        with pytest.raises(StaleJournalPrefix):
+            current.load()
+        assert snapshot(db) == before and not db.in_transaction
+
+
 class PrefixCursor(sqlite3.Cursor):
     closed = False
 
