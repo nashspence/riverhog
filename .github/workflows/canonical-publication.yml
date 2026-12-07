@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      SHARED_REVISION: 3231e3785325387b3babb5862cf2fe005058ffa9
+      SHARED_REVISION: 64bde99994e4f1aac5ec5ba6af82e9f85613f41d
       APPROVED_AUTHORITY_REVISION: 627eb74ba7c77c218e442cfc005b328a98591de6
       CANDIDATE_REVISION: ${{ inputs.candidate }}
       COHORT_CONFIGURATION: ${{ inputs.configuration }}
@@ -107,7 +107,7 @@ jobs:
             *) exit 2 ;;
           esac
           set +e
-          sudo --preserve-env=HOME,PATH,GH_TOKEN,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,RUNNER_ARCH,ImageOS,ImageVersion,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_SHA,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_EVENT_NAME,RUNNER_NAME "$PARENT_PYTHON" -I -B -m all_policy performance --authority "$GITHUB_WORKSPACE/authority" --approved-revision "$APPROVED_AUTHORITY_REVISION" --repository nashspence/riverhog --subject "$GITHUB_WORKSPACE/candidate" --storage "public-linux-x64-4cpu-prepared-ext4-v2=$root_a" "${selected[@]}" > "$CONTROL/performance.json"
+          sudo --preserve-env=HOME,PATH,GH_TOKEN,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,RUNNER_ARCH,ImageOS,ImageVersion,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_SHA,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_EVENT_NAME,RUNNER_NAME "$PARENT_PYTHON" -I -B -m all_policy performance --authority "$GITHUB_WORKSPACE/authority" --approved-revision "$APPROVED_AUTHORITY_REVISION" --repository nashspence/riverhog --subject "$GITHUB_WORKSPACE/candidate" --diagnostics "$CONTROL/operation-diagnostics.json" --storage "public-linux-x64-4cpu-prepared-ext4-v2=$root_a" "${selected[@]}" > "$CONTROL/performance.json"
           original_status=$?
           printf '{"exit_code":%s}\n' "$original_status" > "$CONTROL/performance-exit.json"
           exit "$original_status"
