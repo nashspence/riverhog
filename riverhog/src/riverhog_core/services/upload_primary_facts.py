@@ -307,8 +307,10 @@ class _PrimaryIndex:
     def _storage_profile(connection: sqlite3.Connection) -> None:
         if _one(connection, "PRAGMA journal_mode=DELETE") != ("delete",):
             raise Conflict("primary preparation SQLite journal profile changed")
-        _write(connection, "PRAGMA synchronous=FULL")
-        _write(connection, "PRAGMA fullfsync=ON")
+        # Only this process owns these disposable indexes. A new owner retires
+        # their namespace and rebuilds facts from the currently sealed source;
+        # stable-storage synchronization cannot supply a reusable checkpoint.
+        _write(connection, "PRAGMA synchronous=OFF")
 
     def close(self) -> None:
         """Do not release a slot until both original connection receipts exist."""
