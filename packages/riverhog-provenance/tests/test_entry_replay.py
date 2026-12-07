@@ -624,6 +624,9 @@ def test_native_batch_spans_child_work_within_one_aggregate_grant(
         assert len(grants) > 1
         if phase == "entry":
             assert grants[:2] == [1, 1]
+        elif phase == "finish":
+            assert grants[:3] == [1, 1, 1]
+            assert 8 in grants
         assert all(1 <= grant < 64 for grant in grants)
         assert sum(grants) <= 64
         assert after == current.ledger.load()
