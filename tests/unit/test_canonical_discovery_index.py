@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 import uuid
 
 import pytest
@@ -52,9 +53,10 @@ from riverhog_provenance import (
 )
 from riverhog_provenance import history as history_owner
 from riverhog_provenance_contracts import ContractCatalog
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
+from tests.support.canonical_discovery import native_profile_fixture
 from tests.support.member_history import member_history_selection_fixture
 
 
@@ -381,4 +383,161 @@ def test_initial_catalog_publication_waits_for_exact_canonical_index(
                 )
                 > 0
             )
+    engine.dispose()
+
+
+def _literal_chunk_snapshot(strings: int):
+    fixture = native_profile_fixture(
+        {str(i): "MiXeD-Ä-" + str(i) + ("Z" * 5000 if i % 127 == 0 else "") for i in range(strings)}
+        | {"false": False, "true": True, "negative": -7, "positive": 7},
+        {"type": "object"},
+    )
+    return validate_journal(fixture.raw, catalog=fixture.catalog)
+
+
+def _stage_chunk_snapshot(session: Session, summary) -> str:
+    session.add(_collection())
+    session.commit()
+    build_id = begin_index_build(session, collection_id=1)
+    session.commit()
+    stage_snapshot_header(session, build_id=build_id, summary=summary)
+    for start in range(0, len(summary.frames), 128):
+        stage_entry_page(session, build_id=build_id, summary=summary, start=start)
+    session.commit()
+    return build_id
+
+
+@pytest.mark.parametrize("strings", [0, 127, 129, 385])
+def test_index_value_batches_preserve_typed_scalars_and_literals_with_portable_bind_limits(strings):
+    from riverhog_core.canonical_discovery_extraction import ascii_fold, literal_chunks
+
+    engine = create_catalog_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    summary = _literal_chunk_snapshot(strings)
+    rows = tuple(iter_index_assertions(summary))
+    statements = {"values": [], "text_chunks": []}
+
+    def observed(_connection, _cursor, statement, parameters, _context, executemany):
+        for name, binds in (("values", 10), ("text_chunks", 7)):
+            if statement.startswith("INSERT INTO collection_provenance_index_" + name):
+                if executemany:
+                    assert all(len(row) == binds for row in parameters)
+                    statements[name].append((len(parameters), binds))
+                else:
+                    statements[name].append((1, len(parameters)))
+
+    event.listen(engine, "before_cursor_execute", observed)
+    with Session(engine) as session:
+        session.connection().connection.driver_connection.setlimit(
+            sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999
+        )
+        build_id = _stage_chunk_snapshot(session, summary)
+        stage_assertion_page(session, build_id=build_id, rows=rows)
+        session.commit()
+        expected = []
+        expected_values = []
+        scalar_types = {type(None): "null", bool: "boolean", int: "integer", str: "string"}
+        for row in rows:
+            for value_ordinal, posting in enumerate(row.postings):
+                value = posting.value
+                text = value if type(value) is str else None
+                expected_values.append(
+                    (
+                        row.row_key,
+                        value_ordinal,
+                        posting.pointer,
+                        posting.representation,
+                        scalar_types[type(value)],
+                        posting.source_value_sha256,
+                        canonical_json_bytes(value),
+                        text,
+                        None if text is None else ascii_fold(text),
+                    )
+                )
+                if type(posting.value) is not str or posting.representation == "exact-bytes":
+                    continue
+                for ordinal, (offset, text) in enumerate(literal_chunks(posting.value)):
+                    expected.append(
+                        (row.row_key, value_ordinal, ordinal, offset, text, ascii_fold(text))
+                    )
+        table = CollectionProvenanceIndexTextChunkRecord
+        actual = list(
+            session.execute(
+                select(
+                    table.row_key,
+                    table.value_ordinal,
+                    table.chunk_ordinal,
+                    table.codepoint_offset,
+                    table.text_chunk,
+                    table.folded_chunk,
+                )
+            ).tuples()
+        )
+        assert sorted(actual) == sorted(expected)
+        values = CollectionProvenanceIndexValueRecord
+        actual_values = list(
+            session.execute(
+                select(
+                    values.row_key,
+                    values.ordinal,
+                    values.pointer,
+                    values.representation,
+                    values.scalar_type,
+                    values.source_value_sha256,
+                    values.exact_json,
+                    values.text_value,
+                    values.folded_text,
+                )
+            ).tuples()
+        )
+        assert sorted(actual_values) == sorted(expected_values)
+        assert {row[4] for row in actual_values} == {"boolean", "integer", "string"}
+        for name, binds_per_row, expected_count in (
+            ("values", 10, len(expected_values)),
+            ("text_chunks", 7, len(expected)),
+        ):
+            assert statements[name] and all(
+                0 < count <= 256 and 0 < binds <= 999 for count, binds in statements[name]
+            )
+            assert (
+                sum(count * binds // binds_per_row for count, binds in statements[name])
+                == expected_count
+            )
+            statements[name].clear()
+        stage_assertion_page(session, build_id=build_id, rows=rows)
+        session.commit()
+        assert not any(statements.values())
+        assert session.scalar(select(func.count()).select_from(table)) == len(expected)
+        begin_index_build(session, collection_id=1)
+        session.commit()
+        with pytest.raises(StaleIndexBuild, match="fence"):
+            stage_assertion_page(session, build_id=build_id, rows=rows)
+        assert not any(statements.values())
+    engine.dispose()
+
+
+def test_index_value_batches_rollback_with_their_original_assertions():
+    engine = create_catalog_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    summary = _literal_chunk_snapshot(385)
+    with Session(engine) as session:
+        build_id = _stage_chunk_snapshot(session, summary)
+        stage_assertion_page(session, build_id=build_id, rows=tuple(iter_index_assertions(summary)))
+        assert (
+            session.scalar(
+                select(func.count()).select_from(CollectionProvenanceIndexTextChunkRecord)
+            )
+            > 256
+        )
+        assert (
+            session.scalar(select(func.count()).select_from(CollectionProvenanceIndexValueRecord))
+            > 256
+        )
+        session.rollback()
+        for table in (
+            CollectionProvenanceIndexAssertionRecord,
+            CollectionProvenanceIndexValueRecord,
+            CollectionProvenanceIndexTextChunkRecord,
+        ):
+            assert session.scalar(select(func.count()).select_from(table)) == 0
     engine.dispose()
