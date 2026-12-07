@@ -14,6 +14,7 @@ import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from riverhog_canonical_json import canonical_json_bytes
@@ -464,6 +465,19 @@ class PrefixState:
 
     @classmethod
     def from_json(cls, raw: str) -> PrefixState:
+        # Admit the cache key before hashing it. Decoding has no external
+        # state, and every cached field is immutable and bounded by this codec.
+        if type(raw) is not str or len(raw) > _CHECKPOINT_CHARACTERS:
+            return cls._decode(raw)
+        return cls._decode_cached(raw)
+
+    @classmethod
+    @lru_cache(maxsize=1)
+    def _decode_cached(cls, raw: str) -> PrefixState:
+        return cls._decode(raw)
+
+    @classmethod
+    def _decode(cls, raw: str) -> PrefixState:
         try:
             if type(raw) is not str or len(raw) > _CHECKPOINT_CHARACTERS:
                 raise ValueError("prefix checkpoint exceeds its fixed shape")
