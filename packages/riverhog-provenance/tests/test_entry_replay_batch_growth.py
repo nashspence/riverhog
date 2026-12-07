@@ -68,9 +68,10 @@ def entry_inputs(current, state, width, *, cold):
 def input_envelope(current, before, budget, *, cold):
     """Derive caps before execution from this admitted first-entry shape.
 
-    Admission writes one preparation header. Its first useful plan can add only
-    the journal and entry identities and remove existing changed-row keys. It
-    cannot enter a later child family before its conservative grant is consumed.
+    Admission and the fixed journal/entry transitions each cost one grant. The
+    changes phase consumes the remaining grant, so this call visits at most four
+    preparation steps and cannot enter a later child family. Only its header and
+    two identities can be added; existing changed-row keys can be removed.
     Neither caps nor call counts use a resulting trace or observed work maximum.
     """
     original = snapshot(current.db)
@@ -86,7 +87,11 @@ def input_envelope(current, before, budget, *, cold):
     values = {"metadata_row_octets": width, "row_budget": budget.rows}
     children = dict(growth_binding(EntryReplay.advance).delegates)
     for tag, operation in children.items():
-        calls = 2 if tag == "child" else int(tag in {"load", "entry", "fence", "publication"})
+        calls = (
+            min(budget.rows, 4)
+            if tag == "child"
+            else int(tag in {"load", "entry", "fence", "publication"})
+        )
         values[tag + "_calls"] = calls
         for dimension in growth_binding(operation).declaration.dimensions:
             name = dimension.name
@@ -234,14 +239,23 @@ def batch_sample(journal, catalog, numeric_policy, *, quantum, cold, refuse=Fals
         assert result.prefix == before.prefix
         assert not current.db.in_transaction
         children = sample["delegates"]["child"]
-        assert len(children) == 2 and children[0]["dimensions"] != children[1]["dimensions"]
+        assert len(children) == min(quantum, 4)
+        assert children[0]["dimensions"] != children[1]["dimensions"]
         assert children[0]["dimensions"]["entry_admission_calls"] == 1
-        assert children[1]["dimensions"]["entry_planning_calls"] == 1
+        assert all(item["dimensions"]["entry_planning_calls"] == 1 for item in children[1:])
+        assert children[1]["dimensions"]["entry_planning_row_budget"] == 1
+        if quantum > 2:
+            assert children[2]["dimensions"]["entry_planning_row_budget"] == 1
+            assert children[3]["dimensions"]["entry_planning_row_budget"] == quantum - 3
         assert all(
             not item["delegates"]["fence"] and not item["delegates"]["publication"]
             for item in children
         )
-        assert sample["metrics"]["phase_attempts"] == sample["metrics"]["phase_calls"] == 2
+        assert (
+            sample["metrics"]["phase_attempts"]
+            == sample["metrics"]["phase_calls"]
+            == min(quantum, 4)
+        )
         assert sample["metrics"]["granted_rows"] == quantum
         assert sample["metrics"]["frame_restorations"] == int(cold)
         if refuse:

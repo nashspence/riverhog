@@ -560,7 +560,12 @@ def dimensions_for(current, case, *, cold_child, cold_row, budget):
         assert current.db.total_changes == changed
     retained = None if admission else child.load()
     done = not admission and retained.done
-    child_rows = min(8, budget.rows) if family in {"generic", "finish"} else budget.rows
+    if family == "entry" and retained is not None and retained.phase in {"journal", "entry"}:
+        child_rows = 1
+    elif family in {"generic", "finish"}:
+        child_rows = min(8, budget.rows)
+    else:
+        child_rows = budget.rows
     header = tuple(
         rows
         for name, rows in original.items()
