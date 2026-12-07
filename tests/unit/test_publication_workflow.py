@@ -239,6 +239,11 @@ def test_original_performance_exit_and_explicit_selection_are_preserved(
     assert result.returncode == status
     assert json.loads((control / "performance-exit.json").read_text()) == {"exit_code": status}
     args = _calls(config)[0]["args"]
+    diagnostics = Path(args[args.index("--diagnostics") + 1])
+    assert diagnostics == control / "operation-diagnostics.json"
+    assert not diagnostics.is_relative_to(controls[1])
+    assert not diagnostics.is_relative_to(controls[2])
+    assert json.loads((control / "performance.json").read_text()) == {"operation": "performance"}
     selected = [args[index + 1] for index, item in enumerate(args) if item == "--operation"]
     assert selected == (
         ["publish16_p1_warm_core", "publish16_p1_cold_core"] if configuration == "core" else []
