@@ -90,6 +90,12 @@ CREATE TABLE catalog_events (
 	CONSTRAINT ck_catalog_events_tag_set_identity_hex CHECK (length(tag_set_identity) = 64 AND lower(tag_set_identity) = tag_set_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(tag_set_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 );
 
+CREATE INDEX ix_catalog_events_after_tag_revision ON catalog_events (collection_id, after_tag_revision);
+
+CREATE INDEX ix_catalog_events_before_tag_revision ON catalog_events (collection_id, before_tag_revision);
+
+CREATE INDEX ix_catalog_events_tag_revision ON catalog_events (collection_id, tag_revision);
+
 CREATE INDEX ix_catalog_events_collection ON catalog_events (collection_id, sequence);
 
 CREATE INDEX ix_catalog_events_committed ON catalog_events (committed_at, revision);
@@ -2070,6 +2076,8 @@ CREATE TABLE collection_tag_publication_frontier (
 	CONSTRAINT ck_collection_tag_publication_frontier_head_identity_hex CHECK (length(head_identity) = 64 AND lower(head_identity) = head_identity AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(head_identity, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = ''),
 	CONSTRAINT ck_collection_tag_publication_frontier_node_digest_hex CHECK (length(node_digest) = 64 AND lower(node_digest) = node_digest AND replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(node_digest, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '') = '')
 );
+
+CREATE INDEX ix_collection_tag_publication_frontier_head ON collection_tag_publication_frontier (head_identity, expanded, collection_id, store);
 
 CREATE INDEX ix_collection_tag_publication_frontier_node ON collection_tag_publication_frontier (node_digest);
 

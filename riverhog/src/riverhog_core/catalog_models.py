@@ -1358,6 +1358,13 @@ class CollectionTagPublicationFrontierRecord(Base):
             "node_digest",
         ),
         Index("ix_collection_tag_publication_frontier_node", "node_digest"),
+        Index(
+            "ix_collection_tag_publication_frontier_head",
+            "head_identity",
+            "expanded",
+            "collection_id",
+            "store",
+        ),
     )
 
 
@@ -1716,6 +1723,9 @@ class CatalogEventRecord(Base):
         Index("ix_catalog_events_published", "published", "sequence"),
         Index("ix_catalog_events_revision", "revision"),
         Index("ix_catalog_events_committed", "committed_at", "revision"),
+        Index("ix_catalog_events_tag_revision", "collection_id", "tag_revision"),
+        Index("ix_catalog_events_before_tag_revision", "collection_id", "before_tag_revision"),
+        Index("ix_catalog_events_after_tag_revision", "collection_id", "after_tag_revision"),
         CheckConstraint(
             "revision IS NULL OR revision > 0",
             name="ck_catalog_events_revision",
