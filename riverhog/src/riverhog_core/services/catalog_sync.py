@@ -70,6 +70,7 @@ from riverhog_core.runtime_config import RuntimeConfig
 
 _CURSOR_DOMAIN = b"riverhog-catalog-sync-cursor/v1\x00"
 _CursorMode = Literal["catalog", "changes"]
+_TAG_HISTORY_LOCK_ROWS = 128
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,7 +163,9 @@ def _tag_history_search_rows(
             )
     candidates = search.candidates[family]
     while candidates:
-        keys = [candidates.popleft() for _ in range(min(limit, len(candidates)))]
+        keys = [
+            candidates.popleft() for _ in range(min(limit, len(candidates), _TAG_HISTORY_LOCK_ROWS))
+        ]
         search.lock_candidates += len(keys)
         selected_keys = (
             columns[0].in_([key[0] for key in keys])
@@ -901,32 +904,41 @@ def _reap_unreferenced_tag_history_rows(
                 select(1).where(CollectionRecord.id == CollectionTagVisibilityRecord.collection_id)
             ),
         ),
-        ~exists(
-            select(1).where(
-                CatalogEventRecord.collection_id == CollectionTagVisibilityRecord.collection_id,
+        ~case(
+            (
+                CollectionTagVisibilityRecord.end_revision.is_(None),
                 or_(
-                    and_(
-                        CatalogEventRecord.before_tag_revision.is_not(None),
-                        CatalogEventRecord.before_tag_revision
-                        >= CollectionTagVisibilityRecord.start_revision,
-                        or_(
-                            CollectionTagVisibilityRecord.end_revision.is_(None),
-                            CatalogEventRecord.before_tag_revision
-                            < CollectionTagVisibilityRecord.end_revision,
-                        ),
-                    ),
-                    and_(
-                        CatalogEventRecord.after_tag_revision.is_not(None),
-                        CatalogEventRecord.after_tag_revision
-                        >= CollectionTagVisibilityRecord.start_revision,
-                        or_(
-                            CollectionTagVisibilityRecord.end_revision.is_(None),
-                            CatalogEventRecord.after_tag_revision
-                            < CollectionTagVisibilityRecord.end_revision,
-                        ),
-                    ),
+                    *(
+                        exists(
+                            select(1).where(
+                                CatalogEventRecord.collection_id
+                                == CollectionTagVisibilityRecord.collection_id,
+                                column >= CollectionTagVisibilityRecord.start_revision,
+                            )
+                        )
+                        for column in (
+                            CatalogEventRecord.before_tag_revision,
+                            CatalogEventRecord.after_tag_revision,
+                        )
+                    )
                 ),
-            )
+            ),
+            else_=or_(
+                *(
+                    exists(
+                        select(1).where(
+                            CatalogEventRecord.collection_id
+                            == CollectionTagVisibilityRecord.collection_id,
+                            column >= CollectionTagVisibilityRecord.start_revision,
+                            column < CollectionTagVisibilityRecord.end_revision,
+                        )
+                    )
+                    for column in (
+                        CatalogEventRecord.before_tag_revision,
+                        CatalogEventRecord.after_tag_revision,
+                    )
+                )
+            ),
         ),
     )
     visibility_rows = _tag_history_search_rows(

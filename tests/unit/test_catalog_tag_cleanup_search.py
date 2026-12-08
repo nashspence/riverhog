@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
+import time
 from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -13,8 +16,12 @@ from riverhog_core.catalog_db import (
     session_scope,
 )
 from riverhog_core.catalog_models import (
+    CatalogEventRecord,
+    CollectionRecord,
+    CollectionTagMutationNodeReferenceRecord,
     CollectionTagNodeRecord,
     CollectionTagRevisionRecord,
+    CollectionTagVisibilityRecord,
 )
 from riverhog_core.runtime_config import RuntimeConfig
 from riverhog_protocol.collection_tags import CollectionTagSet, MemoryCollectionTagNodeStore
@@ -22,6 +29,7 @@ from sqlalchemy import event, func, select
 
 from tests.unit.db_helpers import sqlite_url
 from tests.unit.test_catalog_tag_cleanup_growth import STAMP, _live_roots
+from tests.unit.test_collection_tags import _principal, _service
 
 
 def _catalog(
@@ -213,3 +221,159 @@ def test_positive_action_loops_share_one_node_candidate_page(tmp_path: Path, mon
     finally:
         event.remove(engine, "before_cursor_execute", query)
         engine.dispose()
+
+
+def test_closed_visibility_lookup_ignores_newer_history_and_uses_portable_lock_batches(
+    tmp_path: Path, record_property
+) -> None:
+    work = []
+    for history in (16, 512):
+        service, factory, _store = _service(tmp_path / f"history-{history}.sqlite3")
+        engine = factory.kw["bind"]
+        principal = _principal("source:camera", "workflow:archive")
+
+        def mutate(number: int, *, factory=factory, service=service, principal=principal) -> None:
+            with session_scope(factory) as session:
+                collection = session.get(CollectionRecord, 1)
+                assert collection is not None
+                revision, identity = collection.tag_revision, collection.tag_set_identity
+            result = (service.add if number % 2 == 0 else service.remove)(
+                1,
+                tag="workflow:archive",
+                operation_id=f"closed-interval-{number}",
+                expected_revision=revision,
+                expected_tag_set_identity=identity,
+                principal=principal,
+            )
+            assert result["changed"] is True
+
+        try:
+            for number in range(16):
+                mutate(number)
+            config = RuntimeConfig.for_testing(
+                database_url=str(engine.url),
+                browse_token_signing_key="closed-interval-test-key-00000000",
+                catalog_sync_history_retention=timedelta(seconds=1),
+                browse_token_lifetime=timedelta(seconds=1),
+                catalog_sync_bootstrap_lifetime=timedelta(seconds=1),
+                catalog_sync_cursor_lifetime=timedelta(seconds=1),
+            )
+            short_retention = catalog_sync.SqlAlchemyCatalogSyncService(
+                config, session_factory=factory
+            )
+            time.sleep(1.1)
+            assert short_retention.reap_expired_history(limit=16) == 16
+            for number in range(16, 16 + history):
+                mutate(number)
+
+            # Expiry consumed its entire allowance, leaving the old intervals.
+            # Receive construction references and retire revisions without yet
+            # reaching visibility cleanup. Larger accepted allowances must be
+            # split into statements within SQLite's portable bind budget.
+            bind_counts = []
+
+            def observe_binds(
+                connection,
+                cursor,
+                statement,
+                parameters,
+                context,
+                executemany,
+                *,
+                bind_counts=bind_counts,
+            ):
+                if not executemany:
+                    bind_counts.append(len(parameters))
+
+            with session_scope(factory) as session:
+                db = session.connection().connection.driver_connection
+                db.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+                references = session.scalar(
+                    select(func.count()).select_from(CollectionTagMutationNodeReferenceRecord)
+                )
+                assert references is not None
+                visibility = session.scalar(
+                    select(func.count()).select_from(CollectionTagVisibilityRecord)
+                )
+                event.listen(session.connection(), "before_cursor_execute", observe_binds)
+                try:
+                    prepared = catalog_sync._reap_unreferenced_tag_history(
+                        session,
+                        limit=references + 16,
+                        cleanup_before="0001-01-01T00:00:00.000000000Z",
+                        cleanup_started_at=STAMP,
+                    )
+                finally:
+                    event.remove(session.connection(), "before_cursor_execute", observe_binds)
+                assert prepared.changed_rows == references + 16
+                assert max(bind_counts) <= 999
+                assert (
+                    session.scalar(select(func.count()).select_from(CollectionTagVisibilityRecord))
+                    == visibility
+                )
+                assert (
+                    session.scalar(select(func.count()).select_from(CatalogEventRecord)) == history
+                )
+
+            instructions = 0
+            observed = []
+
+            def step():
+                nonlocal instructions
+                instructions += 1
+                return 0
+
+            def query(
+                connection,
+                cursor,
+                statement,
+                parameters,
+                context,
+                executemany,
+                *,
+                observed=observed,
+            ):
+                db = connection.connection.driver_connection
+                selected = (
+                    " AS tag_history_eligible" in statement
+                    and "FROM collection_tag_visibility" in statement
+                )
+                db.set_progress_handler(step if selected else None, 1)
+                if selected:
+                    observed.append((statement, parameters))
+
+            event.listen(engine, "before_cursor_execute", query)
+            try:
+                with session_scope(factory) as session:
+                    metrics = catalog_sync._reap_unreferenced_tag_history(
+                        session,
+                        limit=4,
+                        cleanup_before="0001-01-01T00:00:00.000000000Z",
+                        cleanup_started_at=STAMP,
+                    )
+                    db = session.connection().connection.driver_connection
+                    db.set_progress_handler(None, 0)
+                    assert not list(db.execute("PRAGMA foreign_key_check"))
+                    assert (
+                        session.scalar(select(func.count()).select_from(CatalogEventRecord))
+                        == history
+                    )
+                    assert len(observed) == 1
+                    statement, parameters = observed[0]
+                    plans = [
+                        row[3] for row in db.execute("EXPLAIN QUERY PLAN " + statement, parameters)
+                    ]
+                    for column in ("before_tag_revision", "after_tag_revision"):
+                        assert any(f"{column}>? AND {column}<?" in plan for plan in plans)
+            finally:
+                event.remove(engine, "before_cursor_execute", query)
+            assert metrics.changed_rows == metrics.deleted_rows == 4
+            assert metrics.candidate_rows <= 8 * 4
+            work.append(instructions)
+            record_property(
+                f"closed_visibility_history_{history}",
+                {"SQLite_VM": instructions, "maximum_statement_binds": max(bind_counts)},
+            )
+        finally:
+            engine.dispose()
+    assert 0 < work[1] <= work[0] + 100
