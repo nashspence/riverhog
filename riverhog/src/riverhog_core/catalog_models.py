@@ -467,6 +467,7 @@ class CollectionTagRevisionRecord(Base):
             "collection_id",
             "revision",
         ),
+        Index("ix_collection_tag_revisions_root", "root_sha256"),
     )
 
 

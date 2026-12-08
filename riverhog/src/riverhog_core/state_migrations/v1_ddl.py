@@ -793,6 +793,9 @@ CREATE TABLE collection_tag_revisions (
 CREATE INDEX ix_collection_tag_revisions_cleanup ON collection_tag_revisions (cleanup_started_at, collection_id, revision)
     """.strip(),
     """
+CREATE INDEX ix_collection_tag_revisions_root ON collection_tag_revisions (root_sha256)
+    """.strip(),
+    """
 CREATE TABLE collection_upload_copy_intents (
 	collection_id INTEGER NOT NULL,
 	destination_store VARCHAR NOT NULL,
@@ -3514,6 +3517,9 @@ CREATE TABLE collection_tag_revisions (
     """.strip(),
     """
 CREATE INDEX ix_collection_tag_revisions_cleanup ON collection_tag_revisions (cleanup_started_at, collection_id, revision)
+    """.strip(),
+    """
+CREATE INDEX ix_collection_tag_revisions_root ON collection_tag_revisions (root_sha256)
     """.strip(),
     """
 CREATE TABLE collection_upload_copy_intents (
