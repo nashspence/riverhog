@@ -411,25 +411,60 @@ def stage_membership_page(
     _require_pending(session, build_id)
     if not 1 <= len(rows) <= 1024 or len(set(rows)) != len(rows):
         raise ValueError("discovery membership page is empty, repeated or too large")
-    for artifact_id, row_key, scope in rows:
-        if scope not in {"member", "input-history", "collection", "recorded-history"}:
-            raise ValueError("discovery relevance scope is invalid")
-        if session.get(CollectionProvenanceIndexMemberRecord, (build_id, artifact_id)) is None:
-            raise StaleIndexBuild("membership has no exact staged member")
-        if session.get(CollectionProvenanceIndexAssertionRecord, (build_id, row_key)) is None:
-            raise StaleIndexBuild("membership has no exact staged assertion")
-        if (
-            session.get(
-                CollectionProvenanceIndexMembershipRecord,
-                (build_id, artifact_id, row_key, scope),
-            )
-            is None
-        ):
-            session.add(
-                CollectionProvenanceIndexMembershipRecord(
-                    build_id=build_id, artifact_id=artifact_id, row_key=row_key, scope=scope
+    if any(
+        scope not in {"member", "input-history", "collection", "recorded-history"}
+        for _, _, scope in rows
+    ):
+        raise ValueError("discovery relevance scope is invalid")
+    member = CollectionProvenanceIndexMemberRecord
+    assertion = CollectionProvenanceIndexAssertionRecord
+    membership = CollectionProvenanceIndexMembershipRecord
+    insert = cast(Table, membership.__table__).insert()
+    for start in range(0, len(rows), _INDEX_INSERT_ROWS):
+        batch = rows[start : start + _INDEX_INSERT_ROWS]
+        by_member: dict[str, set[str]] = {}
+        for artifact_id, row_key, _ in batch:
+            by_member.setdefault(artifact_id, set()).add(row_key)
+        staged_members = set(
+            session.scalars(
+                select(member.artifact_id).where(
+                    member.build_id == build_id, member.artifact_id.in_(by_member)
                 )
             )
+        )
+        if staged_members != set(by_member):
+            raise StaleIndexBuild("membership has no exact staged member")
+        row_keys = {row_key for _, row_key, _ in batch}
+        staged_assertions = set(
+            session.scalars(
+                select(assertion.row_key).where(
+                    assertion.build_id == build_id, assertion.row_key.in_(row_keys)
+                )
+            )
+        )
+        if staged_assertions != row_keys:
+            raise StaleIndexBuild("membership has no exact staged assertion")
+        existing: set[tuple[str, str, str]] = set()
+        # Keep the full leading primary-key prefix fixed before seeking row keys.
+        # A composite tuple-IN can instead scan the retained build on SQLite.
+        for artifact_id, keys in by_member.items():
+            existing.update(
+                (artifact_id, row_key, scope)
+                for row_key, scope in session.execute(
+                    select(membership.row_key, membership.scope).where(
+                        membership.build_id == build_id,
+                        membership.artifact_id == artifact_id,
+                        membership.row_key.in_(keys),
+                    )
+                )
+            )
+        pending = [
+            dict(build_id=build_id, artifact_id=artifact_id, row_key=row_key, scope=scope)
+            for artifact_id, row_key, scope in batch
+            if (artifact_id, row_key, scope) not in existing
+        ]
+        if pending:
+            session.execute(insert, pending)
 
 
 _DATASET_TABLES = (
