@@ -128,9 +128,7 @@ def _tag_history_search_rows(
     columns = tuple(model.__table__.primary_key.columns)
     if family not in search.candidates:
         position = search.positions.get(family, _TagHistorySearchPosition())
-        statement = select(
-            *columns, case((eligible, True), else_=False).label("tag_history_eligible")
-        ).select_from(model)
+        statement = select(*columns).select_from(model)
         key = columns[0] if len(columns) == 1 else tuple_(*columns)
         if position.after is not None:
             after = position.after[0] if len(columns) == 1 else position.after
@@ -138,7 +136,23 @@ def _tag_history_search_rows(
         if position.upper is not None:
             upper = position.upper[0] if len(columns) == 1 else position.upper
             statement = statement.where(key <= upper)
-        rows = list(session.execute(statement.order_by(*columns).limit(search.limit)))
+        # Receive the narrow ordered key page before evaluating eligibility.
+        # A bounded projection can otherwise scan and sort the remaining range.
+        page = statement.order_by(*columns).limit(search.limit).subquery("tag_history_candidates")
+        eligibility = (
+            select(case((eligible, True), else_=False))
+            .select_from(model)
+            .where(*(column == page.c[column.key] for column in columns))
+            .correlate(page)
+            .scalar_subquery()
+        )
+        rows = list(
+            session.execute(
+                select(*page.c, eligibility.label("tag_history_eligible"))
+                .select_from(page)
+                .order_by(*page.c)
+            )
+        )
         search.examined_rows += len(rows)
         search.page_queries += 1
         search.candidates[family] = deque(tuple(row[:-1]) for row in rows if row[-1])
