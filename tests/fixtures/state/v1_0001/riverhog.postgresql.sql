@@ -710,6 +710,8 @@ CREATE TABLE collection_tag_revisions (
 
 CREATE INDEX ix_collection_tag_revisions_cleanup ON collection_tag_revisions (cleanup_started_at, collection_id, revision);
 
+CREATE INDEX ix_collection_tag_revisions_root ON collection_tag_revisions (root_sha256);
+
 CREATE TABLE collection_upload_copy_intents (
 	collection_id BIGINT NOT NULL,
 	destination_store VARCHAR NOT NULL,
