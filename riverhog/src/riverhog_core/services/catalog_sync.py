@@ -776,16 +776,20 @@ def _reap_unreferenced_tag_history_rows(
         .where(
             CollectionTagRevisionRecord.cleanup_started_at.is_(None),
             CollectionTagRevisionRecord.revision != CollectionRecord.tag_revision,
-            ~exists(
-                select(1).where(
-                    CatalogEventRecord.collection_id == CollectionTagRevisionRecord.collection_id,
-                    or_(
-                        CatalogEventRecord.tag_revision == CollectionTagRevisionRecord.revision,
-                        CatalogEventRecord.before_tag_revision
-                        == CollectionTagRevisionRecord.revision,
-                        CatalogEventRecord.after_tag_revision
-                        == CollectionTagRevisionRecord.revision,
-                    ),
+            ~or_(
+                *(
+                    exists(
+                        select(1).where(
+                            CatalogEventRecord.collection_id
+                            == CollectionTagRevisionRecord.collection_id,
+                            column == CollectionTagRevisionRecord.revision,
+                        )
+                    )
+                    for column in (
+                        CatalogEventRecord.tag_revision,
+                        CatalogEventRecord.before_tag_revision,
+                        CatalogEventRecord.after_tag_revision,
+                    )
                 )
             ),
         )

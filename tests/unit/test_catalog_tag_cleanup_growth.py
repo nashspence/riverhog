@@ -4,15 +4,20 @@ import hashlib
 import sqlite3
 
 import pytest
-from riverhog_core.catalog_db import Base, create_catalog_engine
+from riverhog_core.catalog_db import Base, create_catalog_engine, session_scope
 from riverhog_core.catalog_models import (
+    CatalogEventRecord,
+    CollectionArchiveCopyRecord,
     CollectionRecord,
     CollectionTagMembershipRecord,
     CollectionTagNodeRecord,
+    CollectionTagPublicationFrontierRecord,
+    CollectionTagPublishedNodeRecord,
     CollectionTagRecord,
     CollectionTagRevisionRecord,
 )
 from riverhog_core.services.catalog_sync import _reap_unreferenced_tag_history
+from riverhog_core.services.collection_tags import ensure_tag_publication_for_copy
 from riverhog_protocol.collection_tags import (
     CollectionTagHeadDocument,
     CollectionTagSet,
@@ -21,8 +26,11 @@ from riverhog_protocol.collection_tags import (
     collection_tag_sha256,
     decode_collection_tag_node,
 )
-from sqlalchemy import event
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
+
+from tests.unit.storage_incarnation_fixtures import seed_storage_incarnation
+from tests.unit.test_collection_tags import _principal, _service
 
 STAMP = "2026-01-01T00:00:00.000000000Z"
 
@@ -164,3 +172,202 @@ def test_live_root_ownership_seeks_do_not_multiply_by_unrelated_current_revision
         finally:
             engine.dispose()
     assert work[1] == work[0]
+
+
+def _publication_owners(
+    session: Session, *, unrelated_roots: int, owners: int, published: bool
+) -> None:
+    incarnation = seed_storage_incarnation(session, "archive", "archive")
+    for identity in range(unrelated_roots + 1, unrelated_roots + owners + 1):
+        collection = session.get(CollectionRecord, identity)
+        assert collection is not None
+        prefix = f"archives/fixture-{identity}"
+        session.add(
+            CollectionArchiveCopyRecord(
+                collection_id=identity,
+                store="archive",
+                incarnation_id=incarnation,
+                state="uploaded",
+                archive_storage_prefix=prefix,
+                last_uploaded_at=STAMP,
+                last_verified_at=STAMP,
+            )
+        )
+        session.flush()
+        publication = ensure_tag_publication_for_copy(
+            session, collection=collection, store_name="archive"
+        )
+        frontier = session.get(
+            CollectionTagPublicationFrontierRecord,
+            (identity, "archive", collection.tag_head_identity, collection.tag_root_sha256),
+        )
+        assert frontier is not None
+        assert not frontier.expanded and not frontier.published
+        if published:
+            digest = hashlib.sha256(b"fixture ciphertext").hexdigest()
+            frontier.expanded = True
+            frontier.published = True
+            publication.published_revision = collection.tag_revision
+            publication.published_tag_set_identity = collection.tag_set_identity
+            publication.published_head_identity = collection.tag_head_identity
+            publication.state = "published"
+            publication.next_attempt_at = None
+            publication.head_object_path = f"{prefix}/head"
+            publication.head_provider_revision = "fixture-head"
+            publication.head_stored_bytes = len(b"fixture ciphertext")
+            publication.head_stored_sha256 = digest
+            publication.published_at = STAMP
+            session.add(
+                CollectionTagPublishedNodeRecord(
+                    collection_id=identity,
+                    store="archive",
+                    node_digest=collection.tag_root_sha256,
+                    object_path=f"{prefix}/node",
+                    provider_revision="fixture-node",
+                    stored_bytes=len(b"fixture ciphertext"),
+                    stored_sha256=digest,
+                    published_at=STAMP,
+                )
+            )
+    session.commit()
+    assert (
+        session.scalar(select(func.count()).select_from(CollectionTagPublicationFrontierRecord))
+        == owners
+    )
+    assert session.scalar(select(func.count()).select_from(CollectionTagPublishedNodeRecord)) == (
+        owners if published else 0
+    )
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize("unrelated_roots", [16, 128])
+def test_cleanup_node_ownership_work_is_linear_in_roots_and_publication_rows(
+    published, unrelated_roots
+):
+    for owners in (16, 1024):
+        engine = create_catalog_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        try:
+            with Session(engine) as session:
+                _live_roots(session, roots=unrelated_roots + owners, empty_collections=0)
+                _publication_owners(
+                    session,
+                    unrelated_roots=unrelated_roots,
+                    owners=owners,
+                    published=published,
+                )
+                _root_ownership_work(session, roots=unrelated_roots + owners)
+        finally:
+            engine.dispose()
+
+
+def _retained_history_query_work(session: Session) -> dict[str, int]:
+    connection = session.connection()
+    db = connection.connection.driver_connection
+    assert isinstance(db, sqlite3.Connection)
+    assert not list(db.execute("PRAGMA foreign_key_check"))
+    before = hashlib.sha256("\n".join(db.iterdump()).encode()).digest()
+    changes = db.total_changes
+    instructions = {"construction": 0, "revision": 0, "visibility": 0}
+    observed = {}
+    current = None
+
+    def step():
+        assert current is not None
+        instructions[current] += 1
+        return 0
+
+    def query(connection, cursor, statement, parameters, context, executemany):
+        nonlocal current
+        current = None
+        for family, marker in (
+            ("construction", "FROM collection_tag_mutation_node_references JOIN"),
+            ("revision", "FROM collection_tag_revisions JOIN collections"),
+            ("visibility", "FROM collection_tag_visibility"),
+        ):
+            if marker in statement:
+                assert family not in observed
+                current = family
+                observed[family] = (statement, parameters)
+                break
+        db.set_progress_handler(step if current is not None else None, 1)
+
+    event.listen(connection, "before_cursor_execute", query)
+    try:
+        metrics = _reap_unreferenced_tag_history(
+            session,
+            limit=1,
+            cleanup_before="0001-01-01T00:00:00.000000000Z",
+            cleanup_started_at=STAMP,
+        )
+    finally:
+        db.set_progress_handler(None, 0)
+        event.remove(connection, "before_cursor_execute", query)
+    assert metrics.selected_rows == metrics.locked_rows == 0
+    assert metrics.changed_rows == metrics.deleted_rows == 0
+    assert db.total_changes == changes
+    assert before == hashlib.sha256("\n".join(db.iterdump()).encode()).digest()
+    assert set(observed) == set(instructions)
+    expected_indexes = {
+        "construction": ("ix_collection_tag_publication_frontier_head",),
+        "revision": (
+            "ix_catalog_events_tag_revision",
+            "ix_catalog_events_before_tag_revision",
+            "ix_catalog_events_after_tag_revision",
+        ),
+        "visibility": (
+            "ix_catalog_events_before_tag_revision",
+            "ix_catalog_events_after_tag_revision",
+        ),
+    }
+    for family, indexes in expected_indexes.items():
+        statement, parameters = observed[family]
+        plans = [row[3] for row in db.execute("EXPLAIN QUERY PLAN " + statement, parameters)]
+        assert all(any(index in plan and "SEARCH" in plan for plan in plans) for index in indexes)
+    return instructions
+
+
+@pytest.mark.parametrize("mutations", [16, 128])
+def test_retained_tag_history_lookups_do_not_multiply_revision_and_event_populations(
+    tmp_path, mutations, record_property
+):
+    service, factory, _store = _service(tmp_path / "catalog.sqlite3")
+    engine = factory.kw["bind"]
+    try:
+        principal = _principal("source:camera", "workflow:archive")
+        for number in range(mutations):
+            with session_scope(factory) as session:
+                collection = session.get(CollectionRecord, 1)
+                assert collection is not None
+                revision = collection.tag_revision
+                identity = collection.tag_set_identity
+            operation = service.add if number % 2 == 0 else service.remove
+            result = operation(
+                1,
+                tag="workflow:archive",
+                operation_id=f"retained-{number}",
+                expected_revision=revision,
+                expected_tag_set_identity=identity,
+                principal=principal,
+            )
+            assert result["changed"] is True
+        with session_scope(factory) as session:
+            prepared = _reap_unreferenced_tag_history(
+                session,
+                limit=1000,
+                cleanup_before="0001-01-01T00:00:00.000000000Z",
+                cleanup_started_at=STAMP,
+            )
+            assert prepared.changed_rows < 1000
+        with session_scope(factory) as session:
+            assert session.scalar(select(func.count()).select_from(CatalogEventRecord)) == mutations
+            assert session.scalar(
+                select(func.count()).select_from(CollectionTagRevisionRecord)
+            ) == (mutations + 1)
+            work = _retained_history_query_work(session)
+            assert all(0 < count <= 100 * mutations + 1000 for count in work.values())
+            record_property(
+                "retained_history_query_work", {"mutations": mutations, "SQLite_VM": work}
+            )
+    finally:
+        engine.dispose()
