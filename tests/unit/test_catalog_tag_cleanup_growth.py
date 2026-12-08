@@ -16,7 +16,7 @@ from riverhog_core.catalog_models import (
     CollectionTagRecord,
     CollectionTagRevisionRecord,
 )
-from riverhog_core.services.catalog_sync import _reap_unreferenced_tag_history
+from riverhog_core.services.catalog_sync import _reap_unreferenced_tag_history, _TagHistorySearch
 from riverhog_core.services.collection_tags import ensure_tag_publication_for_copy
 from riverhog_protocol.collection_tags import (
     CollectionTagHeadDocument,
@@ -126,6 +126,7 @@ def _root_ownership_work(session: Session, *, roots: int) -> int:
     def query(connection, cursor, statement, parameters, context, executemany):
         selected = (
             "FROM collection_tag_nodes" in statement
+            and " AS tag_history_eligible" in statement
             and "ORDER BY collection_tag_nodes.digest" in statement
         )
         db.set_progress_handler(step if selected else None, 1)
@@ -137,6 +138,7 @@ def _root_ownership_work(session: Session, *, roots: int) -> int:
         metrics = _reap_unreferenced_tag_history(
             session,
             limit=1,
+            search=_TagHistorySearch(roots),
             cleanup_before="9999-12-31T23:59:59.999999000Z",
             cleanup_started_at="9999-12-31T23:59:59.999999000Z",
         )
@@ -261,7 +263,7 @@ def test_cleanup_node_ownership_work_is_linear_in_roots_and_publication_rows(
             engine.dispose()
 
 
-def _retained_history_query_work(session: Session) -> dict[str, int]:
+def _retained_history_query_work(session: Session, *, candidates: int) -> dict[str, int]:
     connection = session.connection()
     db = connection.connection.driver_connection
     assert isinstance(db, sqlite3.Connection)
@@ -280,16 +282,20 @@ def _retained_history_query_work(session: Session) -> dict[str, int]:
     def query(connection, cursor, statement, parameters, context, executemany):
         nonlocal current
         current = None
-        for family, marker in (
-            ("construction", "FROM collection_tag_mutation_node_references JOIN"),
-            ("revision", "FROM collection_tag_revisions JOIN collections"),
-            ("visibility", "FROM collection_tag_visibility"),
-        ):
-            if marker in statement:
-                assert family not in observed
-                current = family
-                observed[family] = (statement, parameters)
-                break
+        if " AS tag_history_eligible" in statement:
+            outer = statement.split(" AS tag_history_eligible", 1)[1]
+            if "FROM collection_tag_mutation_node_references" in outer:
+                current = "construction"
+            elif (
+                "FROM collection_tag_revisions" in outer
+                and "collection_tag_revisions.cleanup_started_at IS NULL" in statement
+            ):
+                current = "revision"
+            elif "FROM collection_tag_visibility" in outer:
+                current = "visibility"
+            if current is not None:
+                assert current not in observed
+                observed[current] = (statement, parameters)
         db.set_progress_handler(step if current is not None else None, 1)
 
     event.listen(connection, "before_cursor_execute", query)
@@ -297,6 +303,7 @@ def _retained_history_query_work(session: Session) -> dict[str, int]:
         metrics = _reap_unreferenced_tag_history(
             session,
             limit=1,
+            search=_TagHistorySearch(candidates),
             cleanup_before="0001-01-01T00:00:00.000000000Z",
             cleanup_started_at=STAMP,
         )
@@ -364,7 +371,7 @@ def test_retained_tag_history_lookups_do_not_multiply_revision_and_event_populat
             assert session.scalar(
                 select(func.count()).select_from(CollectionTagRevisionRecord)
             ) == (mutations + 1)
-            work = _retained_history_query_work(session)
+            work = _retained_history_query_work(session, candidates=2 * mutations + 16)
             assert all(0 < count <= 100 * mutations + 1000 for count in work.values())
             record_property(
                 "retained_history_query_work", {"mutations": mutations, "SQLite_VM": work}

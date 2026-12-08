@@ -2751,3 +2751,71 @@ def test_postgres_terminal_metadata_retirement_uses_generic_index_seeks(
                 connection.exec_driver_sql(f"DEALLOCATE {name}")
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("roots", [16, 1024])
+def test_postgres_tag_cleanup_candidate_reads_are_bounded(
+    isolated_database_url: str, roots: int, record_property
+) -> None:
+    from tests.unit.test_catalog_tag_cleanup_growth import _live_roots
+
+    initialize_db(isolated_database_url)
+    factory = make_session_factory(isolated_database_url)
+    engine = factory.kw["bind"]
+    statements = []
+
+    def observed(connection, cursor, statement, parameters, context, executemany):
+        if " AS tag_history_eligible" not in statement:
+            return
+        outer = statement.split(" AS tag_history_eligible", 1)[1]
+        for relation in ("collection_tag_nodes", "collection_tags"):
+            if f"FROM {relation}" in outer:
+                assert not executemany
+                statements.append((relation, statement, dict(parameters)))
+
+    try:
+        with session_scope(factory) as session:
+            _live_roots(session, roots=roots, empty_collections=0)
+        service = SqlAlchemyCatalogSyncService(
+            RuntimeConfig.for_testing(database_url=isolated_database_url),
+            session_factory=factory,
+        )
+        event.listen(engine, "before_cursor_execute", observed)
+        try:
+            assert [service.reap_expired_history(limit=4) for _ in range(2)] == [0, 0]
+        finally:
+            event.remove(engine, "before_cursor_execute", observed)
+        assert len(statements) == 4
+        reads = []
+        with session_scope(factory) as session:
+            for relation, statement, parameters in statements:
+                original = (
+                    session.connection()
+                    .exec_driver_sql(
+                        "EXPLAIN (ANALYZE true, COSTS false, TIMING false, FORMAT JSON) "
+                        + statement,
+                        parameters,
+                    )
+                    .scalar_one()
+                )
+                todo = [original[0]["Plan"]]
+                primary_reads = 0
+                while todo:
+                    node = todo.pop()
+                    todo.extend(node.get("Plans", []))
+                    if node.get("Relation Name") == relation:
+                        visited = (
+                            node.get("Actual Rows", 0)
+                            + node.get("Rows Removed by Filter", 0)
+                            + node.get("Rows Removed by Index Recheck", 0)
+                        ) * node.get("Actual Loops", 0)
+                        assert visited <= 4
+                        primary_reads += visited
+                # Four ordered keys and at most four point eligibility reads.
+                # Count physical table accesses, not overlapping plan parents.
+                assert 0 < primary_reads <= 8
+                reads.append(primary_reads)
+        record_property("retained_roots", roots)
+        record_property("primary_page_and_eligibility_reads", reads)
+    finally:
+        engine.dispose()

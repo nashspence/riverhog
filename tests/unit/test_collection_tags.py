@@ -54,6 +54,7 @@ from riverhog_core.runtime_config import (
 from riverhog_core.services.catalog_sync import (
     SqlAlchemyCatalogSyncService,
     _reap_unreferenced_tag_history,
+    _TagHistorySearch,
 )
 from riverhog_core.services.collection_tags import (
     SqlAlchemyCollectionTagService,
@@ -2539,22 +2540,38 @@ def test_tag_history_cleanup_bounds_all_subordinate_rows_and_restarts(
 
     steps = 0
     work_limit = 1
-    while True:
+    positions = {}
+    restarted = False
+    call_limit = 8 * ((frontier_rows + terminal_mutations + 2 + 96) // 97) + 16
+    for _ in range(call_limit):
         with session_scope(factory) as session:  # type: ignore[arg-type]
             if session.get(CollectionTagRevisionRecord, (1, 1)) is None:
                 break
+            search = _TagHistorySearch(work_limit, positions)
             metrics = _reap_unreferenced_tag_history(
                 session,
                 limit=work_limit,
+                search=search,
                 cleanup_before="9999-12-31T23:59:59.999999000Z",
                 cleanup_started_at="9999-12-31T23:59:59.999999000Z",
             )
-            assert 1 <= metrics.selected_rows <= work_limit
+            assert 0 <= metrics.selected_rows <= work_limit
+            assert metrics.candidate_rows <= 8 * work_limit
+            assert metrics.candidate_lock_targets <= 8 * work_limit
+            assert metrics.candidate_page_queries <= 8
+            assert metrics.candidate_upper_queries <= 8
             assert metrics.locked_rows == metrics.selected_rows
             assert metrics.changed_rows == metrics.selected_rows
             assert metrics.deleted_rows == metrics.changed_rows
+        positions = search.positions
         steps += metrics.changed_rows
+        if steps and not restarted:
+            positions = {}
+            restarted = True
         work_limit = 97
+    else:
+        raise AssertionError("bounded cleanup did not finish the finite retired population")
+    assert restarted
     assert steps == frontier_rows + terminal_mutations + 1
     with session_scope(factory) as session:  # type: ignore[arg-type]
         assert not list(
@@ -2612,7 +2629,8 @@ def test_tag_node_reclamation_counts_every_edge_and_node_row_at_work_one(
         )
 
     steps = 0
-    while True:
+    positions = {}
+    for _ in range(4 * (len(children) + 4)):
         with session_scope(factory) as session:
             before = sum(
                 int(session.query(model).count())
@@ -2622,9 +2640,11 @@ def test_tag_node_reclamation_counts_every_edge_and_node_row_at_work_one(
                     CollectionTagNodeReclamationRecord,
                 )
             )
+            search = _TagHistorySearch(1, positions)
             metrics = _reap_unreferenced_tag_history(
                 session,
                 limit=1,
+                search=search,
                 cleanup_before="9999-12-31T23:59:59.999999000Z",
                 cleanup_started_at="9999-12-31T23:59:59.999999000Z",
             )
@@ -2637,15 +2657,22 @@ def test_tag_node_reclamation_counts_every_edge_and_node_row_at_work_one(
                     CollectionTagNodeReclamationRecord,
                 )
             )
-            assert metrics.changed_rows == 1
-            assert abs(after - before) == 1
+            assert 0 <= metrics.changed_rows <= 1
+            assert abs(after - before) == metrics.changed_rows
+            assert metrics.candidate_rows <= 8
+            assert metrics.candidate_lock_targets <= 8
+            assert metrics.candidate_page_queries <= 8
+            assert metrics.candidate_upper_queries <= 8
             parent_present = session.get(CollectionTagNodeRecord, parent_digest) is not None
             claim_present = (
                 session.get(CollectionTagNodeReclamationRecord, parent_digest) is not None
             )
-        steps += 1
+        positions = search.positions
+        steps += metrics.changed_rows
         if not parent_present and not claim_present:
             break
+    else:
+        raise AssertionError("bounded search did not receive every parent edge and node")
 
     assert steps == 259
 
