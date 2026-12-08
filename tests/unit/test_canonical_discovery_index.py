@@ -541,3 +541,186 @@ def test_index_value_batches_rollback_with_their_original_assertions():
         ):
             assert session.scalar(select(func.count()).select_from(table)) == 0
     engine.dispose()
+
+
+def _membership_page_fixture(session: Session, count: int, *, members: int = 1):
+    from riverhog_core.catalog_provenance_index_models import (
+        CollectionProvenanceIndexMemberRecord,
+    )
+
+    observation = BoundedSourceObserver().observe(BytesSource(b"membership fixture"))
+    with validate_journal(
+        create_journal(
+            observation.graph_fragment(), recorded_by_agent_id=observation.observer_agent_id
+        )
+    ) as summary:
+        build_id = _stage_chunk_snapshot(session, summary)
+        entry_id = summary.frames[0].document["id"]
+        session.add_all(
+            CollectionProvenanceIndexMemberRecord(
+                build_id=build_id,
+                artifact_id=format(i + 1, "064x"),
+                bytes=0,
+                sha256=hashlib.sha256(b"").hexdigest(),
+                journal_id=summary.journal_id,
+                prefix_sha256=summary.journal_sha256,
+                delivery_association_id=str(uuid.UUID(int=i + 1)),
+            )
+            for i in range(members)
+        )
+        session.flush()
+        session.execute(
+            CollectionProvenanceIndexAssertionRecord.__table__.insert(),
+            [
+                dict(
+                    build_id=build_id,
+                    row_key=format(i + 1, "064x"),
+                    journal_id=summary.journal_id,
+                    prefix_sha256=summary.journal_sha256,
+                    sequence=0,
+                    entry_id=entry_id,
+                    assertion_id=str(uuid.UUID(int=i + 1)),
+                    referent_id=entry_id,
+                    kind="fixture",
+                    assertion_state="effective",
+                    assertion_sha256=hashlib.sha256(b"{}").hexdigest(),
+                    canonical_json=b"{}",
+                )
+                for i in range(count)
+            ],
+        )
+    session.commit()
+    scopes = ("member", "input-history", "collection", "recorded-history")
+    return build_id, [
+        (format(i % members + 1, "064x"), format(i + 1, "064x"), scopes[i % len(scopes)])
+        for i in range(count)
+    ]
+
+
+@pytest.mark.parametrize("count", [1, 255, 257, 1024])
+def test_membership_pages_batch_indexed_reads_and_inserts_with_portable_binds(count):
+    engine = create_catalog_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.connection().connection.driver_connection.setlimit(
+            sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999
+        )
+        build_id, rows = _membership_page_fixture(session, count, members=4)
+        selects = []
+        inserts = []
+
+        def observed(_connection, _cursor, statement, parameters, _context, executemany):
+            if executemany:
+                assert all(len(row) <= 999 for row in parameters)
+            else:
+                assert len(parameters) <= 999
+            if "FROM collection_provenance_index_memberships" in statement:
+                selects.append(statement)
+            if statement.startswith("INSERT INTO collection_provenance_index_memberships"):
+                inserts.append(len(parameters) if executemany else 1)
+
+        event.listen(engine, "before_cursor_execute", observed)
+        stage_membership_page(session, build_id=build_id, rows=rows)
+        session.commit()
+        assert len(selects) <= 4 * ((count + 255) // 256)
+        assert inserts and max(inserts) <= 256 and sum(inserts) == count
+        selects.clear()
+        inserts.clear()
+        stage_membership_page(session, build_id=build_id, rows=rows)
+        session.commit()
+        assert len(selects) <= 4 * ((count + 255) // 256)
+        assert not inserts
+        event.remove(engine, "before_cursor_execute", observed)
+        table = CollectionProvenanceIndexMembershipRecord
+        actual = list(session.execute(select(table.artifact_id, table.row_key, table.scope)))
+        assert sorted(actual) == sorted(rows)
+        begin_index_build(session, collection_id=1)
+        session.commit()
+        with pytest.raises(StaleIndexBuild, match="fence"):
+            stage_membership_page(session, build_id=build_id, rows=rows)
+    engine.dispose()
+
+
+@pytest.mark.parametrize("fault", ["member", "assertion", "scope", "duplicate", "empty", "extent"])
+def test_membership_pages_preserve_parent_and_input_checks(fault):
+    engine = create_catalog_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        build_id, rows = _membership_page_fixture(session, 2)
+        artifact, row_key, scope = rows[1]
+        if fault == "member":
+            rows[1] = ("f" * 64, row_key, scope)
+        elif fault == "assertion":
+            rows[1] = (artifact, "f" * 64, scope)
+        elif fault == "scope":
+            rows[1] = (artifact, row_key, "unknown")
+        elif fault == "duplicate":
+            rows.append(rows[0])
+        elif fault == "empty":
+            rows.clear()
+        else:
+            rows = [(artifact, format(i, "064x"), scope) for i in range(1025)]
+        error = StaleIndexBuild if fault in {"member", "assertion"} else ValueError
+        with pytest.raises(error):
+            stage_membership_page(session, build_id=build_id, rows=rows)
+        session.rollback()
+        assert (
+            session.scalar(
+                select(func.count()).select_from(CollectionProvenanceIndexMembershipRecord)
+            )
+            == 0
+        )
+    engine.dispose()
+
+
+def test_membership_pages_rollback_all_batches_and_preserve_partial_retries():
+    engine = create_catalog_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        build_id, rows = _membership_page_fixture(session, 513)
+        stage_membership_page(session, build_id=build_id, rows=rows)
+        session.rollback()
+        table = CollectionProvenanceIndexMembershipRecord
+        assert session.scalar(select(func.count()).select_from(table)) == 0
+        stage_membership_page(session, build_id=build_id, rows=rows[:17])
+        session.commit()
+        stage_membership_page(session, build_id=build_id, rows=rows)
+        session.commit()
+        assert (
+            sorted(session.execute(select(table.artifact_id, table.row_key, table.scope))) == rows
+        )
+    engine.dispose()
+
+
+def test_membership_point_work_does_not_scan_the_retained_generation():
+    instructions = []
+    for retained in (64, 4096):
+        engine = create_catalog_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        with Session(engine) as session:
+            build_id, rows = _membership_page_fixture(session, retained)
+            for start in range(0, len(rows), 1024):
+                stage_membership_page(session, build_id=build_id, rows=rows[start : start + 1024])
+            session.commit()
+            driver = session.connection().connection.driver_connection
+            steps = [0]
+
+            def stepped(counter=steps):
+                counter[0] += 1
+                return 0
+
+            driver.set_progress_handler(stepped, 1)
+            try:
+                stage_membership_page(session, build_id=build_id, rows=rows[-1:])
+            finally:
+                driver.set_progress_handler(None, 0)
+            instructions.append(steps[0])
+            assert (
+                session.scalar(
+                    select(func.count()).select_from(CollectionProvenanceIndexMembershipRecord)
+                )
+                == retained
+            )
+        engine.dispose()
+    assert instructions[0] > 0
+    assert instructions[1] <= 3 * instructions[0]
