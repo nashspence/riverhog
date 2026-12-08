@@ -6,13 +6,17 @@ import sqlite3
 import pytest
 from riverhog_core.catalog_db import Base, create_catalog_engine
 from riverhog_core.catalog_models import (
+    CollectionArchiveCopyRecord,
     CollectionRecord,
     CollectionTagMembershipRecord,
     CollectionTagNodeRecord,
+    CollectionTagPublicationFrontierRecord,
+    CollectionTagPublishedNodeRecord,
     CollectionTagRecord,
     CollectionTagRevisionRecord,
 )
 from riverhog_core.services.catalog_sync import _reap_unreferenced_tag_history
+from riverhog_core.services.collection_tags import ensure_tag_publication_for_copy
 from riverhog_protocol.collection_tags import (
     CollectionTagHeadDocument,
     CollectionTagSet,
@@ -21,8 +25,10 @@ from riverhog_protocol.collection_tags import (
     collection_tag_sha256,
     decode_collection_tag_node,
 )
-from sqlalchemy import event
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
+
+from tests.unit.storage_incarnation_fixtures import seed_storage_incarnation
 
 STAMP = "2026-01-01T00:00:00.000000000Z"
 
@@ -164,3 +170,90 @@ def test_live_root_ownership_seeks_do_not_multiply_by_unrelated_current_revision
         finally:
             engine.dispose()
     assert work[1] == work[0]
+
+
+def _publication_owners(
+    session: Session, *, unrelated_roots: int, owners: int, published: bool
+) -> None:
+    incarnation = seed_storage_incarnation(session, "archive", "archive")
+    for identity in range(unrelated_roots + 1, unrelated_roots + owners + 1):
+        collection = session.get(CollectionRecord, identity)
+        assert collection is not None
+        prefix = f"archives/fixture-{identity}"
+        session.add(
+            CollectionArchiveCopyRecord(
+                collection_id=identity,
+                store="archive",
+                incarnation_id=incarnation,
+                state="uploaded",
+                archive_storage_prefix=prefix,
+                last_uploaded_at=STAMP,
+                last_verified_at=STAMP,
+            )
+        )
+        session.flush()
+        publication = ensure_tag_publication_for_copy(
+            session, collection=collection, store_name="archive"
+        )
+        frontier = session.get(
+            CollectionTagPublicationFrontierRecord,
+            (identity, "archive", collection.tag_head_identity, collection.tag_root_sha256),
+        )
+        assert frontier is not None
+        assert not frontier.expanded and not frontier.published
+        if published:
+            digest = hashlib.sha256(b"fixture ciphertext").hexdigest()
+            frontier.expanded = True
+            frontier.published = True
+            publication.published_revision = collection.tag_revision
+            publication.published_tag_set_identity = collection.tag_set_identity
+            publication.published_head_identity = collection.tag_head_identity
+            publication.state = "published"
+            publication.next_attempt_at = None
+            publication.head_object_path = f"{prefix}/head"
+            publication.head_provider_revision = "fixture-head"
+            publication.head_stored_bytes = len(b"fixture ciphertext")
+            publication.head_stored_sha256 = digest
+            publication.published_at = STAMP
+            session.add(
+                CollectionTagPublishedNodeRecord(
+                    collection_id=identity,
+                    store="archive",
+                    node_digest=collection.tag_root_sha256,
+                    object_path=f"{prefix}/node",
+                    provider_revision="fixture-node",
+                    stored_bytes=len(b"fixture ciphertext"),
+                    stored_sha256=digest,
+                    published_at=STAMP,
+                )
+            )
+    session.commit()
+    assert (
+        session.scalar(select(func.count()).select_from(CollectionTagPublicationFrontierRecord))
+        == owners
+    )
+    assert session.scalar(select(func.count()).select_from(CollectionTagPublishedNodeRecord)) == (
+        owners if published else 0
+    )
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize("unrelated_roots", [16, 128])
+def test_cleanup_node_ownership_work_is_linear_in_roots_and_publication_rows(
+    published, unrelated_roots
+):
+    for owners in (16, 1024):
+        engine = create_catalog_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        try:
+            with Session(engine) as session:
+                _live_roots(session, roots=unrelated_roots + owners, empty_collections=0)
+                _publication_owners(
+                    session,
+                    unrelated_roots=unrelated_roots,
+                    owners=owners,
+                    published=published,
+                )
+                _root_ownership_work(session, roots=unrelated_roots + owners)
+        finally:
+            engine.dispose()

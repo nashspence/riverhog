@@ -1357,6 +1357,7 @@ class CollectionTagPublicationFrontierRecord(Base):
             "expanded",
             "node_digest",
         ),
+        Index("ix_collection_tag_publication_frontier_node", "node_digest"),
     )
 
 
@@ -1387,6 +1388,7 @@ class CollectionTagPublishedNodeRecord(Base):
             _fixed_lowercase_integer_check("stored_sha256", 64),
             name="ck_collection_tag_published_nodes_stored_sha256",
         ),
+        Index("ix_collection_tag_published_nodes_digest", "node_digest"),
     )
 
 
