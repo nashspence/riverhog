@@ -4,9 +4,11 @@ import base64
 import hashlib
 import hmac
 import json
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
+from threading import Lock
 from typing import Any, Literal, cast
 
 from http_api_contracts import canonical_json_bytes
@@ -32,7 +34,7 @@ from riverhog_protocol.errors import (
     CatalogSyncViewChanged,
     Forbidden,
 )
-from sqlalchemy import and_, delete, exists, or_, select
+from sqlalchemy import and_, case, delete, exists, or_, select, tuple_
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement
@@ -76,12 +78,109 @@ class _TagHistoryCleanupMetrics:
     locked_rows: int = 0
     changed_rows: int = 0
     deleted_rows: int = 0
+    candidate_rows: int = 0
+    candidate_lock_targets: int = 0
+    candidate_page_queries: int = 0
+    candidate_upper_queries: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class _TagHistoryCleanupAction:
     changed_rows: int
     deleted_rows: int
+
+
+@dataclass(frozen=True, slots=True)
+class _TagHistorySearchPosition:
+    after: tuple[Any, ...] | None = None
+    upper: tuple[Any, ...] | None = None
+
+
+class _TagHistorySearch:
+    """One invocation's candidate allowance and disposable search continuation."""
+
+    def __init__(
+        self,
+        limit: int,
+        positions: Mapping[str, _TagHistorySearchPosition] | None = None,
+    ) -> None:
+        self.limit = max(0, limit)
+        self.positions = dict(positions or {})
+        self.candidates: dict[str, deque[tuple[Any, ...]]] = {}
+        self.examined_rows = 0
+        self.lock_candidates = 0
+        self.page_queries = 0
+        self.upper_queries = 0
+
+
+def _tag_history_search_rows(
+    session: Session,
+    *,
+    family: str,
+    model: type[Any],
+    eligible: ColumnElement[bool],
+    search: _TagHistorySearch,
+    limit: int,
+) -> list[Any]:
+    if search.limit < 1 or limit < 1:
+        return []
+    columns = tuple(model.__table__.primary_key.columns)
+    if family not in search.candidates:
+        position = search.positions.get(family, _TagHistorySearchPosition())
+        statement = select(
+            *columns, case((eligible, True), else_=False).label("tag_history_eligible")
+        ).select_from(model)
+        key = columns[0] if len(columns) == 1 else tuple_(*columns)
+        if position.after is not None:
+            after = position.after[0] if len(columns) == 1 else position.after
+            statement = statement.where(key > after)
+        if position.upper is not None:
+            upper = position.upper[0] if len(columns) == 1 else position.upper
+            statement = statement.where(key <= upper)
+        rows = list(session.execute(statement.order_by(*columns).limit(search.limit)))
+        search.examined_rows += len(rows)
+        search.page_queries += 1
+        search.candidates[family] = deque(tuple(row[:-1]) for row in rows if row[-1])
+        if len(rows) < search.limit:
+            search.positions[family] = _TagHistorySearchPosition()
+        else:
+            upper = position.upper
+            if upper is None:
+                last = session.execute(
+                    select(*columns)
+                    .select_from(model)
+                    .order_by(*(column.desc() for column in columns))
+                    .limit(1)
+                ).first()
+                search.upper_queries += 1
+                upper = tuple(last) if last is not None else None
+            after = tuple(rows[-1][:-1])
+            search.positions[family] = (
+                _TagHistorySearchPosition()
+                if upper is None or after == upper
+                else _TagHistorySearchPosition(after=after, upper=upper)
+            )
+    candidates = search.candidates[family]
+    while candidates:
+        keys = [candidates.popleft() for _ in range(min(limit, len(candidates)))]
+        search.lock_candidates += len(keys)
+        selected_keys = (
+            columns[0].in_([key[0] for key in keys])
+            if len(columns) == 1
+            else tuple_(*columns).in_(keys)
+        )
+        rows = list(
+            session.scalars(
+                select(model)
+                .where(selected_keys, eligible)
+                .order_by(*columns)
+                .limit(limit)
+                .with_for_update(skip_locked=True, of=model)
+            )
+        )
+        if rows:
+            return rows
+    return []
 
 
 class _CatalogSyncCursorCodec:
@@ -146,6 +245,8 @@ class SqlAlchemyCatalogSyncService:
         self._history_retention = config.catalog_sync_history_retention
         self._page_size_max = config.catalog_sync_page_size_max
         self._history_reap_batch_size = config.catalog_sync_history_reap_batch_size
+        self._tag_history_positions: dict[str, _TagHistorySearchPosition] = {}
+        self._tag_history_positions_lock = Lock()
 
     def checkpoint(self, *, principal: Principal) -> CatalogSyncCheckpoint:
         view = _authorization_view(principal)
@@ -405,6 +506,9 @@ class SqlAlchemyCatalogSyncService:
         cutoff = format_utc_timestamp(now - self._history_retention)
         cleanup_before = format_utc_timestamp(now - self._browse_token_lifetime)
         cleanup_started_at = format_utc_timestamp(now)
+        with self._tag_history_positions_lock:
+            previous_positions = self._tag_history_positions
+        search = _TagHistorySearch(limit, previous_positions)
         with session_scope(self._session_factory) as session:
             state = session.scalar(
                 select(CatalogSyncStateRecord)
@@ -445,8 +549,12 @@ class SqlAlchemyCatalogSyncService:
                 limit=limit - len(expired),
                 cleanup_before=cleanup_before,
                 cleanup_started_at=cleanup_started_at,
+                search=search,
             )
-            return len(expired)
+        with self._tag_history_positions_lock:
+            if self._tag_history_positions is previous_positions:
+                self._tag_history_positions = search.positions
+        return len(expired)
 
     def _decode_cursor(
         self,
@@ -517,9 +625,11 @@ def _reap_unreferenced_tag_history(
     limit: int,
     cleanup_before: str,
     cleanup_started_at: str,
+    search: _TagHistorySearch | None = None,
 ) -> _TagHistoryCleanupMetrics:
     """Apply at most ``limit`` durable row changes to retired tag history."""
 
+    search = search or _TagHistorySearch(limit)
     changed = 0
     deleted = 0
     while changed < max(0, limit):
@@ -528,6 +638,7 @@ def _reap_unreferenced_tag_history(
             limit=limit - changed,
             cleanup_before=cleanup_before,
             cleanup_started_at=cleanup_started_at,
+            search=search,
         )
         if action is None:
             break
@@ -539,6 +650,10 @@ def _reap_unreferenced_tag_history(
         locked_rows=changed,
         changed_rows=changed,
         deleted_rows=deleted,
+        candidate_rows=search.examined_rows,
+        candidate_lock_targets=search.lock_candidates,
+        candidate_page_queries=search.page_queries,
+        candidate_upper_queries=search.upper_queries,
     )
 
 
@@ -548,6 +663,7 @@ def _reap_unreferenced_tag_history_rows(
     limit: int,
     cleanup_before: str,
     cleanup_started_at: str,
+    search: _TagHistorySearch,
 ) -> _TagHistoryCleanupAction | None:
     reclamation = session.scalar(
         select(CollectionTagNodeReclamationRecord)
@@ -592,54 +708,44 @@ def _reap_unreferenced_tag_history_rows(
         session.delete(node)
         return _TagHistoryCleanupAction(changed_rows=1, deleted_rows=1)
 
-    construction = list(
-        session.scalars(
-            select(CollectionTagMutationNodeReferenceRecord)
-            .join(
-                CollectionTagMutationRecord,
-                and_(
-                    CollectionTagMutationRecord.collection_id
-                    == CollectionTagMutationNodeReferenceRecord.collection_id,
-                    CollectionTagMutationRecord.operation_id
-                    == CollectionTagMutationNodeReferenceRecord.operation_id,
-                ),
-            )
-            .where(CollectionTagMutationRecord.state == "succeeded")
-            .where(
-                ~exists(
-                    select(1)
-                    .select_from(CollectionTagPublicationRecord)
-                    .join(
-                        CollectionTagPublicationFrontierRecord,
-                        and_(
-                            CollectionTagPublicationFrontierRecord.collection_id
-                            == CollectionTagPublicationRecord.collection_id,
-                            CollectionTagPublicationFrontierRecord.store
-                            == CollectionTagPublicationRecord.store,
-                        ),
-                    )
-                    .where(
-                        CollectionTagPublicationRecord.collection_id
-                        == CollectionTagMutationRecord.collection_id,
-                        CollectionTagPublicationRecord.desired_head_identity
-                        == CollectionTagMutationRecord.result_head_identity,
-                        CollectionTagPublicationFrontierRecord.head_identity
-                        == CollectionTagMutationRecord.result_head_identity,
-                        CollectionTagPublicationFrontierRecord.expanded.is_(False),
-                    )
+    construction_eligible = exists(
+        select(1).where(
+            CollectionTagMutationRecord.collection_id
+            == CollectionTagMutationNodeReferenceRecord.collection_id,
+            CollectionTagMutationRecord.operation_id
+            == CollectionTagMutationNodeReferenceRecord.operation_id,
+            CollectionTagMutationRecord.state == "succeeded",
+            ~exists(
+                select(1)
+                .select_from(CollectionTagPublicationRecord)
+                .join(
+                    CollectionTagPublicationFrontierRecord,
+                    and_(
+                        CollectionTagPublicationFrontierRecord.collection_id
+                        == CollectionTagPublicationRecord.collection_id,
+                        CollectionTagPublicationFrontierRecord.store
+                        == CollectionTagPublicationRecord.store,
+                    ),
                 )
-            )
-            .order_by(
-                CollectionTagMutationNodeReferenceRecord.collection_id,
-                CollectionTagMutationNodeReferenceRecord.operation_id,
-                CollectionTagMutationNodeReferenceRecord.node_digest,
-            )
-            .limit(limit)
-            .with_for_update(
-                skip_locked=True,
-                of=CollectionTagMutationNodeReferenceRecord,
-            )
+                .where(
+                    CollectionTagPublicationRecord.collection_id
+                    == CollectionTagMutationRecord.collection_id,
+                    CollectionTagPublicationRecord.desired_head_identity
+                    == CollectionTagMutationRecord.result_head_identity,
+                    CollectionTagPublicationFrontierRecord.head_identity
+                    == CollectionTagMutationRecord.result_head_identity,
+                    CollectionTagPublicationFrontierRecord.expanded.is_(False),
+                )
+            ),
         )
+    )
+    construction = _tag_history_search_rows(
+        session,
+        family="construction",
+        model=CollectionTagMutationNodeReferenceRecord,
+        eligible=construction_eligible,
+        search=search,
+        limit=limit,
     )
     if construction:
         for construction_reference in construction:
@@ -648,270 +754,252 @@ def _reap_unreferenced_tag_history_rows(
             changed_rows=len(construction), deleted_rows=len(construction)
         )
 
-    frontier = list(
-        session.scalars(
-            select(CollectionTagPublicationFrontierRecord)
-            .join(
-                CollectionTagRevisionRecord,
-                and_(
-                    CollectionTagRevisionRecord.collection_id
-                    == CollectionTagPublicationFrontierRecord.collection_id,
-                    CollectionTagRevisionRecord.head_identity
-                    == CollectionTagPublicationFrontierRecord.head_identity,
-                ),
-            )
-            .where(
+    frontier_eligible = and_(
+        exists(
+            select(1).where(
+                CollectionTagRevisionRecord.collection_id
+                == CollectionTagPublicationFrontierRecord.collection_id,
+                CollectionTagRevisionRecord.head_identity
+                == CollectionTagPublicationFrontierRecord.head_identity,
                 CollectionTagRevisionRecord.cleanup_started_at.is_not(None),
                 CollectionTagRevisionRecord.cleanup_started_at < cleanup_before,
-                ~exists(
-                    select(1).where(
-                        CollectionMutableDocumentPublicationAttemptRecord.collection_id
-                        == CollectionTagPublicationFrontierRecord.collection_id,
-                        CollectionMutableDocumentPublicationAttemptRecord.store
-                        == CollectionTagPublicationFrontierRecord.store,
-                        CollectionMutableDocumentPublicationAttemptRecord.document_kind
-                        == "tag_head",
-                        CollectionMutableDocumentPublicationAttemptRecord.document_identity
-                        == CollectionTagPublicationFrontierRecord.head_identity,
-                    )
-                ),
             )
-            .order_by(
-                CollectionTagRevisionRecord.cleanup_started_at,
-                CollectionTagRevisionRecord.collection_id,
-                CollectionTagRevisionRecord.revision,
-                CollectionTagPublicationFrontierRecord.store,
-                CollectionTagPublicationFrontierRecord.node_digest,
+        ),
+        ~exists(
+            select(1).where(
+                CollectionMutableDocumentPublicationAttemptRecord.collection_id
+                == CollectionTagPublicationFrontierRecord.collection_id,
+                CollectionMutableDocumentPublicationAttemptRecord.store
+                == CollectionTagPublicationFrontierRecord.store,
+                CollectionMutableDocumentPublicationAttemptRecord.document_kind == "tag_head",
+                CollectionMutableDocumentPublicationAttemptRecord.document_identity
+                == CollectionTagPublicationFrontierRecord.head_identity,
             )
-            .limit(limit)
-            .with_for_update(
-                skip_locked=True,
-                of=CollectionTagPublicationFrontierRecord,
-            )
-        )
+        ),
+    )
+    frontier = _tag_history_search_rows(
+        session,
+        family="frontier",
+        model=CollectionTagPublicationFrontierRecord,
+        eligible=frontier_eligible,
+        search=search,
+        limit=limit,
     )
     if frontier:
         for frontier_row in frontier:
             session.delete(frontier_row)
         return _TagHistoryCleanupAction(changed_rows=len(frontier), deleted_rows=len(frontier))
 
-    mutation = list(
-        session.scalars(
-            select(CollectionTagMutationRecord)
-            .join(
-                CollectionTagRevisionRecord,
-                and_(
-                    CollectionTagRevisionRecord.collection_id
-                    == CollectionTagMutationRecord.collection_id,
-                    CollectionTagRevisionRecord.revision
-                    == CollectionTagMutationRecord.result_revision,
-                ),
-            )
-            .where(
+    mutation_eligible = and_(
+        CollectionTagMutationRecord.state == "succeeded",
+        exists(
+            select(1).where(
+                CollectionTagRevisionRecord.collection_id
+                == CollectionTagMutationRecord.collection_id,
+                CollectionTagRevisionRecord.revision == CollectionTagMutationRecord.result_revision,
                 CollectionTagRevisionRecord.cleanup_started_at.is_not(None),
                 CollectionTagRevisionRecord.cleanup_started_at < cleanup_before,
-                CollectionTagMutationRecord.state == "succeeded",
-                ~exists(
-                    select(1).where(
-                        CollectionTagMutationNodeReferenceRecord.collection_id
-                        == CollectionTagMutationRecord.collection_id,
-                        CollectionTagMutationNodeReferenceRecord.operation_id
-                        == CollectionTagMutationRecord.operation_id,
-                    )
-                ),
             )
-            .order_by(
-                CollectionTagRevisionRecord.cleanup_started_at,
-                CollectionTagRevisionRecord.collection_id,
-                CollectionTagRevisionRecord.revision,
-                CollectionTagMutationRecord.operation_id,
+        ),
+        ~exists(
+            select(1).where(
+                CollectionTagMutationNodeReferenceRecord.collection_id
+                == CollectionTagMutationRecord.collection_id,
+                CollectionTagMutationNodeReferenceRecord.operation_id
+                == CollectionTagMutationRecord.operation_id,
             )
-            .limit(limit)
-            .with_for_update(skip_locked=True, of=CollectionTagMutationRecord)
-        )
+        ),
+    )
+    mutation = _tag_history_search_rows(
+        session,
+        family="mutation",
+        model=CollectionTagMutationRecord,
+        eligible=mutation_eligible,
+        search=search,
+        limit=limit,
     )
     if mutation:
         for mutation_row in mutation:
             session.delete(mutation_row)
         return _TagHistoryCleanupAction(changed_rows=len(mutation), deleted_rows=len(mutation))
 
-    retiring = session.scalar(
-        select(CollectionTagRevisionRecord)
-        .where(
-            CollectionTagRevisionRecord.cleanup_started_at.is_not(None),
-            CollectionTagRevisionRecord.cleanup_started_at < cleanup_before,
-            ~exists(
-                select(1).where(
-                    CollectionTagPublicationFrontierRecord.collection_id
-                    == CollectionTagRevisionRecord.collection_id,
-                    CollectionTagPublicationFrontierRecord.head_identity
-                    == CollectionTagRevisionRecord.head_identity,
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    CollectionTagMutationRecord.collection_id
-                    == CollectionTagRevisionRecord.collection_id,
-                    CollectionTagMutationRecord.result_revision
-                    == CollectionTagRevisionRecord.revision,
-                    CollectionTagMutationRecord.state == "succeeded",
-                )
-            ),
-        )
-        .order_by(
-            CollectionTagRevisionRecord.cleanup_started_at,
-            CollectionTagRevisionRecord.collection_id,
-            CollectionTagRevisionRecord.revision,
-        )
-        .limit(1)
-        .with_for_update(skip_locked=True, of=CollectionTagRevisionRecord)
+    retiring_eligible = and_(
+        CollectionTagRevisionRecord.cleanup_started_at.is_not(None),
+        CollectionTagRevisionRecord.cleanup_started_at < cleanup_before,
+        ~exists(
+            select(1).where(
+                CollectionTagPublicationFrontierRecord.collection_id
+                == CollectionTagRevisionRecord.collection_id,
+                CollectionTagPublicationFrontierRecord.head_identity
+                == CollectionTagRevisionRecord.head_identity,
+            )
+        ),
+        ~exists(
+            select(1).where(
+                CollectionTagMutationRecord.collection_id
+                == CollectionTagRevisionRecord.collection_id,
+                CollectionTagMutationRecord.result_revision == CollectionTagRevisionRecord.revision,
+                CollectionTagMutationRecord.state == "succeeded",
+            )
+        ),
     )
+    retiring_rows = _tag_history_search_rows(
+        session,
+        family="retiring",
+        model=CollectionTagRevisionRecord,
+        eligible=retiring_eligible,
+        search=search,
+        limit=1,
+    )
+    retiring = retiring_rows[0] if retiring_rows else None
     if retiring is not None:
         session.delete(retiring)
         return _TagHistoryCleanupAction(changed_rows=1, deleted_rows=1)
 
-    eligible = session.scalar(
-        select(CollectionTagRevisionRecord)
-        .join(CollectionRecord, CollectionRecord.id == CollectionTagRevisionRecord.collection_id)
-        .where(
-            CollectionTagRevisionRecord.cleanup_started_at.is_(None),
-            CollectionTagRevisionRecord.revision != CollectionRecord.tag_revision,
-            ~or_(
-                *(
-                    exists(
-                        select(1).where(
-                            CatalogEventRecord.collection_id
-                            == CollectionTagRevisionRecord.collection_id,
-                            column == CollectionTagRevisionRecord.revision,
-                        )
-                    )
-                    for column in (
-                        CatalogEventRecord.tag_revision,
-                        CatalogEventRecord.before_tag_revision,
-                        CatalogEventRecord.after_tag_revision,
+    revision_eligible = and_(
+        CollectionTagRevisionRecord.cleanup_started_at.is_(None),
+        exists(
+            select(1).where(
+                CollectionRecord.id == CollectionTagRevisionRecord.collection_id,
+                CollectionTagRevisionRecord.revision != CollectionRecord.tag_revision,
+            )
+        ),
+        ~or_(
+            *(
+                exists(
+                    select(1).where(
+                        CatalogEventRecord.collection_id
+                        == CollectionTagRevisionRecord.collection_id,
+                        column == CollectionTagRevisionRecord.revision,
                     )
                 )
-            ),
-        )
-        .order_by(
-            CollectionTagRevisionRecord.collection_id,
-            CollectionTagRevisionRecord.revision,
-        )
-        .limit(1)
-        .with_for_update(skip_locked=True, of=CollectionTagRevisionRecord)
+                for column in (
+                    CatalogEventRecord.tag_revision,
+                    CatalogEventRecord.before_tag_revision,
+                    CatalogEventRecord.after_tag_revision,
+                )
+            )
+        ),
     )
+    revision_rows = _tag_history_search_rows(
+        session,
+        family="revision",
+        model=CollectionTagRevisionRecord,
+        eligible=revision_eligible,
+        search=search,
+        limit=1,
+    )
+    eligible = revision_rows[0] if revision_rows else None
     if eligible is not None:
         eligible.cleanup_started_at = cleanup_started_at
         return _TagHistoryCleanupAction(changed_rows=1, deleted_rows=0)
 
-    visibility = session.scalar(
-        select(CollectionTagVisibilityRecord)
-        .where(
-            or_(
-                CollectionTagVisibilityRecord.end_revision.is_not(None),
-                ~exists(
-                    select(1).where(
-                        CollectionRecord.id == CollectionTagVisibilityRecord.collection_id
-                    )
-                ),
-            ),
+    visibility_eligible = and_(
+        or_(
+            CollectionTagVisibilityRecord.end_revision.is_not(None),
             ~exists(
-                select(1).where(
-                    CatalogEventRecord.collection_id == CollectionTagVisibilityRecord.collection_id,
-                    or_(
-                        and_(
-                            CatalogEventRecord.before_tag_revision.is_not(None),
+                select(1).where(CollectionRecord.id == CollectionTagVisibilityRecord.collection_id)
+            ),
+        ),
+        ~exists(
+            select(1).where(
+                CatalogEventRecord.collection_id == CollectionTagVisibilityRecord.collection_id,
+                or_(
+                    and_(
+                        CatalogEventRecord.before_tag_revision.is_not(None),
+                        CatalogEventRecord.before_tag_revision
+                        >= CollectionTagVisibilityRecord.start_revision,
+                        or_(
+                            CollectionTagVisibilityRecord.end_revision.is_(None),
                             CatalogEventRecord.before_tag_revision
-                            >= CollectionTagVisibilityRecord.start_revision,
-                            or_(
-                                CollectionTagVisibilityRecord.end_revision.is_(None),
-                                CatalogEventRecord.before_tag_revision
-                                < CollectionTagVisibilityRecord.end_revision,
-                            ),
-                        ),
-                        and_(
-                            CatalogEventRecord.after_tag_revision.is_not(None),
-                            CatalogEventRecord.after_tag_revision
-                            >= CollectionTagVisibilityRecord.start_revision,
-                            or_(
-                                CollectionTagVisibilityRecord.end_revision.is_(None),
-                                CatalogEventRecord.after_tag_revision
-                                < CollectionTagVisibilityRecord.end_revision,
-                            ),
+                            < CollectionTagVisibilityRecord.end_revision,
                         ),
                     ),
-                )
-            ),
-        )
-        .order_by(
-            CollectionTagVisibilityRecord.collection_id,
-            CollectionTagVisibilityRecord.tag_sha256,
-            CollectionTagVisibilityRecord.start_revision,
-        )
-        .limit(1)
-        .with_for_update(skip_locked=True)
+                    and_(
+                        CatalogEventRecord.after_tag_revision.is_not(None),
+                        CatalogEventRecord.after_tag_revision
+                        >= CollectionTagVisibilityRecord.start_revision,
+                        or_(
+                            CollectionTagVisibilityRecord.end_revision.is_(None),
+                            CatalogEventRecord.after_tag_revision
+                            < CollectionTagVisibilityRecord.end_revision,
+                        ),
+                    ),
+                ),
+            )
+        ),
     )
+    visibility_rows = _tag_history_search_rows(
+        session,
+        family="visibility",
+        model=CollectionTagVisibilityRecord,
+        eligible=visibility_eligible,
+        search=search,
+        limit=1,
+    )
+    visibility = visibility_rows[0] if visibility_rows else None
     if visibility is not None:
         session.delete(visibility)
         return _TagHistoryCleanupAction(changed_rows=1, deleted_rows=1)
 
-    node = session.scalar(
-        select(CollectionTagNodeRecord)
-        .where(
-            ~exists(
-                select(1).where(
-                    CollectionTagNodeReclamationRecord.node_digest == CollectionTagNodeRecord.digest
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    CollectionTagPublicationFrontierRecord.node_digest
-                    == CollectionTagNodeRecord.digest
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    CollectionUploadTagPublicationFrontierRecord.node_digest
-                    == CollectionTagNodeRecord.digest
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    CollectionUploadTagNodeReferenceRecord.node_digest
-                    == CollectionTagNodeRecord.digest
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    ArchiveUploadTerminalTagRecord.root_sha256 == CollectionTagNodeRecord.digest
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    CollectionTagMutationNodeReferenceRecord.node_digest
-                    == CollectionTagNodeRecord.digest
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    CollectionTagPublishedNodeRecord.node_digest == CollectionTagNodeRecord.digest
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    CollectionTagNodeEdgeRecord.child_digest == CollectionTagNodeRecord.digest
-                )
-            ),
-            ~exists(
-                select(1).where(
-                    CollectionTagRevisionRecord.root_sha256 == CollectionTagNodeRecord.digest
-                )
-            ),
-        )
-        .order_by(CollectionTagNodeRecord.digest)
-        .limit(1)
-        .with_for_update(skip_locked=True)
+    node_eligible = and_(
+        ~exists(
+            select(1).where(
+                CollectionTagNodeReclamationRecord.node_digest == CollectionTagNodeRecord.digest
+            )
+        ),
+        ~exists(
+            select(1).where(
+                CollectionTagPublicationFrontierRecord.node_digest == CollectionTagNodeRecord.digest
+            )
+        ),
+        ~exists(
+            select(1).where(
+                CollectionUploadTagPublicationFrontierRecord.node_digest
+                == CollectionTagNodeRecord.digest
+            )
+        ),
+        ~exists(
+            select(1).where(
+                CollectionUploadTagNodeReferenceRecord.node_digest == CollectionTagNodeRecord.digest
+            )
+        ),
+        ~exists(
+            select(1).where(
+                ArchiveUploadTerminalTagRecord.root_sha256 == CollectionTagNodeRecord.digest
+            )
+        ),
+        ~exists(
+            select(1).where(
+                CollectionTagMutationNodeReferenceRecord.node_digest
+                == CollectionTagNodeRecord.digest
+            )
+        ),
+        ~exists(
+            select(1).where(
+                CollectionTagPublishedNodeRecord.node_digest == CollectionTagNodeRecord.digest
+            )
+        ),
+        ~exists(
+            select(1).where(
+                CollectionTagNodeEdgeRecord.child_digest == CollectionTagNodeRecord.digest
+            )
+        ),
+        ~exists(
+            select(1).where(
+                CollectionTagRevisionRecord.root_sha256 == CollectionTagNodeRecord.digest
+            )
+        ),
     )
+    nodes = _tag_history_search_rows(
+        session,
+        family="nodes",
+        model=CollectionTagNodeRecord,
+        eligible=node_eligible,
+        search=search,
+        limit=1,
+    )
+    node = nodes[0] if nodes else None
     if node is not None:
         session.add(
             CollectionTagNodeReclamationRecord(
@@ -921,20 +1009,23 @@ def _reap_unreferenced_tag_history_rows(
         )
         return _TagHistoryCleanupAction(changed_rows=1, deleted_rows=0)
 
-    unused_tag = session.scalar(
-        select(CollectionTagRecord)
-        .where(
-            CollectionTagRecord.collection_count == 0,
-            ~exists(
-                select(1).where(
-                    CollectionTagMembershipRecord.tag_sha256 == CollectionTagRecord.tag_sha256
-                )
-            ),
-        )
-        .order_by(CollectionTagRecord.tag_sha256)
-        .limit(1)
-        .with_for_update(skip_locked=True)
+    unused_tag_eligible = and_(
+        CollectionTagRecord.collection_count == 0,
+        ~exists(
+            select(1).where(
+                CollectionTagMembershipRecord.tag_sha256 == CollectionTagRecord.tag_sha256
+            )
+        ),
     )
+    unused_tag_rows = _tag_history_search_rows(
+        session,
+        family="unused_tag",
+        model=CollectionTagRecord,
+        eligible=unused_tag_eligible,
+        search=search,
+        limit=1,
+    )
+    unused_tag = unused_tag_rows[0] if unused_tag_rows else None
     if unused_tag is not None:
         session.delete(unused_tag)
         return _TagHistoryCleanupAction(changed_rows=1, deleted_rows=1)
